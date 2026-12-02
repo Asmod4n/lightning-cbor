@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -94,10 +95,16 @@ template <class T>
 concept map = is_a_map<T>;
 
 template <class T>
-concept container = array<T> || map<T>;
+concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T>;
+
+template <class T>
+concept container = array<T> || map<T> || structure<T>;
 
 template <class T>
 concept data_item = scalar<T> || string<T> || container<T>;
+
+template <class T> inline constexpr bool is_an_optional = false;
+template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
 
 template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {
 };
@@ -149,7 +156,9 @@ template <array T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array;
 }
-template <map T> constexpr bool takes(const head &found) noexcept
+template <class T>
+    requires map<T> || structure<T>
+constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::map;
 }
@@ -428,6 +437,95 @@ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
+template <byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_of_the_head(std::span<const B> encoded) noexcept;
+
+struct no_report {
+    static constexpr bool is_wanted = false;
+    constexpr void operator()(errc, std::size_t) const noexcept {}
+};
+
+struct report_of_the_error {
+    static constexpr bool is_wanted = true;
+    decode_result found{0, errc{}};
+    constexpr void operator()(errc ec, std::size_t offset) noexcept { found = {offset, ec}; }
+};
+
+template <byte B, class Report>
+constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<const B> encoded,
+                                        Report &report) noexcept
+{
+    if constexpr (Report::is_wanted) {
+        const std::size_t place = encoded.size() - at.remaining();
+        cursor<B> next = read_head(std::move(at), found);
+        if (!next) {
+            const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place));
+            report(of_the_head.ec, of_the_head.offset + place);
+        }
+        return next;
+    } else {
+        return read_head(std::move(at), found);
+    }
+}
+
+template <byte B, class Report>
+constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::span<const B> encoded,
+                                    Report &report) noexcept
+{
+    while (pending != 0) {
+        head found{};
+        at = read_head_or_report(std::move(at), found, encoded, report);
+        if (!at) [[unlikely]]
+            return {};
+        --pending;
+        if (found.major == major_type::byte_string || found.major == major_type::text_string) {
+            at = split_at(std::move(at), found.argument).rest;
+        } else if (found.major == major_type::array || found.major == major_type::map) {
+            const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
+            if (found.argument > at.remaining()) [[unlikely]]
+                at = {};
+            else
+                pending += found.argument * items_of_one;
+        } else if (found.major == major_type::tag) {
+            ++pending;
+        }
+        if (!at || pending > at.remaining()) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+    }
+    return at;
+}
+
+template <byte B, class Report>
+constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, std::span<const B> encoded,
+                                              Report &report) noexcept
+{
+    std::uint64_t pending = 0;
+    if (found.major == major_type::byte_string || found.major == major_type::text_string)
+        at = split_at(std::move(at), found.argument).rest;
+    else if (found.major == major_type::array)
+        pending = found.argument;
+    else if (found.major == major_type::map)
+        pending = found.argument > at.remaining() ? at.remaining() + 1 : found.argument + found.argument;
+    else if (found.major == major_type::tag)
+        pending = 1;
+    if (!at || pending > at.remaining()) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    return skip_data_items(std::move(at), pending, encoded, report);
+}
+
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
+
+template <byte B, structure T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    no_report report;
+    return read_structure(std::move(at), value, std::span<const B>{}, report);
+}
+
 template <data_item T, byte B> constexpr decode_result find_the_error(std::span<const B> encoded);
 
 template <data_item T, byte B>
@@ -496,6 +594,11 @@ template <data_item T, byte B>
                 return find_the_error_inside<typename T::mapped_type>(encoded, place_of_the_value);
         }
         return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (structure<T>) {
+        T probe{};
+        report_of_the_error report;
+        read_structure(start_at(encoded), probe, encoded, report);
+        return report.found;
     } else if constexpr (string<T>) {
         return {encoded.size(), errc::unexpected_end};
     } else {
@@ -633,6 +736,8 @@ template <class S, array T> constexpr void append(S &sink, const T &value)
     for (const auto &element : value)
         append(sink, element);
 }
+
+template <class S, structure T> constexpr void append(S &sink, const T &value);
 
 template <class S, map T> constexpr void append(S &sink, const T &value)
 {

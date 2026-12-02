@@ -4,7 +4,7 @@
 #ifndef CBOR_PATH_HPP
 #define CBOR_PATH_HPP
 
-#include "core.hpp"
+#include "structs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -134,63 +134,6 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
     }
 }
 
-struct no_report {
-    static constexpr bool is_wanted = false;
-    constexpr void operator()(errc, std::size_t) const noexcept {}
-};
-
-struct report_of_the_error {
-    static constexpr bool is_wanted = true;
-    decode_result found{0, errc{}};
-    constexpr void operator()(errc ec, std::size_t offset) noexcept { found = {offset, ec}; }
-};
-
-template <byte B, class Report>
-constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<const B> encoded,
-                                        Report &report) noexcept
-{
-    const std::size_t place = encoded.size() - at.remaining();
-    cursor<B> next = read_head(std::move(at), found);
-    if (!next) [[unlikely]] {
-        if constexpr (Report::is_wanted) {
-            const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place));
-            report(of_the_head.ec, of_the_head.offset + place);
-        }
-    }
-    return next;
-}
-
-// Goes over whole data items with one count of the items that are still to come, so it needs no stack and
-// no recursion, however deep the items are nested.
-template <byte B, class Report>
-constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::span<const B> encoded,
-                                    Report &report) noexcept
-{
-    while (pending != 0) {
-        head found{};
-        at = read_head_or_report(std::move(at), found, encoded, report);
-        if (!at) [[unlikely]]
-            return {};
-        --pending;
-        if (found.major == major_type::byte_string || found.major == major_type::text_string) {
-            at = split_at(std::move(at), found.argument).rest;
-        } else if (found.major == major_type::array || found.major == major_type::map) {
-            const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
-            if (found.argument > at.remaining()) [[unlikely]]
-                at = {};
-            else
-                pending += found.argument * items_of_one;
-        } else if (found.major == major_type::tag) {
-            ++pending;
-        }
-        if (!at || pending > at.remaining()) [[unlikely]] {
-            report(errc::unexpected_end, encoded.size());
-            return {};
-        }
-    }
-    return at;
-}
-
 template <byte B> constexpr bool is_the_name(std::span<const B> key, std::span<const char> name) noexcept
 {
     return std::ranges::equal(key, name, [](B from_the_key, char from_the_name) {
@@ -237,21 +180,7 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
                 } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
                     is_found = !step.is_a_name && is_the_integer(key, step.index);
                 } else {
-                    std::uint64_t rest_of_the_key = 0;
-                    if (key.major == major_type::byte_string)
-                        at = split_at(std::move(at), key.argument).rest;
-                    else if (key.major == major_type::array)
-                        rest_of_the_key = key.argument;
-                    else if (key.major == major_type::map)
-                        rest_of_the_key = key.argument > at.remaining() ? at.remaining() + 1
-                                                                        : key.argument + key.argument;
-                    else if (key.major == major_type::tag)
-                        rest_of_the_key = 1;
-                    if (!at || rest_of_the_key > at.remaining()) [[unlikely]] {
-                        report(errc::unexpected_end, encoded.size());
-                        return {};
-                    }
-                    at = skip_data_items(std::move(at), rest_of_the_key, encoded, report);
+                    at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
                     if (!at) [[unlikely]]
                         return {};
                 }

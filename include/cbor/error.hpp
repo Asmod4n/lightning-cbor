@@ -17,6 +17,7 @@ enum class errc : std::uint8_t {
     indefinite_length,
     duplicate_key,
     path_not_found,
+    key_not_found,
     output_too_small,
 };
 

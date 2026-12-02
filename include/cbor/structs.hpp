@@ -4,11 +4,244 @@
 #define CBOR_STRUCTS_HPP
 
 #include "core.hpp"
+#include "members.hpp"
 
+#include <numeric>
 #include <vector>
 
 namespace cbor
 {
+
+namespace detail
+{
+
+template <class T, class... Seen> struct holds_itself : std::false_type {
+};
+template <class T, class... Seen>
+    requires(std::same_as<T, Seen> || ...)
+struct holds_itself<T, Seen...> : std::true_type {
+};
+template <array T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct holds_itself<T, Seen...> : holds_itself<std::ranges::range_value_t<T>, Seen...> {
+};
+template <map T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct holds_itself<T, Seen...>
+    : std::bool_constant<holds_itself<typename T::key_type, Seen...>::value ||
+                         holds_itself<typename T::mapped_type, Seen...>::value> {
+};
+template <class T, class... Seen>
+struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {
+};
+template <class T, class Indices, class... Seen> struct a_member_holds;
+template <class T, std::size_t... I, class... Seen>
+struct a_member_holds<T, std::index_sequence<I...>, Seen...>
+    : std::bool_constant<(holds_itself<type_of_member<I, T>, T, Seen...>::value || ...)> {
+};
+template <structure T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct holds_itself<T, Seen...> : a_member_holds<T, std::make_index_sequence<count_of_members<T>>, Seen...> {
+};
+
+template <class T> struct views_in<std::optional<T>> : views_in<T> {
+};
+template <class T, class Indices> struct views_in_a_member;
+template <class T, std::size_t... I>
+struct views_in_a_member<T, std::index_sequence<I...>> : std::bool_constant<(views_in<type_of_member<I, T>>::value || ...)> {
+};
+template <structure T> struct views_in<T> : views_in_a_member<T, std::make_index_sequence<count_of_members<T>>> {
+};
+
+// The keys of a structure in the order of RFC 8949 section 4.2.1: the shorter key first, then byte by byte.
+template <structure T> constexpr std::array<std::size_t, count_of_members<T>> members_in_the_order_of_their_keys()
+{
+    const auto names = names_of_members<T>();
+    std::array<std::size_t, count_of_members<T>> order{};
+    std::ranges::iota(order, std::size_t{0});
+    std::ranges::sort(order, [&](std::size_t left, std::size_t right) {
+        const std::string_view a = std::span{names}[left];
+        const std::string_view b = std::span{names}[right];
+        return a.size() != b.size() ? a.size() < b.size() : a < b;
+    });
+    return order;
+}
+
+template <structure T, byte B> constexpr std::size_t index_of_the_member(std::span<const B> key) noexcept
+{
+    constexpr auto names = names_of_members<T>();
+    std::size_t index = 0;
+    for (const std::string_view name : names) {
+        if (std::ranges::equal(key, name, [](B from_the_key, char from_the_name) {
+                return to_uint8(from_the_key) == static_cast<std::uint8_t>(from_the_name);
+            }))
+            return index;
+        ++index;
+    }
+    return index;
+}
+
+template <byte B, class M, class Report>
+constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encoded, Report &report)
+{
+    if constexpr (Report::is_wanted) {
+        const std::size_t offset = encoded.size() - at.remaining();
+        cursor<B> next;
+        if constexpr (is_an_optional<M>)
+            next = read(std::move(at), place.emplace());
+        else
+            next = read(std::move(at), place);
+        if (!next) {
+            decode_result inside{0, errc{}};
+            if constexpr (is_an_optional<M>)
+                inside = find_the_error_inside<typename M::value_type>(encoded, offset);
+            else
+                inside = find_the_error_inside<M>(encoded, offset);
+            report(inside.ec, inside.offset);
+        }
+        return next;
+    } else {
+        if constexpr (is_an_optional<M>)
+            return read(std::move(at), place.emplace());
+        else
+            return read(std::move(at), place);
+    }
+}
+
+template <structure T, byte B, class Report, std::size_t... I>
+constexpr cursor<B> read_the_member_at(std::size_t which, cursor<B> at, T &value, std::span<const B> encoded,
+                                       Report &report, std::index_sequence<I...>)
+{
+    cursor<B> next;
+    static_cast<void>(
+        ((which == I ? (next = read_member(std::move(at), member<I>(value), encoded, report), true) : false) || ...));
+    return next;
+}
+
+template <structure T, std::size_t... I>
+constexpr bool every_member_that_must_come_was_seen(std::span<const bool, sizeof...(I)> seen,
+                                                    std::index_sequence<I...>) noexcept
+{
+    return ((seen[I] || is_an_optional<type_of_member<I, T>>) && ...);
+}
+
+template <structure T, std::size_t... I>
+constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const bool, sizeof...(I)> seen,
+                                                     std::index_sequence<I...>) noexcept
+{
+    const auto empty = [](auto &one, bool was_seen) {
+        if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>) {
+            if (!was_seen)
+                one.reset();
+        }
+    };
+    (empty(member<I>(value), seen[I]), ...);
+}
+
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
+    constexpr std::size_t count = count_of_members<T>;
+    constexpr auto indices = std::make_index_sequence<count>{};
+    const std::size_t place_of_the_map = encoded.size() - at.remaining();
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (found.major != major_type::map) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_map);
+        return {};
+    }
+    std::array<bool, count> seen{};
+    for (std::uint64_t pairs_read = 0; pairs_read < found.argument; ++pairs_read) {
+        const std::size_t place_of_the_key = encoded.size() - at.remaining();
+        head key{};
+        at = read_head_or_report(std::move(at), key, encoded, report);
+        if (!at) [[unlikely]]
+            return {};
+        std::size_t which = count;
+        if (key.major == major_type::text_string) {
+            front_and_rest<B> content = split_at(std::move(at), key.argument);
+            if (!content.rest) [[unlikely]] {
+                report(errc::unexpected_end, encoded.size());
+                return {};
+            }
+            which = index_of_the_member<T>(content.front);
+            at = std::move(content.rest);
+        } else {
+            at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+        }
+        if (which == count) {
+            at = skip_data_items(std::move(at), 1, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+            continue;
+        }
+        bool &was_seen = std::span{seen}[which];
+        if (was_seen) [[unlikely]] {
+            report(errc::duplicate_key, place_of_the_key);
+            return {};
+        }
+        was_seen = true;
+        at = read_the_member_at(which, std::move(at), value, encoded, report, indices);
+        if (!at) [[unlikely]]
+            return {};
+    }
+    if (!every_member_that_must_come_was_seen<T>(std::span<const bool, count>{seen}, indices)) [[unlikely]] {
+        report(errc::key_not_found, place_of_the_map);
+        return {};
+    }
+    empty_each_optional_that_did_not_come(value, std::span<const bool, count>{seen}, indices);
+    return at;
+}
+
+template <class S, class M> constexpr void append_member(S &sink, std::string_view name, const M &value)
+{
+    if constexpr (is_an_optional<M>) {
+        if (value) {
+            append(sink, name);
+            append(sink, *value);
+        }
+    } else {
+        append(sink, name);
+        append(sink, value);
+    }
+}
+
+template <class S, structure T, std::size_t... I>
+constexpr void append_the_member_at(S &sink, std::size_t which, std::string_view name, const T &value,
+                                    std::index_sequence<I...>)
+{
+    static_cast<void>(((which == I ? (append_member(sink, name, member<I>(value)), true) : false) || ...));
+}
+
+template <structure T, std::size_t... I>
+constexpr std::uint64_t count_of_the_members_that_are_written(const T &value, std::index_sequence<I...>) noexcept
+{
+    const auto is_written = [](const auto &one) {
+        if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>)
+            return one.has_value();
+        else
+            return true;
+    };
+    return (std::uint64_t{0} + ... + (is_written(member<I>(value)) ? 1U : 0U));
+}
+
+template <class S, structure T> constexpr void append(S &sink, const T &value)
+{
+    constexpr std::size_t count = count_of_members<T>;
+    constexpr auto indices = std::make_index_sequence<count>{};
+    constexpr auto names = names_of_members<T>();
+    constexpr auto order = members_in_the_order_of_their_keys<T>();
+    sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
+    for (const std::size_t which : order)
+        append_the_member_at(sink, which, std::span{names}[which], value, indices);
+}
+
+}
 
 template <class T, class Bytes = std::vector<std::byte>> class owning;
 
