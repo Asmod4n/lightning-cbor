@@ -756,3 +756,58 @@ TEST_CASE("a text where a byte string stands is refused by the checked mode, and
     CHECK(second);
     CHECK(trusted.value.size() == 3);
 }
+
+namespace
+{
+
+enum class color : std::uint8_t { red, green = 7 };
+enum class level : std::int16_t { low = -3, high = 3 };
+enum unscoped_with_a_type : std::uint32_t { first_of_them = 70000 };
+
+struct holds_enumerations {
+    color paint;
+    level height;
+    unscoped_with_a_type other;
+    std::vector<color> paints;
+    constexpr bool operator==(const holds_enumerations &) const = default;
+};
+struct holds_the_same_integers {
+    std::uint8_t paint;
+    std::int16_t height;
+    std::uint32_t other;
+    std::vector<std::uint8_t> paints;
+};
+
+// An enumeration stands on the wire as the integer of its underlying type, so it is a fixed member.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_enumerations{color::green, level::low, first_of_them, {color::red, color::green}}));
+
+}
+
+// The declaration of an enumeration with a fixed underlying type says that every value of that type is a
+// value of the enumeration. So a read takes a number that no enumerator names; the program compares it.
+TEST_CASE("an enumeration takes every value of its underlying type, and refuses a number of another width")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_the_same_integers{99, -3, 5, {7, 200}});
+    holds_enumerations value{};
+    auto r = cbor::schema::decode(encoded, value);
+    REQUIRE(r);
+    CHECK(std::to_underlying(value.paint) == 99);
+    CHECK(value.height == level::low);
+    CHECK(std::to_underlying(value.other) == 5);
+    CHECK(value.paints == std::vector<color>{color::green, static_cast<color>(200)});
+
+    color paint{};
+    auto by_path = cbor::schema::path_at<holds_enumerations, "$.paints[0]">(encoded, paint);
+    CHECK(by_path);
+    CHECK(paint == color::green);
+
+    // The first member of this message is a number of two bytes where the enumeration has one.
+    std::vector<std::byte> wider;
+    cbor::schema::encode(wider, holds_fixed_arrays{});
+    holds_enumerations refused{color::green, level::high, first_of_them, {}};
+    auto wrong = cbor::schema::decode(wider, refused);
+    CHECK_FALSE(wrong);
+    CHECK(refused == holds_enumerations{});
+}

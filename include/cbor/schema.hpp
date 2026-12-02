@@ -48,8 +48,21 @@ concept schema_signed = one_of<T, std::int8_t, std::int16_t, std::int32_t, std::
 template <class T>
 concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::monostate>;
 
+// An enumeration whose underlying type is fixed, so that every value of that type is a value of the
+// enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
-concept schema_leaf = schema_unsigned<T> || schema_signed<T> || floating_point<T> || boolean<T> || schema_null<T>;
+concept schema_enumeration = std::is_enum_v<T> && requires { T{0}; } &&
+                             (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
+
+template <class T> struct type_on_the_wire : std::type_identity<T> {
+};
+template <schema_enumeration T> struct type_on_the_wire<T> : std::underlying_type<T> {
+};
+template <class T> using type_on_the_wire_t = typename type_on_the_wire<T>::type;
+
+template <class T>
+concept schema_leaf = schema_unsigned<T> || schema_signed<T> || floating_point<T> || boolean<T> || schema_null<T> ||
+                      schema_enumeration<T>;
 
 template <class T> inline constexpr bool is_a_std_array = false;
 template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::array<E, N>> = true;
@@ -241,14 +254,14 @@ template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
     if constexpr (schema_null<T>)
         return to_uint8(data_item_of(nullptr).front());
     else
-        return to_uint8(data_item_of(T{}).front());
+        return to_uint8(data_item_of(type_on_the_wire_t<T>{}).front());
 }
 
 // The bits of the head that are the same for every value of T. A signed integer has the head of major type 0
 // or 1, and a bool is false or true, so one bit of each is free.
 template <schema_leaf T> constexpr std::uint8_t mask_of_the_head_of() noexcept
 {
-    if constexpr (schema_signed<T>)
+    if constexpr (schema_signed<type_on_the_wire_t<T>>)
         return every_bit ^ bit_of_the_negative_major_type;
     else if constexpr (boolean<T>)
         return every_bit ^ (rfc8949::information_of_false ^ rfc8949::information_of_true);
@@ -275,8 +288,9 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     std::span<const B, N> all;
     template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
     {
-        if constexpr (schema_signed<T>)
-            return std::in_range<T>(argument_after_the_head_at<std::make_unsigned_t<T>, At>(all));
+        if constexpr (schema_signed<type_on_the_wire_t<T>>)
+            return std::in_range<type_on_the_wire_t<T>>(
+                argument_after_the_head_at<std::make_unsigned_t<type_on_the_wire_t<T>>, At>(all));
         else
             return true;
     }
@@ -299,7 +313,11 @@ template <class Check> struct first_place_that_fails {
 
 template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(std::span<const B, N> all, T &value) noexcept
 {
-    if constexpr (schema_unsigned<T>) {
+    if constexpr (schema_enumeration<T>) {
+        std::underlying_type_t<T> integer{};
+        load<std::underlying_type_t<T>, At>(all, integer);
+        value = static_cast<T>(integer);
+    } else if constexpr (schema_unsigned<T>) {
         value = argument_after_the_head_at<T, At>(all);
     } else if constexpr (schema_signed<T>) {
         using argument = std::make_unsigned_t<T>;
@@ -331,7 +349,9 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
 
 template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value) noexcept
 {
-    if constexpr (schema_null<T>) {
+    if constexpr (schema_enumeration<T>) {
+        store<std::underlying_type_t<T>, At>(out, std::to_underlying(value));
+    } else if constexpr (schema_null<T>) {
         std::ranges::copy(data_item_of(nullptr), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
