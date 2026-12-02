@@ -7,6 +7,12 @@
 // columns: one typed array of RFC 8746 for each member (tags 69, 70 and 86, little endian), a byte string of
 //   bools, and for the names a typed array of offsets and one text.
 // raw: one byte string that holds the records as the bytes of a C++ struct of 32 bytes, and one text.
+// packed: Packed CBOR (draft-ietf-cbor-packed-19, refs/): tag 113 sets up a table whose one entry is the
+//   record function, tag 114, with the six names; each record is the argument reference tag 128 around an
+//   array of six values with heads of one fixed width, the name as a text; a typed array of RFC 8746 at the
+//   end holds the offset of each record. An unpacker gives an array of maps with the names back.
+// packed_env: the same without tag 113 and the table, which then comes from the application environment,
+//   as section 3 of the draft allows: the handshake.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
 // into a std::vector. _sum_of_a_column adds the count of every record.
 // Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
@@ -434,6 +440,150 @@ bool raw_sum(bytes message, std::uint64_t &sum)
     return true;
 }
 
+// ---- packed ----
+constexpr std::uint8_t tag_of_basic_packed_cbor = 113;
+constexpr std::uint8_t tag_of_the_record_function = 114;
+constexpr std::uint8_t tag_of_the_first_argument_reference = 128;
+constexpr std::byte head_of_array_of_one{0x81};
+constexpr std::byte head_of_array_of_six{0x86};
+constexpr std::array<std::string_view, 6> names_of_the_members{"id", "price", "ok", "count", "kind", "name"};
+constexpr std::size_t id_in_a_packed_row = 3, price_in_a_packed_row = 8, ok_in_a_packed_row = 17,
+                      count_in_a_packed_row = 18, kind_in_a_packed_row = 23, name_in_a_packed_row = 26,
+                      fixed_size_of_a_packed_row = 31;
+
+std::vector<std::byte> table_setup_of_packed()
+{
+    std::vector<std::byte> out;
+    put_tag(out, tag_of_basic_packed_cbor);
+    out.push_back(head_of_array_of_two);
+    out.push_back(head_of_array_of_one);
+    put_tag(out, tag_of_the_record_function);
+    out.push_back(head_of_array_of_six);
+    for (const std::string_view name : names_of_the_members)
+        cbor::structs::encode(out, name);
+    return out;
+}
+std::vector<std::byte> write_packed(bool with_the_table)
+{
+    std::vector<std::byte> out;
+    if (with_the_table)
+        out = table_setup_of_packed();
+    const std::size_t start = out.size();
+    out.push_back(head_of_array_of_two);
+    put_head(out, major_type::array, records_of_a_message);
+    std::vector<std::uint32_t> offsets;
+    for (std::uint32_t i = 0; i < records_of_a_message; ++i) {
+        const record r = the_record(i);
+        offsets.push_back(static_cast<std::uint32_t>(out.size() - start));
+        put_tag(out, tag_of_the_first_argument_reference);
+        out.push_back(head_of_array_of_six);
+        put_head(out, major_type::unsigned_integer, r.id);
+        out.append_range(cbor::detail::data_item_of(r.price));
+        out.push_back(r.ok ? head_of_true : head_of_false);
+        put_head(out, major_type::unsigned_integer, r.count);
+        put_head(out, major_type::unsigned_integer, r.kind);
+        put_head(out, major_type::text_string, static_cast<std::uint32_t>(r.name.size()));
+        out.append_range(std::as_bytes(std::span{r.name}));
+    }
+    put_tag(out, tag_of_uint32_little_endian);
+    put_head(out, major_type::byte_string, records_of_a_message * 4);
+    for (const std::uint32_t offset : offsets)
+        put_little_endian(out, offset);
+    return out;
+}
+// Gives the part of the message after the table setup, and checks the setup byte for byte when it is there.
+bool packed_rump(bytes message, bool with_the_table, bytes &rump)
+{
+    if (!with_the_table) {
+        rump = message;
+        return true;
+    }
+    static const std::vector<std::byte> setup = table_setup_of_packed();
+    bytes found;
+    if (!take(message, 0, setup.size(), found) || !std::ranges::equal(found, setup)) [[unlikely]]
+        return false;
+    rump = message.subspan(setup.size());
+    return true;
+}
+bool packed_open(bytes message, bool with_the_table, bytes &rump, std::uint32_t &count, bytes &offsets)
+{
+    bytes start, head;
+    if (!packed_rump(message, with_the_table, rump) || !take(rump, 0, start_of_the_rows, start) ||
+        start[0] != head_of_array_of_two || start[1] != head_of_array_with_four) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(start.subspan(2));
+    const std::uint64_t size_of_the_table = size_of_a_tag_head + size_of_a_head_of_four + std::uint64_t{count} * 4;
+    if (size_of_the_table > rump.size() ||
+        !take(rump, rump.size() - size_of_the_table, size_of_a_tag_head + size_of_a_head_of_four, head) ||
+        head[0] != head_of_a_tag_in_one_byte || head[1] != std::byte{tag_of_uint32_little_endian} ||
+        head[2] != head_of_bytes_with_four ||
+        network_byte_order<std::uint32_t>(head.subspan(size_of_a_tag_head + 1)) != std::uint64_t{count} * 4) [[unlikely]]
+        return false;
+    offsets = rump.last(static_cast<std::size_t>(std::uint64_t{count} * 4));
+    return true;
+}
+bool packed_row(bytes rump, bytes offsets, std::size_t i, bytes &row)
+{
+    if (!take(rump, little_endian<std::uint32_t>(offsets.subspan(i * 4, 4)), fixed_size_of_a_packed_row, row) ||
+        row[0] != head_of_a_tag_in_one_byte || row[1] != std::byte{tag_of_the_first_argument_reference} ||
+        row[2] != head_of_array_of_six) [[unlikely]]
+        return false;
+    return true;
+}
+template <bool with_the_table> bool packed_one_field(bytes message, std::uint32_t &count)
+{
+    bytes rump, offsets, row;
+    std::uint32_t n = 0;
+    if (!packed_open(message, with_the_table, rump, n, offsets) || the_record_that_is_read >= n ||
+        !packed_row(rump, offsets, the_record_that_is_read, row) || row[count_in_a_packed_row] != head_of_uint32) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    return true;
+}
+template <bool with_the_table> bool packed_all_records(bytes message, std::vector<record> &out)
+{
+    bytes rump, offsets;
+    std::uint32_t n = 0;
+    if (!packed_open(message, with_the_table, rump, n, offsets)) [[unlikely]]
+        return false;
+    out.resize(n);
+    std::size_t i = 0;
+    for (record &r : out) {
+        bytes row, name;
+        if (!packed_row(rump, offsets, i, row)) [[unlikely]]
+            return false;
+        const bool ok_is_a_bool = row[ok_in_a_packed_row] == head_of_true || row[ok_in_a_packed_row] == head_of_false;
+        if (row[id_in_a_packed_row] != head_of_uint32 || row[price_in_a_packed_row] != head_of_float64 || !ok_is_a_bool ||
+            row[count_in_a_packed_row] != head_of_uint32 || row[kind_in_a_packed_row] != head_of_uint16 ||
+            row[name_in_a_packed_row] != head_of_text_with_four ||
+            !take(rump, std::uint64_t{little_endian<std::uint32_t>(offsets.subspan(i * 4, 4))} + fixed_size_of_a_packed_row,
+                  network_byte_order<std::uint32_t>(row.subspan(name_in_a_packed_row + 1, 4)), name)) [[unlikely]]
+            return false;
+        r.id = network_byte_order<std::uint32_t>(row.subspan(id_in_a_packed_row + 1, 4));
+        r.price = std::bit_cast<double>(network_byte_order<std::uint64_t>(row.subspan(price_in_a_packed_row + 1, 8)));
+        r.ok = row[ok_in_a_packed_row] == head_of_true;
+        r.count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+        r.kind = network_byte_order<std::uint16_t>(row.subspan(kind_in_a_packed_row + 1, 2));
+        r.name = std::string_view{cbor::detail::view_as<char>(name)};
+        ++i;
+    }
+    return true;
+}
+template <bool with_the_table> bool packed_sum(bytes message, std::uint64_t &sum)
+{
+    bytes rump, offsets;
+    std::uint32_t n = 0;
+    if (!packed_open(message, with_the_table, rump, n, offsets)) [[unlikely]]
+        return false;
+    for (std::size_t i = 0; i < n; ++i) {
+        bytes row;
+        if (!packed_row(rump, offsets, i, row) || row[count_in_a_packed_row] != head_of_uint32) [[unlikely]]
+            return false;
+        sum += network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    }
+    return true;
+}
+
 // ---- the rows of the bench ----
 struct input {
     std::vector<std::byte> buffer;
@@ -473,6 +623,9 @@ const input &rows_input() { static const input in = repeat(write_rows()); return
 const input &columns_input() { static const input in = repeat(write_columns()); return in; }
 const input &raw_input() { static const input in = repeat(write_raw()); return in; }
 
+const input &packed_input() { static const input in = repeat(write_packed(true)); return in; }
+const input &packed_env_input() { static const input in = repeat(write_packed(false)); return in; }
+
 bool map_sum(bytes message, std::uint64_t &sum)
 {
     static std::vector<record> rows;
@@ -496,6 +649,19 @@ void layout_rows_sum_of_a_column(benchmark::State &s) { run(s, rows_input(), row
 void layout_columns_sum_of_a_column(benchmark::State &s) { run(s, columns_input(), columns_sum, std::uint64_t{}); }
 void layout_raw_sum_of_a_column(benchmark::State &s) { run(s, raw_input(), raw_sum, std::uint64_t{}); }
 
+void layout_packed_one_field(benchmark::State &s) { run(s, packed_input(), packed_one_field<true>, std::uint32_t{}); }
+void layout_packed_env_one_field(benchmark::State &s) { run(s, packed_env_input(), packed_one_field<false>, std::uint32_t{}); }
+void layout_packed_all_records(benchmark::State &s) { run(s, packed_input(), packed_all_records<true>, std::vector<record>{}); }
+void layout_packed_env_all_records(benchmark::State &s) { run(s, packed_env_input(), packed_all_records<false>, std::vector<record>{}); }
+void layout_packed_sum_of_a_column(benchmark::State &s) { run(s, packed_input(), packed_sum<true>, std::uint64_t{}); }
+void layout_packed_env_sum_of_a_column(benchmark::State &s) { run(s, packed_env_input(), packed_sum<false>, std::uint64_t{}); }
+
+BENCHMARK(layout_packed_one_field);
+BENCHMARK(layout_packed_env_one_field);
+BENCHMARK(layout_packed_all_records);
+BENCHMARK(layout_packed_env_all_records);
+BENCHMARK(layout_packed_sum_of_a_column);
+BENCHMARK(layout_packed_env_sum_of_a_column);
 BENCHMARK(layout_map_one_field);
 BENCHMARK(layout_rows_one_field);
 BENCHMARK(layout_columns_one_field);
