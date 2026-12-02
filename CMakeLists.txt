@@ -9,7 +9,7 @@ target_compile_definitions(cbor INTERFACE _GLIBCXX_ASSERTIONS)
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
     find_package(doctest REQUIRED)
-    add_executable(cbor_test test/main.cpp test/unsigned_integer.cpp test/string.cpp)
+    add_executable(cbor_test test/main.cpp test/unsigned_integer.cpp test/string.cpp test/scalar.cpp)
     target_link_libraries(cbor_test PRIVATE cbor doctest::doctest)
     target_compile_options(cbor_test PRIVATE -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion
                                              -Wold-style-cast)

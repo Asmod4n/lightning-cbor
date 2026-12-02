@@ -12,7 +12,7 @@ namespace cbor
 enum class errc : std::uint8_t {
     not_well_formed = 1,
     unexpected_end,
-    wrong_major_type,
+    incorrect_type,
     value_out_of_range,
     indefinite_length,
     output_too_small,

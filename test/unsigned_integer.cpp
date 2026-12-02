@@ -119,7 +119,7 @@ TEST_CASE("decode gives the kind and the place of an error and empties the value
             // Only the outermost item is read. The examples write an indefinite length as "_" right
             // after the opening bracket.
             const bool has_indefinite_length = row.diagnostic.size() > 1 && row.diagnostic[1] == '_';
-            CHECK(r.ec == (has_indefinite_length ? cbor::errc::indefinite_length : cbor::errc::wrong_major_type));
+            CHECK(r.ec == (has_indefinite_length ? cbor::errc::indefinite_length : cbor::errc::incorrect_type));
             CHECK(r.offset == 0);
             CHECK(value == 0);
         }

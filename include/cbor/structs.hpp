@@ -114,23 +114,24 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
     return detail::decode_into_owning(std::move(encoded), value);
 }
 
-/// Writes `value` to the start of `destination` as one data item, in the width of its type.
-template <byte B, std::size_t N, detail::unsigned_integer T>
+/// Writes `value` to the start of `destination` as one data item. An integer and a floating-point number
+/// are written in the width of their type.
+template <byte B, std::size_t N, detail::scalar T>
 constexpr encode_result encode(std::span<B, N> destination, T value) noexcept
 {
-    const auto head = detail::head_in_native_width(detail::major_type::unsigned_integer, value);
-    if (destination.size() < head.size()) [[unlikely]]
+    const auto item = detail::data_item_of(value);
+    if (destination.size() < item.size()) [[unlikely]]
         return {0, errc::output_too_small};
-    std::ranges::transform(head, destination.begin(), [](std::byte from) { return static_cast<B>(from); });
-    return {head.size(), errc{}};
+    std::ranges::transform(item, destination.begin(), [](std::byte from) { return static_cast<B>(from); });
+    return {item.size(), errc{}};
 }
 
-/// Appends `value` to `destination` as one data item, in the width of its type.
-template <byte B, class A, detail::unsigned_integer T>
-constexpr void encode(std::vector<B, A> &destination, T value)
+/// Appends `value` to `destination` as one data item. An integer and a floating-point number are written in
+/// the width of their type.
+template <byte B, class A, detail::scalar T> constexpr void encode(std::vector<B, A> &destination, T value)
 {
-    const auto head = detail::head_in_native_width(detail::major_type::unsigned_integer, value);
-    destination.append_range(head | std::views::transform([](std::byte from) { return static_cast<B>(from); }));
+    const auto item = detail::data_item_of(value);
+    destination.append_range(item | std::views::transform([](std::byte from) { return static_cast<B>(from); }));
 }
 
 /// Writes a text string or a byte string to the start of `destination` as one data item.
