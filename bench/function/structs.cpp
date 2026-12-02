@@ -18,7 +18,9 @@
 #include <string_view>
 #include <vector>
 
-namespace
+// Glaze reads the names of the members through a variable that clang does not let a type of an unnamed
+// namespace use, so the struct stands in a namespace with a name.
+namespace bench_of_structs
 {
 
 template <class Text> struct record {
@@ -29,6 +31,13 @@ template <class Text> struct record {
     std::uint32_t count;
     std::uint16_t kind;
 };
+
+}
+
+namespace
+{
+
+using bench_of_structs::record;
 
 constexpr std::size_t records_of_a_message = 100;
 constexpr std::uint32_t step_of_the_id = 7919;
