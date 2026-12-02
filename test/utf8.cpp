@@ -71,8 +71,8 @@ TEST_CASE("a std::u8string of UTF-8 comes back, and a text that is not UTF-8 is 
     CHECK(a_text_of_utf8_comes_back_and_another_text_is_refused());
 }
 
-// The declaration says that a std::u8string is checked at the read. The wrong text comes from the encode of
-// a std::string, which the library does not check.
+// The declarations say that a std::u8string is checked at the read, and that the trusted mode of cbor::schema
+// does not check it. The wrong text comes from the encode of a std::string, which the library does not check.
 TEST_CASE("a read into a std::u8string refuses each class of text that is not UTF-8")
 {
     for (const std::string_view wrong : texts_that_are_not_utf8) {
@@ -88,15 +88,19 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         auto c = cbor::schema::decode_trusted(as_a_schema, trusted);
         CHECK_FALSE(a);
         CHECK_FALSE(b);
-        CHECK_FALSE(c);
         CHECK(a.ec == cbor::errc::invalid_utf8);
         CHECK(b.ec == cbor::errc::invalid_utf8);
-        CHECK(c.ec == cbor::errc::invalid_utf8);
         // In cbor::schema the text stands after the head of the struct, the id and the one entry of the table.
         CHECK(b.offset == 1 + 5 + 5);
         CHECK(from_the_map == checked{});
         CHECK(from_the_schema == checked{});
-        CHECK(trusted == checked{});
+        // The trusted mode checks only the bounds, so it gives the bytes as they are.
+        CHECK(c);
+        CHECK(trusted == checked{7, with_the_bytes_of(wrong)});
+        std::u8string trusted_by_path;
+        auto f = cbor::schema::path_at_trusted<checked, "$.name">(as_a_schema, trusted_by_path);
+        CHECK(f);
+        CHECK(trusted_by_path == with_the_bytes_of(wrong));
 
         std::u8string by_path = u8"kept";
         auto d = cbor::path_at<"$.name">(as_a_map, by_path);

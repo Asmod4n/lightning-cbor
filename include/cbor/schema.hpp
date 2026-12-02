@@ -464,7 +464,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return {};
     }
 #if defined(WITH_UTF8CHECKS)
-    if constexpr (is_a_checked_text_string<T>) {
+    if constexpr (types_are_checked && is_a_checked_text_string<T>) {
         if (!is_valid_utf8(content.front)) [[unlikely]] {
             report(errc::invalid_utf8, place);
             return {};
@@ -973,7 +973,7 @@ constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 
 /// Reads a `T` that has a text or a `std::vector` in it for a peer that the program trusts. It checks that
 /// each length and each count lies inside `encoded` and that the members stand in the order of `T`. It does
-/// not check a type. After an error, `value` holds `T{}`.
+/// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode_trusted(const R &encoded, T &value)
@@ -1029,7 +1029,7 @@ constexpr decode_result path_at(R encoded CBOR_CAPTURED_BY(value), V &value)
 }
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
-/// `encoded`, and it does not check a type.
+/// `encoded`, and it does not check a type or that a `std::u8string` is UTF-8.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires(!detail::holds_a_view<V>)
 constexpr decode_result path_at_trusted(const R &encoded, V &value)
