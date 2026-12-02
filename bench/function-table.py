@@ -4,7 +4,7 @@ import sys
 
 d = json.load(open(sys.argv[1]))
 builds = ["gxx", "clang"]
-missing = {"tumbleweed": "image mbedded-cbor-bench-desktop does not build"}
+missing = {}
 print("%s, %s -> %s, %d rounds, min_time %s, %d bytes per iteration" % (
     d["block"], d["commit_a"]["id"][:10], d["commit_b"]["id"][:10], d["rounds"], d["min_time"], d["cold_bytes"]))
 print("noise floor (max A/A deviation): %.2f %%" % d["noise_floor"]["a_over_a_max_deviation_percent"])
