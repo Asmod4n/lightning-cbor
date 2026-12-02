@@ -88,11 +88,13 @@ template <class T>
 concept array = is_a_vector<T> && !std::is_arithmetic_v<std::ranges::range_value_t<T>> &&
                 !std::same_as<std::ranges::range_value_t<T>, std::byte>;
 
-template <class T> inline constexpr bool is_a_map = false;
-template <class K, class V, class C, class A> inline constexpr bool is_a_map<std::map<K, V, C, A>> = true;
-
 template <class T>
-concept map = is_a_map<T>;
+concept map = requires(T &value, typename T::key_type key) {
+    typename T::mapped_type;
+    { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
+    value.clear();
+    value.size();
+};
 
 template <class T>
 concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T>;
