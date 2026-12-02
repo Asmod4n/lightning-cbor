@@ -9,7 +9,8 @@
 // raw: one byte string that holds the records as the bytes of a C++ struct of 32 bytes, and one text.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
 // into a std::vector. _sum_of_a_column adds the count of every record.
-// Each iteration reads every message of a buffer of COLD_BYTES bytes.
+// Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
+// buffer is about 4 MiB.
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>
@@ -64,13 +65,7 @@ record the_record(std::uint32_t i)
     return {i * step_of_the_id, 1.5 + i, i % 2 == 0, i, static_cast<std::uint16_t>(i % kinds), the_name};
 }
 
-std::size_t cold_bytes()
-{
-    char const *const given = std::getenv("COLD_BYTES");
-    if (given == nullptr)
-        throw std::logic_error("bench: COLD_BYTES is not set");
-    return static_cast<std::size_t>(std::stoull(std::string{given}));
-}
+constexpr std::size_t messages_of_a_buffer = 64;
 
 bool take(bytes from, std::uint64_t offset, std::uint64_t count, bytes &part)
 {
@@ -225,7 +220,7 @@ bool rows_all_records(bytes message, std::vector<record> &out)
         r.ok = row[ok_in_a_row] == head_of_true;
         r.count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_row + 1, 4));
         r.kind = network_byte_order<std::uint16_t>(row.subspan(kind_in_a_row + 1, 2));
-        r.name = std::string_view{reinterpret_cast<const char *>(name.data()), name.size()};
+        r.name = std::string_view{cbor::detail::view_as<char>(name)};
     }
     return true;
 }
@@ -357,7 +352,7 @@ bool columns_all_records(bytes message, std::vector<record> &out)
         r.ok = ok == 1;
         r.count = little_endian<std::uint32_t>(c.counts.subspan(i * 4, 4));
         r.kind = little_endian<std::uint16_t>(c.kinds.subspan(i * 2, 2));
-        r.name = std::string_view{reinterpret_cast<const char *>(name.data()), name.size()};
+        r.name = std::string_view{cbor::detail::view_as<char>(name)};
         ++i;
     }
     return true;
@@ -449,8 +444,9 @@ input repeat(const std::vector<std::byte> &message)
 {
     input in;
     in.size_of_a_message = message.size();
-    const std::size_t wanted = cold_bytes();
-    while (in.buffer.size() < wanted) {
+    // Every layout gets the same count of messages, so the time of an iteration is the time of that count
+    // of messages in each row. The largest layout fills COLD_BYTES with it.
+    while (in.messages < messages_of_a_buffer) {
         in.buffer.append_range(message);
         ++in.messages;
     }

@@ -207,6 +207,9 @@ template <byte B> constexpr std::uint8_t to_uint8(B from) noexcept
     return static_cast<std::uint8_t>(from);
 }
 
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage begin
+#endif
 template <byte To, byte From> constexpr std::span<const To> view_as(std::span<const From> bytes) noexcept
 {
     if constexpr (std::same_as<To, From>)
@@ -214,6 +217,9 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
     else
         return std::span<const To>{reinterpret_cast<const To *>(bytes.data()), bytes.size()};
 }
+#if defined(__clang__)
+#pragma clang unsafe_buffer_usage end
+#endif
 
 template <byte B> class cursor;
 
