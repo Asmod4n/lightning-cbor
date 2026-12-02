@@ -18,6 +18,8 @@
 //   a byte string after it fills the record up, so every record is 68 bytes and its place is a product.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
 // into a std::vector. _sum_of_a_column adds the count of every record.
+// _bounds_only rows make no check of a head or a value: they check only that what they read lies inside the
+// message. The other rows also check that each value has the type that the reader expects.
 // Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
 // buffer is about 4 MiB.
 #include <benchmark/benchmark.h>
@@ -185,13 +187,13 @@ bool rows_count(bytes message, std::uint32_t &count)
     count = network_byte_order<std::uint32_t>(start.subspan(2));
     return true;
 }
-bool rows_one_field(bytes message, std::uint32_t &count)
+template <bool the_types_are_checked> bool rows_one_field(bytes message, std::uint32_t &count)
 {
     std::uint32_t rows = 0;
     bytes row;
     if (!rows_count(message, rows) || the_record_that_is_read >= rows ||
         !take(message, start_of_the_rows + std::uint64_t{the_record_that_is_read} * size_of_a_row, size_of_a_row, row) ||
-        row[0] != head_of_array_of_seven || row[count_in_a_row] != head_of_uint32) [[unlikely]]
+        (the_types_are_checked && (row[0] != head_of_array_of_seven || row[count_in_a_row] != head_of_uint32))) [[unlikely]]
         return false;
     count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_row + 1, sizeof(std::uint32_t)));
     return true;
@@ -204,7 +206,7 @@ bool rows_names(bytes message, std::uint32_t rows, bytes &names)
         return false;
     return take(message, at + size_of_a_head_of_four, network_byte_order<std::uint32_t>(head.subspan(1)), names);
 }
-bool rows_all_records(bytes message, std::vector<record> &out)
+template <bool the_types_are_checked> bool rows_all_records(bytes message, std::vector<record> &out)
 {
     std::uint32_t rows = 0;
     bytes all, names;
@@ -217,10 +219,11 @@ bool rows_all_records(bytes message, std::vector<record> &out)
         all = all.subspan(size_of_a_row);
         const bool ok_is_a_bool = row[ok_in_a_row] == head_of_true || row[ok_in_a_row] == head_of_false;
         bytes name;
-        if (row[0] != head_of_array_of_seven || row[id_in_a_row] != head_of_uint32 ||
-            row[price_in_a_row] != head_of_float64 || !ok_is_a_bool || row[count_in_a_row] != head_of_uint32 ||
-            row[kind_in_a_row] != head_of_uint16 || row[offset_in_a_row] != head_of_uint32 ||
-            row[size_in_a_row] != head_of_uint32 ||
+        if ((the_types_are_checked &&
+             (row[0] != head_of_array_of_seven || row[id_in_a_row] != head_of_uint32 ||
+              row[price_in_a_row] != head_of_float64 || !ok_is_a_bool || row[count_in_a_row] != head_of_uint32 ||
+              row[kind_in_a_row] != head_of_uint16 || row[offset_in_a_row] != head_of_uint32 ||
+              row[size_in_a_row] != head_of_uint32)) ||
             !take(names, network_byte_order<std::uint32_t>(row.subspan(offset_in_a_row + 1, 4)),
                   network_byte_order<std::uint32_t>(row.subspan(size_in_a_row + 1, 4)), name)) [[unlikely]]
             return false;
@@ -233,7 +236,7 @@ bool rows_all_records(bytes message, std::vector<record> &out)
     }
     return true;
 }
-bool rows_sum(bytes message, std::uint64_t &sum)
+template <bool the_types_are_checked> bool rows_sum(bytes message, std::uint64_t &sum)
 {
     std::uint32_t rows = 0;
     bytes all;
@@ -242,7 +245,8 @@ bool rows_sum(bytes message, std::uint64_t &sum)
     bool every_head_is_right = true;
     for (std::uint32_t i = 0; i < rows; ++i) {
         const bytes row = all.subspan(std::size_t{i} * size_of_a_row).first<size_of_a_row>();
-        every_head_is_right &= row[0] == head_of_array_of_seven && row[count_in_a_row] == head_of_uint32;
+        if constexpr (the_types_are_checked)
+            every_head_is_right &= row[0] == head_of_array_of_seven && row[count_in_a_row] == head_of_uint32;
         sum += network_byte_order<std::uint32_t>(row.subspan(count_in_a_row + 1, 4));
     }
     return every_head_is_right;
@@ -415,7 +419,7 @@ bool raw_one_field(bytes message, std::uint32_t &count)
     count = little_endian<raw_record>(one).count;
     return true;
 }
-bool raw_all_records(bytes message, std::vector<raw_record> &out)
+template <bool the_types_are_checked> bool raw_all_records(bytes message, std::vector<raw_record> &out)
 {
     bytes records, head, names;
     if (!raw_records(message, records) ||
@@ -428,9 +432,11 @@ bool raw_all_records(bytes message, std::vector<raw_record> &out)
     std::ranges::copy(records, std::as_writable_bytes(std::span{out}).begin());
     // The bytes come from a peer: a bool must be 0 or 1, and a name must lie inside the text.
     bool every_record_is_valid = true;
-    for (const raw_record &r : out)
-        every_record_is_valid &= r.ok <= 1 && r.offset_of_the_name <= names.size() &&
-                                 r.size_of_the_name <= names.size() - r.offset_of_the_name;
+    if constexpr (the_types_are_checked) {
+        for (const raw_record &r : out)
+            every_record_is_valid &= r.ok <= 1 && r.offset_of_the_name <= names.size() &&
+                                     r.size_of_the_name <= names.size() - r.offset_of_the_name;
+    }
     return every_record_is_valid;
 }
 bool raw_sum(bytes message, std::uint64_t &sum)
@@ -850,15 +856,15 @@ bool map_sum(bytes message, std::uint64_t &sum)
 }
 
 void layout_map_one_field(benchmark::State &s) { run(s, map_input(), map_one_field, std::uint32_t{}); }
-void layout_rows_one_field(benchmark::State &s) { run(s, rows_input(), rows_one_field, std::uint32_t{}); }
+void layout_rows_one_field(benchmark::State &s) { run(s, rows_input(), rows_one_field<true>, std::uint32_t{}); }
 void layout_columns_one_field(benchmark::State &s) { run(s, columns_input(), columns_one_field, std::uint32_t{}); }
 void layout_raw_one_field(benchmark::State &s) { run(s, raw_input(), raw_one_field, std::uint32_t{}); }
 void layout_map_all_records(benchmark::State &s) { run(s, map_input(), map_all_records, std::vector<record>{}); }
-void layout_rows_all_records(benchmark::State &s) { run(s, rows_input(), rows_all_records, std::vector<record>{}); }
+void layout_rows_all_records(benchmark::State &s) { run(s, rows_input(), rows_all_records<true>, std::vector<record>{}); }
 void layout_columns_all_records(benchmark::State &s) { run(s, columns_input(), columns_all_records, std::vector<record>{}); }
-void layout_raw_all_records(benchmark::State &s) { run(s, raw_input(), raw_all_records, std::vector<raw_record>{}); }
+void layout_raw_all_records(benchmark::State &s) { run(s, raw_input(), raw_all_records<true>, std::vector<raw_record>{}); }
 void layout_map_sum_of_a_column(benchmark::State &s) { run(s, map_input(), map_sum, std::uint64_t{}); }
-void layout_rows_sum_of_a_column(benchmark::State &s) { run(s, rows_input(), rows_sum, std::uint64_t{}); }
+void layout_rows_sum_of_a_column(benchmark::State &s) { run(s, rows_input(), rows_sum<true>, std::uint64_t{}); }
 void layout_columns_sum_of_a_column(benchmark::State &s) { run(s, columns_input(), columns_sum, std::uint64_t{}); }
 void layout_raw_sum_of_a_column(benchmark::State &s) { run(s, raw_input(), raw_sum, std::uint64_t{}); }
 
@@ -895,6 +901,15 @@ void layout_undefined_env_sum_of_a_column(benchmark::State &s) { run(s, undefine
 BENCHMARK(layout_undefined_env_one_field);
 BENCHMARK(layout_undefined_env_all_records);
 BENCHMARK(layout_undefined_env_sum_of_a_column);
+void layout_rows_bounds_only_one_field(benchmark::State &s) { run(s, rows_input(), rows_one_field<false>, std::uint32_t{}); }
+void layout_rows_bounds_only_all_records(benchmark::State &s) { run(s, rows_input(), rows_all_records<false>, std::vector<record>{}); }
+void layout_rows_bounds_only_sum_of_a_column(benchmark::State &s) { run(s, rows_input(), rows_sum<false>, std::uint64_t{}); }
+void layout_raw_bounds_only_all_records(benchmark::State &s) { run(s, raw_input(), raw_all_records<false>, std::vector<raw_record>{}); }
+
+BENCHMARK(layout_rows_bounds_only_one_field);
+BENCHMARK(layout_rows_bounds_only_all_records);
+BENCHMARK(layout_rows_bounds_only_sum_of_a_column);
+BENCHMARK(layout_raw_bounds_only_all_records);
 BENCHMARK(layout_map_one_field);
 BENCHMARK(layout_rows_one_field);
 BENCHMARK(layout_columns_one_field);
