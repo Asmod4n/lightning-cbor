@@ -18,6 +18,7 @@
 //   a byte string after it fills the record up, so every record is 68 bytes and its place is a product.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
 // into a std::vector. _sum_of_a_column adds the count of every record.
+// image: the bytes of rows, read into a C++ type that is those bytes.
 // _bounds_only rows make no check of a head or a value: they check only that what they read lies inside the
 // message. The other rows also check that each value has the type that the reader expects.
 // Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
@@ -250,6 +251,50 @@ template <bool the_types_are_checked> bool rows_sum(bytes message, std::uint64_t
         sum += network_byte_order<std::uint32_t>(row.subspan(count_in_a_row + 1, 4));
     }
     return every_head_is_right;
+}
+
+// ---- image ----
+// The same bytes as rows. The C++ type of a row is its 34 bytes of CBOR, so a read of all rows is one copy of
+// the bytes, and a number is turned from network byte order when the program asks for it.
+struct image_of_a_row {
+    std::array<std::byte, size_of_a_row> cbor;
+    std::uint32_t count() const { return network_byte_order<std::uint32_t>(bytes{cbor}.subspan(count_in_a_row + 1, 4)); }
+};
+static_assert(sizeof(image_of_a_row) == size_of_a_row && alignof(image_of_a_row) == 1);
+
+template <bool the_types_are_checked> bool image_all_records(bytes message, std::vector<image_of_a_row> &out)
+{
+    std::uint32_t rows = 0;
+    bytes all, names;
+    if (!rows_count(message, rows) || !take(message, start_of_the_rows, std::uint64_t{rows} * size_of_a_row, all) ||
+        !rows_names(message, rows, names)) [[unlikely]]
+        return false;
+    out.resize(rows);
+    std::ranges::copy(all, std::as_writable_bytes(std::span{out}).begin());
+    bool every_row_is_right = true;
+    if constexpr (the_types_are_checked) {
+        for (const image_of_a_row &one : out) {
+            const bytes row{one.cbor};
+            const bool ok_is_a_bool = row[ok_in_a_row] == head_of_true || row[ok_in_a_row] == head_of_false;
+            const std::uint64_t offset = network_byte_order<std::uint32_t>(row.subspan(offset_in_a_row + 1, 4));
+            const std::uint64_t size = network_byte_order<std::uint32_t>(row.subspan(size_in_a_row + 1, 4));
+            every_row_is_right &= row[0] == head_of_array_of_seven && row[id_in_a_row] == head_of_uint32 &&
+                                  row[price_in_a_row] == head_of_float64 && ok_is_a_bool &&
+                                  row[count_in_a_row] == head_of_uint32 && row[kind_in_a_row] == head_of_uint16 &&
+                                  row[offset_in_a_row] == head_of_uint32 && row[size_in_a_row] == head_of_uint32 &&
+                                  offset <= names.size() && size <= names.size() - offset;
+        }
+    }
+    return every_row_is_right;
+}
+bool image_sum(bytes message, std::uint64_t &sum)
+{
+    static std::vector<image_of_a_row> rows;
+    if (!image_all_records<true>(message, rows)) [[unlikely]]
+        return false;
+    for (const image_of_a_row &row : rows)
+        sum += row.count();
+    return true;
 }
 
 // ---- columns ----
@@ -910,6 +955,13 @@ BENCHMARK(layout_rows_bounds_only_one_field);
 BENCHMARK(layout_rows_bounds_only_all_records);
 BENCHMARK(layout_rows_bounds_only_sum_of_a_column);
 BENCHMARK(layout_raw_bounds_only_all_records);
+void layout_image_all_records(benchmark::State &s) { run(s, rows_input(), image_all_records<true>, std::vector<image_of_a_row>{}); }
+void layout_image_bounds_only_all_records(benchmark::State &s) { run(s, rows_input(), image_all_records<false>, std::vector<image_of_a_row>{}); }
+void layout_image_sum_of_a_column(benchmark::State &s) { run(s, rows_input(), image_sum, std::uint64_t{}); }
+
+BENCHMARK(layout_image_all_records);
+BENCHMARK(layout_image_bounds_only_all_records);
+BENCHMARK(layout_image_sum_of_a_column);
 BENCHMARK(layout_map_one_field);
 BENCHMARK(layout_rows_one_field);
 BENCHMARK(layout_columns_one_field);
