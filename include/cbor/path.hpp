@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string_view>
 
@@ -149,15 +148,16 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
     return key.major == major_type::negative_integer && key.argument == static_cast<std::uint64_t>(~index);
 }
 
-// RFC 9535 section 2.3.3.2: a negative index counts from the end of the array.
-constexpr std::optional<std::uint64_t> count_of_elements_before(std::int64_t index, std::uint64_t count) noexcept
+// RFC 9535 section 2.3.3.2: a negative index counts from the end of the array. Gives `count` for an index
+// that names no element.
+constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64_t count) noexcept
 {
     const bool counts_from_the_end = index < 0;
     const std::uint64_t distance = counts_from_the_end ? static_cast<std::uint64_t>(-index)
                                                        : static_cast<std::uint64_t>(index);
     const bool is_inside = counts_from_the_end ? distance <= count : distance < count;
     if (!is_inside) [[unlikely]]
-        return std::nullopt;
+        return count;
     return counts_from_the_end ? count - distance : distance;
 }
 
@@ -208,12 +208,11 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
                 return {};
             }
         } else if (container.major == major_type::array && !step.is_a_name) {
-            const std::optional<std::uint64_t> elements_before = count_of_elements_before(step.index, container.argument);
-            if (!elements_before) [[unlikely]] {
+            const std::uint64_t before = count_of_elements_before(step.index, container.argument);
+            if (before == container.argument) [[unlikely]] {
                 report(errc::path_not_found, place);
                 return {};
             }
-            const std::uint64_t before = *elements_before;
             if (before > at.remaining()) [[unlikely]] {
                 report(errc::unexpected_end, encoded.size());
                 return {};

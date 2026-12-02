@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <limits>
 #include <numeric>
-#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -644,21 +643,13 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     }
 }
 
-template <byte B> constexpr std::optional<std::span<const B>> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
+// The bytes of `item` from `offset` on. For an offset outside of `item` it gives no bytes, and the read that
+// follows finds the end of the message.
+template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
 {
     front_and_rest<B> parts = split_at(start_at(item), offset);
-    if (!parts.rest) [[unlikely]]
-        return std::nullopt;
-    return item.last(parts.rest.remaining());
-}
-
-template <std::size_t Size, byte B>
-constexpr std::optional<std::span<const B, Size>> first_bytes_of(std::span<const B> item) noexcept
-{
-    front_and_rest<B> parts = split_at(start_at(item), Size);
-    if (!parts.rest) [[unlikely]]
-        return std::nullopt;
-    return parts.front.template first<Size>();
+    const std::size_t left = parts.rest.remaining();
+    return split_at(std::move(parts.rest), left).front;
 }
 
 template <class T> constexpr std::size_t index_of_the_member(std::string_view name) noexcept
@@ -696,26 +687,24 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         using M = type_of_member<I, Current>;
         constexpr std::size_t size = size_of_the_fixed_part<Current>();
         constexpr std::size_t offset = offset_of_the_member<Current, I>();
-        const std::optional<std::span<const B, size>> fixed = first_bytes_of<size>(item);
-        if (!fixed) [[unlikely]]
+        front_and_rest<B> fixed = split_at(start_at(item), size);
+        if (!fixed.rest) [[unlikely]]
             return failed(errc::unexpected_end, encoded.size());
+        const std::span<const B, size> all = fixed.front.template first<size>();
         if constexpr (types_are_checked) {
-            const heads_are_compared<B, size> heads{*fixed};
+            const heads_are_compared<B, size> heads{all};
             if (!heads(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<0>{})) [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
         if constexpr (has_a_fixed_size<M>) {
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(item.subspan(offset), encoded, value);
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(bytes_from(item, offset), encoded, value);
         } else {
             if constexpr (types_are_checked) {
-                if (byte_at<offset>(*fixed) != head_of<std::uint32_t>()) [[unlikely]]
+                if (byte_at<offset>(all) != head_of<std::uint32_t>()) [[unlikely]]
                     return failed(errc::incorrect_type, place + offset);
             }
-            const std::optional<std::span<const B>> of_the_member =
-                bytes_from(item, argument_after_the_head_at<std::uint32_t, offset>(*fixed));
-            if (!of_the_member) [[unlikely]]
-                return failed(errc::unexpected_end, encoded.size());
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(*of_the_member, encoded, value);
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(
+                bytes_from(item, argument_after_the_head_at<std::uint32_t, offset>(all)), encoded, value);
         }
     } else {
         static_assert(is_a_vector<Current>, "cbor: an index of the path selects an element of a std::vector");
@@ -723,43 +712,39 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         constexpr bool elements_are_fixed = has_a_fixed_size<E>;
         constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
         constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
-        const std::optional<std::span<const B, size_of_the_heads>> heads = first_bytes_of<size_of_the_heads>(item);
-        if (!heads) [[unlikely]]
+        front_and_rest<B> before_the_elements = split_at(start_at(item), size_of_the_heads);
+        if (!before_the_elements.rest) [[unlikely]]
             return failed(errc::unexpected_end, encoded.size());
+        const std::span<const B, size_of_the_heads> heads = before_the_elements.front.template first<size_of_the_heads>();
         if constexpr (types_are_checked) {
-            const bool is_an_array_of_dynamic_elements =
-                elements_are_fixed || byte_at<0>(*heads) == initial_byte_of_an_array_of_dynamic_elements;
-            if (!is_an_array_of_dynamic_elements ||
-                byte_at<place_of_the_count>(*heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
+            const bool has_the_first_head =
+                elements_are_fixed || byte_at<0>(heads) == initial_byte_of_an_array_of_dynamic_elements;
+            if (!has_the_first_head ||
+                byte_at<place_of_the_count>(heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
                 [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
-        const std::optional<std::uint64_t> before = count_of_elements_before(
-            Path.segments[K].index, argument_after_the_head_at<std::uint32_t, place_of_the_count>(*heads));
-        if (!before) [[unlikely]]
+        const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
+        const std::uint64_t before = count_of_elements_before(Path.segments[K].index, count);
+        if (before == count) [[unlikely]]
             return failed(errc::path_not_found, place);
         constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
-        const std::optional<std::span<const B>> at_the_index = bytes_from(
+        const std::span<const B> at_the_index = bytes_from(
             item, std::saturating_add(std::uint64_t{size_of_the_heads},
-                               std::saturating_mul(*before, std::uint64_t{size_of_one})));
-        if (!at_the_index) [[unlikely]]
-            return failed(errc::unexpected_end, encoded.size());
+                               std::saturating_mul(before, std::uint64_t{size_of_one})));
         if constexpr (elements_are_fixed) {
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(*at_the_index, encoded, value);
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(at_the_index, encoded, value);
         } else {
-            const std::optional<std::span<const B, size_of_an_offset>> entry =
-                first_bytes_of<size_of_an_offset>(*at_the_index);
-            if (!entry) [[unlikely]]
+            front_and_rest<B> of_the_entry = split_at(start_at(at_the_index), size_of_an_offset);
+            if (!of_the_entry.rest) [[unlikely]]
                 return failed(errc::unexpected_end, encoded.size());
+            const std::span<const B, size_of_an_offset> entry = of_the_entry.front.template first<size_of_an_offset>();
             if constexpr (types_are_checked) {
-                if (byte_at<0>(*entry) != head_of<std::uint32_t>()) [[unlikely]]
-                    return failed(errc::incorrect_type, encoded.size() - at_the_index->size());
+                if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
+                    return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
             }
-            const std::optional<std::span<const B>> of_the_element =
-                bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(*entry));
-            if (!of_the_element) [[unlikely]]
-                return failed(errc::unexpected_end, encoded.size());
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(*of_the_element, encoded, value);
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(
+                bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(entry)), encoded, value);
         }
     }
 }
