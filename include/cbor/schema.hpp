@@ -478,7 +478,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
         return {};
     const std::size_t place = encoded.size() - after_the_head.remaining();
     front_and_rest<B> content =
-        split_at(std::move(after_the_head), std::saturating_mul(std::uint64_t{count}, std::uint64_t{size}));
+        split_at(std::move(after_the_head), saturating_mul(std::uint64_t{count}, std::uint64_t{size}));
     if (!content.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
@@ -521,7 +521,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return {};
     const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
     front_and_rest<B> table = split_at(std::move(after_the_count),
-                                       std::saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset}));
+                                       saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset}));
     if (!table.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
@@ -622,27 +622,27 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
     if constexpr (has_a_fixed_size<T>) {
         return encoded_size_of<T>();
     } else if constexpr (string<T>) {
-        return std::saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
+        return saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
     } else if constexpr (structure<T>) {
         std::uint64_t sum = size_of_the_fixed_part<T>();
         const auto add_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (!has_a_fixed_size<type_of_member<I, T>>)
-                sum = std::saturating_add(sum, size_of_the_encoding(member<I>(value)));
+                sum = saturating_add(sum, size_of_the_encoding(member<I>(value)));
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (add_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
         return sum;
     } else if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
-        return std::saturating_add(std::uint64_t{size_of_an_offset},
-                            std::saturating_mul(std::uint64_t{value.size()},
+        return saturating_add(std::uint64_t{size_of_an_offset},
+                            saturating_mul(std::uint64_t{value.size()},
                                                 std::uint64_t{encoded_size_of<std::ranges::range_value_t<T>>()}));
     } else {
         const std::uint64_t heads_and_table =
-            std::saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
-                         std::saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+            saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                         saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &element) {
-            return std::saturating_add(sum, size_of_the_encoding(element));
+            return saturating_add(sum, size_of_the_encoding(element));
         });
     }
 }
@@ -654,7 +654,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     if constexpr (has_a_fixed_size<T>) {
         sink.put(encoded(value));
     } else if constexpr (string<T>) {
-        sink.put(head_in_native_width(major_type_of<T>, std::saturating_cast<std::uint32_t>(value.size())));
+        sink.put(head_in_native_width(major_type_of<T>, saturating_cast<std::uint32_t>(value.size())));
         sink.put(value);
     } else if constexpr (structure<T>) {
         std::array<std::byte, size_of_the_fixed_part<T>()> fixed{};
@@ -663,9 +663,9 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         const auto store_the_entry = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (!has_a_fixed_size<type_of_member<I, T>>) {
                 std::ranges::copy(
-                    data_item_of(std::saturating_cast<std::uint32_t>(offset)),
+                    data_item_of(saturating_cast<std::uint32_t>(offset)),
                     std::span{fixed}.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>().begin());
-                offset = std::saturating_add(offset, size_of_the_encoding(member<I>(value)));
+                offset = saturating_add(offset, size_of_the_encoding(member<I>(value)));
             }
         };
         const auto put_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
@@ -678,7 +678,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             (put_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     } else {
-        const auto count = head_in_native_width(major_type::array, std::saturating_cast<std::uint32_t>(value.size()));
+        const auto count = head_in_native_width(major_type::array, saturating_cast<std::uint32_t>(value.size()));
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
             sink.put(count);
             for (const auto &element : value)
@@ -687,11 +687,11 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
             sink.put(count);
             std::uint64_t offset =
-                std::saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
-                             std::saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+                saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                             saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
             for (const auto &element : value) {
-                sink.put(data_item_of(std::saturating_cast<std::uint32_t>(offset)));
-                offset = std::saturating_add(offset, size_of_the_encoding(element));
+                sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+                offset = saturating_add(offset, size_of_the_encoding(element));
             }
             sink.put(count);
             for (const auto &element : value)
@@ -784,8 +784,8 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                     return failed(errc::incorrect_type, place);
             }
             return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(
-                bytes_from(item, std::saturating_add(std::uint64_t{size_of_the_head},
-                                              std::saturating_mul(index_from_the_start,
+                bytes_from(item, saturating_add(std::uint64_t{size_of_the_head},
+                                              saturating_mul(index_from_the_start,
                                                                   std::uint64_t{encoded_size_of<E>()}))),
                 encoded, value);
         }
@@ -810,8 +810,8 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
             return failed(errc::path_not_found, place);
         constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
         const std::span<const B> at_the_index = bytes_from(
-            item, std::saturating_add(std::uint64_t{size_of_the_heads},
-                               std::saturating_mul(before, std::uint64_t{size_of_one})));
+            item, saturating_add(std::uint64_t{size_of_the_heads},
+                               saturating_mul(before, std::uint64_t{size_of_one})));
         if constexpr (elements_are_fixed) {
             return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(at_the_index, encoded, value);
         } else {

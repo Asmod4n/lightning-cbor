@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstddef>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,8 @@ inline std::vector<example> examples_of_appendix_a()
         const int base_of_hex = 16;
         for (std::size_t at = 0; at + digits_of_a_byte <= hex.size(); at += digits_of_a_byte) {
             unsigned value = 0;
-            std::from_chars(hex.data() + at, hex.data() + at + digits_of_a_byte, value, base_of_hex);
+            const std::string_view digits = std::string_view{hex}.substr(at, digits_of_a_byte);
+            std::from_chars(std::to_address(digits.begin()), std::to_address(digits.end()), value, base_of_hex);
             examples.back().encoded.push_back(static_cast<std::byte>(value));
         }
     }

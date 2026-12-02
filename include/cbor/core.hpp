@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -219,6 +220,27 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 }
 #if defined(__clang__)
 #pragma clang unsafe_buffer_usage end
+#endif
+
+#if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
+using std::saturating_add;
+using std::saturating_cast;
+using std::saturating_mul;
+#else
+template <std::unsigned_integral T> constexpr T saturating_add(T x, T y) noexcept
+{
+    T sum{};
+    return __builtin_add_overflow(x, y, &sum) ? std::numeric_limits<T>::max() : sum;
+}
+template <std::unsigned_integral T> constexpr T saturating_mul(T x, T y) noexcept
+{
+    T product{};
+    return __builtin_mul_overflow(x, y, &product) ? std::numeric_limits<T>::max() : product;
+}
+template <std::unsigned_integral To, std::unsigned_integral From> constexpr To saturating_cast(From x) noexcept
+{
+    return std::in_range<To>(x) ? static_cast<To>(x) : std::numeric_limits<To>::max();
+}
 #endif
 
 template <byte B> class cursor;

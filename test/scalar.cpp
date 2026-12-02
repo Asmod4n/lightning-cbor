@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -49,8 +50,8 @@ static_assert(the_value_comes_back(1.1) && the_value_comes_back(std::numeric_lim
 
 template <class T> bool the_whole_text_is(const std::string &text, T &value)
 {
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return ec == std::errc{} && end == text.data() + text.size();
+    const auto [end, ec] = std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), value);
+    return ec == std::errc{} && end == std::to_address(text.end());
 }
 
 // The diagnostic notation of a floating-point number holds a point, or it is Infinity, -Infinity or NaN.

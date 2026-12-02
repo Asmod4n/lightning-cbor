@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <algorithm>
 #include <span>
 #include <string>
@@ -569,7 +570,7 @@ TEST_CASE("a view as a member points into the bytes of the input")
     REQUIRE(r);
     CHECK(value.value == "a text");
     CHECK(value.value.data() >= encoded.data());
-    CHECK(value.value.data() < encoded.data() + encoded.size());
+    CHECK(std::to_address(value.value.end()) <= std::to_address(encoded.end()));
 
     std::array<std::byte, 8> too_small{};
     auto refused = cbor::schema::encode(std::span{too_small}, holds_a_text{"a text"});
@@ -731,7 +732,7 @@ TEST_CASE("a view of bytes as a member points into the bytes of the input")
     CHECK(value.between == 9);
     CHECK(value.empty.empty());
     CHECK(value.viewed.data() >= encoded.data());
-    CHECK(value.viewed.data() < encoded.data() + encoded.size());
+    CHECK(std::to_address(value.viewed.end()) <= std::to_address(encoded.end()));
 
     std::span<const std::byte> by_path;
     auto p = cbor::schema::path_at<holds_byte_strings, "$.copied">(encoded, by_path);

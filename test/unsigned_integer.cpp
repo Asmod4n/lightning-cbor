@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -55,8 +56,8 @@ static_assert(it_holds_for_the_bounds_of<std::uint64_t>());
 bool is_an_unsigned_integer_of_64_bits(const example &row, std::uint64_t &value)
 {
     const auto &text = row.diagnostic;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    return ec == std::errc{} && end == text.data() + text.size();
+    const auto [end, ec] = std::from_chars(std::to_address(text.begin()), std::to_address(text.end()), value);
+    return ec == std::errc{} && end == std::to_address(text.end());
 }
 
 }

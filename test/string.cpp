@@ -5,6 +5,7 @@
 
 #include <array>
 #include <span>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,7 +61,8 @@ bool is_a_byte_string(const example &row, std::vector<std::byte> &bytes)
     const int base_of_hex = 16;
     for (std::size_t at = digits_of_a_byte; at + digits_of_a_byte < d.size(); at += digits_of_a_byte) {
         unsigned value = 0;
-        std::from_chars(d.data() + at, d.data() + at + digits_of_a_byte, value, base_of_hex);
+        const std::string_view digits = std::string_view{d}.substr(at, digits_of_a_byte);
+        std::from_chars(std::to_address(digits.begin()), std::to_address(digits.end()), value, base_of_hex);
         bytes.push_back(static_cast<std::byte>(value));
     }
     return true;
@@ -131,7 +133,7 @@ TEST_CASE("a view points into the input and a copy does not")
     auto view = cbor::structs::decode(encoded, viewed);
     REQUIRE(view);
     CHECK(viewed.data() >= encoded.data());
-    CHECK(viewed.data() + viewed.size() == encoded.data() + encoded.size());
+    CHECK(std::to_address(viewed.end()) == std::to_address(encoded.end()));
     std::string copied;
     auto copy = cbor::structs::decode(encoded, copied);
     REQUIRE(copy);
