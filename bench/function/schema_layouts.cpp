@@ -13,6 +13,8 @@
 //   end holds the offset of each record. An unpacker gives an array of maps with the names back.
 // packed_env: the same without tag 113 and the table, which then comes from the application environment,
 //   as section 3 of the draft allows: the handshake.
+// padded and padded_env: Packed CBOR as above with no table of offsets: the name has a capacity of 32 bytes, and
+//   a byte string after it fills the record up, so every record is 68 bytes and its place is a product.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
 // into a std::vector. _sum_of_a_column adds the count of every record.
 // Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
@@ -584,6 +586,104 @@ template <bool with_the_table> bool packed_sum(bytes message, std::uint64_t &sum
     return true;
 }
 
+// ---- padded ----
+constexpr std::size_t capacity_of_a_name = 32;
+constexpr std::byte head_of_array_of_seven_values{0x87};
+constexpr std::size_t size_of_a_padded_row =
+    fixed_size_of_a_packed_row + capacity_of_a_name + size_of_a_head_of_four;
+
+std::vector<std::byte> write_padded(bool with_the_table)
+{
+    std::vector<std::byte> out;
+    if (with_the_table)
+        out = table_setup_of_packed();
+    out.push_back(head_of_array_of_one);
+    put_head(out, major_type::array, records_of_a_message);
+    for (std::uint32_t i = 0; i < records_of_a_message; ++i) {
+        const record r = the_record(i);
+        put_tag(out, tag_of_the_first_argument_reference);
+        out.push_back(head_of_array_of_seven_values);
+        put_head(out, major_type::unsigned_integer, r.id);
+        out.append_range(cbor::detail::data_item_of(r.price));
+        out.push_back(r.ok ? head_of_true : head_of_false);
+        put_head(out, major_type::unsigned_integer, r.count);
+        put_head(out, major_type::unsigned_integer, r.kind);
+        put_head(out, major_type::text_string, static_cast<std::uint32_t>(r.name.size()));
+        out.append_range(std::as_bytes(std::span{r.name}));
+        const auto filler = static_cast<std::uint32_t>(capacity_of_a_name - r.name.size());
+        put_head(out, major_type::byte_string, filler);
+        out.resize(out.size() + filler);
+    }
+    return out;
+}
+bool padded_open(bytes message, bool with_the_table, bytes &rows, std::uint32_t &count)
+{
+    bytes rump, start;
+    if (!packed_rump(message, with_the_table, rump) || !take(rump, 0, start_of_the_rows, start) ||
+        start[0] != head_of_array_of_one || start[1] != head_of_array_with_four) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(start.subspan(2));
+    return take(rump, start_of_the_rows, std::uint64_t{count} * size_of_a_padded_row, rows);
+}
+bool padded_row(bytes rows, std::size_t i, bytes &row)
+{
+    row = rows.subspan(i * size_of_a_padded_row).first<size_of_a_padded_row>();
+    return row[0] == head_of_a_tag_in_one_byte && row[1] == std::byte{tag_of_the_first_argument_reference} &&
+           row[2] == head_of_array_of_seven_values;
+}
+template <bool with_the_table> bool padded_one_field(bytes message, std::uint32_t &count)
+{
+    bytes rows, row;
+    std::uint32_t n = 0;
+    if (!padded_open(message, with_the_table, rows, n) || the_record_that_is_read >= n ||
+        !padded_row(rows, the_record_that_is_read, row) || row[count_in_a_packed_row] != head_of_uint32) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    return true;
+}
+template <bool with_the_table> bool padded_all_records(bytes message, std::vector<record> &out)
+{
+    bytes rows;
+    std::uint32_t n = 0;
+    if (!padded_open(message, with_the_table, rows, n)) [[unlikely]]
+        return false;
+    out.resize(n);
+    std::size_t i = 0;
+    for (record &r : out) {
+        bytes row, name;
+        if (!padded_row(rows, i, row)) [[unlikely]]
+            return false;
+        const bool ok_is_a_bool = row[ok_in_a_packed_row] == head_of_true || row[ok_in_a_packed_row] == head_of_false;
+        const std::uint32_t size_of_the_name = network_byte_order<std::uint32_t>(row.subspan(name_in_a_packed_row + 1, 4));
+        if (row[id_in_a_packed_row] != head_of_uint32 || row[price_in_a_packed_row] != head_of_float64 || !ok_is_a_bool ||
+            row[count_in_a_packed_row] != head_of_uint32 || row[kind_in_a_packed_row] != head_of_uint16 ||
+            row[name_in_a_packed_row] != head_of_text_with_four || size_of_the_name > capacity_of_a_name) [[unlikely]]
+            return false;
+        r.id = network_byte_order<std::uint32_t>(row.subspan(id_in_a_packed_row + 1, 4));
+        r.price = std::bit_cast<double>(network_byte_order<std::uint64_t>(row.subspan(price_in_a_packed_row + 1, 8)));
+        r.ok = row[ok_in_a_packed_row] == head_of_true;
+        r.count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+        r.kind = network_byte_order<std::uint16_t>(row.subspan(kind_in_a_packed_row + 1, 2));
+        r.name = std::string_view{cbor::detail::view_as<char>(row.subspan(fixed_size_of_a_packed_row, size_of_the_name))};
+        ++i;
+    }
+    return true;
+}
+template <bool with_the_table> bool padded_sum(bytes message, std::uint64_t &sum)
+{
+    bytes rows;
+    std::uint32_t n = 0;
+    if (!padded_open(message, with_the_table, rows, n)) [[unlikely]]
+        return false;
+    bool every_head_is_right = true;
+    for (std::size_t i = 0; i < n; ++i) {
+        bytes row;
+        every_head_is_right &= padded_row(rows, i, row) && row[count_in_a_packed_row] == head_of_uint32;
+        sum += network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    }
+    return every_head_is_right;
+}
+
 // ---- the rows of the bench ----
 struct input {
     std::vector<std::byte> buffer;
@@ -626,6 +726,9 @@ const input &raw_input() { static const input in = repeat(write_raw()); return i
 const input &packed_input() { static const input in = repeat(write_packed(true)); return in; }
 const input &packed_env_input() { static const input in = repeat(write_packed(false)); return in; }
 
+const input &padded_input() { static const input in = repeat(write_padded(true)); return in; }
+const input &padded_env_input() { static const input in = repeat(write_padded(false)); return in; }
+
 bool map_sum(bytes message, std::uint64_t &sum)
 {
     static std::vector<record> rows;
@@ -662,6 +765,19 @@ BENCHMARK(layout_packed_all_records);
 BENCHMARK(layout_packed_env_all_records);
 BENCHMARK(layout_packed_sum_of_a_column);
 BENCHMARK(layout_packed_env_sum_of_a_column);
+void layout_padded_one_field(benchmark::State &s) { run(s, padded_input(), padded_one_field<true>, std::uint32_t{}); }
+void layout_padded_env_one_field(benchmark::State &s) { run(s, padded_env_input(), padded_one_field<false>, std::uint32_t{}); }
+void layout_padded_all_records(benchmark::State &s) { run(s, padded_input(), padded_all_records<true>, std::vector<record>{}); }
+void layout_padded_env_all_records(benchmark::State &s) { run(s, padded_env_input(), padded_all_records<false>, std::vector<record>{}); }
+void layout_padded_sum_of_a_column(benchmark::State &s) { run(s, padded_input(), padded_sum<true>, std::uint64_t{}); }
+void layout_padded_env_sum_of_a_column(benchmark::State &s) { run(s, padded_env_input(), padded_sum<false>, std::uint64_t{}); }
+
+BENCHMARK(layout_padded_one_field);
+BENCHMARK(layout_padded_env_one_field);
+BENCHMARK(layout_padded_all_records);
+BENCHMARK(layout_padded_env_all_records);
+BENCHMARK(layout_padded_sum_of_a_column);
+BENCHMARK(layout_padded_env_sum_of_a_column);
 BENCHMARK(layout_map_one_field);
 BENCHMARK(layout_rows_one_field);
 BENCHMARK(layout_columns_one_field);
