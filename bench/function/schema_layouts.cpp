@@ -13,6 +13,7 @@
 //   end holds the offset of each record. An unpacker gives an array of maps with the names back.
 // packed_env: the same without tag 113 and the table, which then comes from the application environment,
 //   as section 3 of the draft allows: the handshake.
+// undefined_env: as padded_env, filled up with the simple value undefined in the place of a byte string.
 // padded and padded_env: Packed CBOR as above with no table of offsets: the name has a capacity of 32 bytes, and
 //   a byte string after it fills the record up, so every record is 68 bytes and its place is a product.
 // _one_field reads the count of record 500 of each message. _all_records reads every record of each message
@@ -684,6 +685,113 @@ template <bool with_the_table> bool padded_sum(bytes message, std::uint64_t &sum
     return every_head_is_right;
 }
 
+// ---- filled with undefined ----
+// The same record of one fixed size, filled up with the simple value undefined (one byte each) in the place of
+// a byte string: the array of a record then has a head of two bytes with its count, six values and the fillers.
+constexpr std::byte head_of_array_with_one{0x98};
+constexpr std::byte undefined{0xf7};
+constexpr std::size_t one_more_byte_of_head = 1;
+constexpr std::size_t count_of_values = 6;
+constexpr std::size_t size_of_an_undefined_row = fixed_size_of_a_packed_row + one_more_byte_of_head + capacity_of_a_name;
+
+std::vector<std::byte> write_undefined()
+{
+    std::vector<std::byte> out{head_of_array_of_one};
+    put_head(out, major_type::array, records_of_a_message);
+    for (std::uint32_t i = 0; i < records_of_a_message; ++i) {
+        const record r = the_record(i);
+        const std::size_t fillers = capacity_of_a_name - r.name.size();
+        put_tag(out, tag_of_the_first_argument_reference);
+        out.push_back(head_of_array_with_one);
+        out.push_back(static_cast<std::byte>(count_of_values + fillers));
+        put_head(out, major_type::unsigned_integer, r.id);
+        out.append_range(cbor::detail::data_item_of(r.price));
+        out.push_back(r.ok ? head_of_true : head_of_false);
+        put_head(out, major_type::unsigned_integer, r.count);
+        put_head(out, major_type::unsigned_integer, r.kind);
+        put_head(out, major_type::text_string, static_cast<std::uint32_t>(r.name.size()));
+        out.append_range(std::as_bytes(std::span{r.name}));
+        out.resize(out.size() + fillers, undefined);
+    }
+    return out;
+}
+bool undefined_open(bytes message, bytes &rows, std::uint32_t &count)
+{
+    bytes start;
+    if (!take(message, 0, start_of_the_rows, start) || start[0] != head_of_array_of_one ||
+        start[1] != head_of_array_with_four) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(start.subspan(2));
+    return take(message, start_of_the_rows, std::uint64_t{count} * size_of_an_undefined_row, rows);
+}
+// Gives the record without the second byte of its array head, so the places of the values are those of the
+// other packed layouts.
+bool undefined_row(bytes rows, std::size_t i, bytes &row, std::uint8_t &values)
+{
+    const bytes whole = rows.subspan(i * size_of_an_undefined_row).first<size_of_an_undefined_row>();
+    values = std::to_integer<std::uint8_t>(whole[3]);
+    row = whole.subspan(one_more_byte_of_head);
+    return whole[0] == head_of_a_tag_in_one_byte && whole[1] == std::byte{tag_of_the_first_argument_reference} &&
+           whole[2] == head_of_array_with_one && values >= count_of_values;
+}
+bool undefined_one_field(bytes message, std::uint32_t &count)
+{
+    bytes rows, row;
+    std::uint32_t n = 0;
+    std::uint8_t values = 0;
+    if (!undefined_open(message, rows, n) || the_record_that_is_read >= n ||
+        !undefined_row(rows, the_record_that_is_read, row, values) || row[count_in_a_packed_row] != head_of_uint32) [[unlikely]]
+        return false;
+    count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    return true;
+}
+bool undefined_all_records(bytes message, std::vector<record> &out)
+{
+    bytes rows;
+    std::uint32_t n = 0;
+    if (!undefined_open(message, rows, n)) [[unlikely]]
+        return false;
+    out.resize(n);
+    std::size_t i = 0;
+    for (record &r : out) {
+        bytes row;
+        std::uint8_t values = 0;
+        if (!undefined_row(rows, i, row, values)) [[unlikely]]
+            return false;
+        const bool ok_is_a_bool = row[ok_in_a_packed_row] == head_of_true || row[ok_in_a_packed_row] == head_of_false;
+        const std::uint32_t size_of_the_name = network_byte_order<std::uint32_t>(row.subspan(name_in_a_packed_row + 1, 4));
+        // The count of the array says how many fillers follow the name, so it must agree with the size of the name.
+        if (row[id_in_a_packed_row] != head_of_uint32 || row[price_in_a_packed_row] != head_of_float64 || !ok_is_a_bool ||
+            row[count_in_a_packed_row] != head_of_uint32 || row[kind_in_a_packed_row] != head_of_uint16 ||
+            row[name_in_a_packed_row] != head_of_text_with_four || size_of_the_name > capacity_of_a_name ||
+            values != count_of_values + capacity_of_a_name - size_of_the_name) [[unlikely]]
+            return false;
+        r.id = network_byte_order<std::uint32_t>(row.subspan(id_in_a_packed_row + 1, 4));
+        r.price = std::bit_cast<double>(network_byte_order<std::uint64_t>(row.subspan(price_in_a_packed_row + 1, 8)));
+        r.ok = row[ok_in_a_packed_row] == head_of_true;
+        r.count = network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+        r.kind = network_byte_order<std::uint16_t>(row.subspan(kind_in_a_packed_row + 1, 2));
+        r.name = std::string_view{cbor::detail::view_as<char>(row.subspan(fixed_size_of_a_packed_row, size_of_the_name))};
+        ++i;
+    }
+    return true;
+}
+bool undefined_sum(bytes message, std::uint64_t &sum)
+{
+    bytes rows;
+    std::uint32_t n = 0;
+    if (!undefined_open(message, rows, n)) [[unlikely]]
+        return false;
+    bool every_head_is_right = true;
+    for (std::size_t i = 0; i < n; ++i) {
+        bytes row;
+        std::uint8_t values = 0;
+        every_head_is_right &= undefined_row(rows, i, row, values) && row[count_in_a_packed_row] == head_of_uint32;
+        sum += network_byte_order<std::uint32_t>(row.subspan(count_in_a_packed_row + 1, 4));
+    }
+    return every_head_is_right;
+}
+
 // ---- the rows of the bench ----
 struct input {
     std::vector<std::byte> buffer;
@@ -728,6 +836,8 @@ const input &packed_env_input() { static const input in = repeat(write_packed(fa
 
 const input &padded_input() { static const input in = repeat(write_padded(true)); return in; }
 const input &padded_env_input() { static const input in = repeat(write_padded(false)); return in; }
+
+const input &undefined_input() { static const input in = repeat(write_undefined()); return in; }
 
 bool map_sum(bytes message, std::uint64_t &sum)
 {
@@ -778,6 +888,13 @@ BENCHMARK(layout_padded_all_records);
 BENCHMARK(layout_padded_env_all_records);
 BENCHMARK(layout_padded_sum_of_a_column);
 BENCHMARK(layout_padded_env_sum_of_a_column);
+void layout_undefined_env_one_field(benchmark::State &s) { run(s, undefined_input(), undefined_one_field, std::uint32_t{}); }
+void layout_undefined_env_all_records(benchmark::State &s) { run(s, undefined_input(), undefined_all_records, std::vector<record>{}); }
+void layout_undefined_env_sum_of_a_column(benchmark::State &s) { run(s, undefined_input(), undefined_sum, std::uint64_t{}); }
+
+BENCHMARK(layout_undefined_env_one_field);
+BENCHMARK(layout_undefined_env_all_records);
+BENCHMARK(layout_undefined_env_sum_of_a_column);
 BENCHMARK(layout_map_one_field);
 BENCHMARK(layout_rows_one_field);
 BENCHMARK(layout_columns_one_field);
