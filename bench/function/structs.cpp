@@ -39,7 +39,7 @@ std::size_t cold_bytes()
     char const *const given = std::getenv("COLD_BYTES");
     if (given == nullptr)
         throw std::logic_error("bench: COLD_BYTES is not set");
-    return static_cast<std::size_t>(std::strtoull(given, nullptr, 10));
+    return static_cast<std::size_t>(std::stoull(std::string{given}));
 }
 
 // One buffer for the whole run, made once: the same message again and again until the buffer is COLD_BYTES long.
