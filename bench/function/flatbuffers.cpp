@@ -9,6 +9,11 @@
 // flatbuffers_struct_verified and flatbuffers_struct: the record as a struct inside a table, the form of
 //   FlatBuffers with fixed places.
 // The header of the FlatBuffers record is made by flatc from bench/function/record.fbs into bench/generated/.
+// g++ reports a possible null pointer in a function of the FlatBuffers header where that function is inlined
+// into this file, and the bench builds with that warning as an error.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #include <record_generated.h>
