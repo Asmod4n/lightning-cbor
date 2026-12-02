@@ -46,26 +46,6 @@ struct holds_itself<T, Seen...> : a_member_holds<T, std::make_index_sequence<cou
 
 template <class T> struct views_in<std::optional<T>> : views_in<T> {
 };
-template <class T> struct checked_texts_in : std::bool_constant<is_a_checked_text_string<T>> {
-};
-template <array T> struct checked_texts_in<T> : checked_texts_in<std::ranges::range_value_t<T>> {
-};
-template <map T>
-struct checked_texts_in<T>
-    : std::bool_constant<checked_texts_in<typename T::key_type>::value || checked_texts_in<typename T::mapped_type>::value> {
-};
-template <class T> struct checked_texts_in<std::optional<T>> : checked_texts_in<T> {
-};
-template <class T, class Indices> struct checked_texts_in_a_member;
-template <class T, std::size_t... I>
-struct checked_texts_in_a_member<T, std::index_sequence<I...>>
-    : std::bool_constant<(checked_texts_in<type_of_member<I, T>>::value || ...)> {
-};
-template <structure T>
-struct checked_texts_in<T> : checked_texts_in_a_member<T, std::make_index_sequence<count_of_members<T>>> {
-};
-template <class T> inline constexpr bool holds_a_checked_text_string = checked_texts_in<T>::value;
-
 template <class T, class Indices> struct views_in_a_member;
 template <class T, std::size_t... I>
 struct views_in_a_member<T, std::index_sequence<I...>> : std::bool_constant<(views_in<type_of_member<I, T>>::value || ...)> {
@@ -375,43 +355,32 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 }
 
 /// Writes `value` to the start of `destination` as one data item. An integer and a floating-point number
-/// are written in the width of their type, and a length in its shortest form.
+/// are written in the width of their type, and a length in its shortest form. It throws `std::invalid_argument`
+/// for a `std::u8string` whose content is not UTF-8.
 template <byte B, std::size_t N, detail::data_item T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
+constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     detail::fixed_sink<B> sink{destination};
     detail::append(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
-        return {0, errc::invalid_utf8};
+        detail::throw_invalid_argument(detail::text_is_not_utf8);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
     return {sink.size, errc{}};
 }
 
 /// Appends `value` to `destination` as one data item. An integer and a floating-point number are written in
-/// the width of their type, and a length in its shortest form.
-template <byte B, class A, detail::data_item T>
-    requires(!detail::holds_a_checked_text_string<T>)
-constexpr void encode(std::vector<B, A> &destination, const T &value)
-{
-    detail::growing_sink<B, A> sink{destination};
-    detail::append(sink, value);
-}
-
-/// Appends a `value` that holds a `std::u8string`. A `std::u8string` whose content is not UTF-8 is an error,
-/// and `destination` then holds what it held before.
-template <byte B, class A, detail::data_item T>
-    requires detail::holds_a_checked_text_string<T>
-constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+/// the width of their type, and a length in its shortest form. It throws `std::invalid_argument` for a
+/// `std::u8string` whose content is not UTF-8, and `destination` then holds what it held before.
+template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
     const std::size_t size_before = destination.size();
     detail::growing_sink<B, A> sink{destination};
     detail::append(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]] {
         destination.resize(size_before);
-        return {0, errc::invalid_utf8};
+        detail::throw_invalid_argument(detail::text_is_not_utf8);
     }
-    return {destination.size() - size_before, errc{}};
 }
 
 }

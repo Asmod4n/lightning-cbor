@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <ranges>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,13 +46,13 @@ constexpr bool a_text_of_utf8_comes_back_and_another_text_is_refused()
 {
     checked value{7, std::u8string{text_of_every_length}};
     std::vector<std::byte> as_a_map, as_a_schema;
-    auto a = cbor::structs::encode(as_a_map, value);
-    auto b = cbor::schema::encode(as_a_schema, value);
+    cbor::structs::encode(as_a_map, value);
+    cbor::schema::encode(as_a_schema, value);
     checked from_the_map{}, from_the_schema{}, trusted{};
     auto c = cbor::structs::decode(as_a_map, from_the_map);
     auto d = cbor::schema::decode(as_a_schema, from_the_schema);
     auto e = cbor::schema::decode_trusted(as_a_schema, trusted);
-    if (!a || !b || !c || !d || !e || from_the_map != value || from_the_schema != value || trusted != value)
+    if (!c || !d || !e || from_the_map != value || from_the_schema != value || trusted != value)
         return false;
     std::vector<std::byte> wrong;
     cbor::structs::encode(wrong, unchecked{7, "\xc0\xaf"});
@@ -79,8 +81,7 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         CAPTURE(wrong.size());
         std::vector<std::byte> as_a_map, as_a_schema;
         cbor::structs::encode(as_a_map, unchecked{7, std::string{wrong}});
-        auto written = cbor::schema::encode(as_a_schema, unchecked{7, std::string{wrong}});
-        REQUIRE(written);
+        cbor::schema::encode(as_a_schema, unchecked{7, std::string{wrong}});
 
         checked from_the_map{9, u8"kept"}, from_the_schema{9, u8"kept"}, trusted{9, u8"kept"};
         auto a = cbor::structs::decode(as_a_map, from_the_map);
@@ -113,29 +114,21 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
     }
 }
 
-// The declaration says that a std::u8string is checked at the write, and that the destination then holds what
-// it held before.
-TEST_CASE("a write of a std::u8string refuses each class of text that is not UTF-8")
+// The declarations say that a write of a std::u8string that is not UTF-8 throws std::invalid_argument, and
+// that a std::vector then holds what it held before.
+TEST_CASE("a write of a std::u8string throws for each class of text that is not UTF-8")
 {
     for (const std::string_view wrong : texts_that_are_not_utf8) {
         CAPTURE(wrong.size());
         const checked value{7, with_the_bytes_of(wrong)};
         std::vector<std::byte> as_a_map{std::byte{1}}, as_a_schema{std::byte{1}};
-        auto a = cbor::structs::encode(as_a_map, value);
-        auto b = cbor::schema::encode(as_a_schema, value);
-        CHECK_FALSE(a);
-        CHECK_FALSE(b);
-        CHECK(a.ec == cbor::errc::invalid_utf8);
-        CHECK(b.ec == cbor::errc::invalid_utf8);
+        CHECK_THROWS_AS(cbor::structs::encode(as_a_map, value), std::invalid_argument);
+        CHECK_THROWS_AS(cbor::schema::encode(as_a_schema, value), std::invalid_argument);
         CHECK(as_a_map.size() == 1);
         CHECK(as_a_schema.size() == 1);
 
         std::array<std::byte, 64> fixed{};
-        auto c = cbor::structs::encode(std::span{fixed}, value);
-        auto d = cbor::schema::encode(std::span{fixed}, value);
-        CHECK_FALSE(c);
-        CHECK_FALSE(d);
-        CHECK(c.ec == cbor::errc::invalid_utf8);
-        CHECK(d.ec == cbor::errc::invalid_utf8);
+        CHECK_THROWS_AS(static_cast<void>(cbor::structs::encode(std::span{fixed}, value)), std::invalid_argument);
+        CHECK_THROWS_AS(static_cast<void>(cbor::schema::encode(std::span{fixed}, value)), std::invalid_argument);
     }
 }

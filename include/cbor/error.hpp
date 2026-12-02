@@ -19,7 +19,6 @@ enum class errc : std::uint8_t {
     path_not_found,
     key_not_found,
     output_too_small,
-    message_too_large,
     invalid_utf8,
 };
 

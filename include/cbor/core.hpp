@@ -18,7 +18,9 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <exception>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -238,6 +240,29 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 #if defined(__clang__)
 #pragma clang unsafe_buffer_usage end
 #endif
+
+[[noreturn]] inline void throw_invalid_argument(const char *what)
+{
+#if defined(__cpp_exceptions)
+    throw std::invalid_argument{what};
+#else
+    static_cast<void>(what);
+    std::terminate();
+#endif
+}
+
+[[noreturn]] inline void throw_length_error(const char *what)
+{
+#if defined(__cpp_exceptions)
+    throw std::length_error{what};
+#else
+    static_cast<void>(what);
+    std::terminate();
+#endif
+}
+
+inline constexpr const char *text_is_not_utf8 = "cbor: a std::u8string holds a text that is not UTF-8";
+inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
 
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
 using std::saturating_add;

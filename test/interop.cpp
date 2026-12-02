@@ -96,8 +96,7 @@ TEST_CASE("another library reads a struct of cbor::structs as a map of its membe
 TEST_CASE("another library reads each dynamic member of what cbor::schema wrote")
 {
     std::vector<std::uint8_t> encoded;
-    auto written = cbor::schema::encode(encoded, lot{7, {{"Toyota", 5, {{17, 2.5F}, {18, 2.25F}}}, {"", 2, {}}}, {"a note"}});
-    REQUIRE(written);
+    cbor::schema::encode(encoded, lot{7, {{"Toyota", 5, {{17, 2.5F}, {18, 2.25F}}}, {"", 2, {}}}, {"a note"}});
     const nlohmann::json read = read_by_the_other_library(encoded);
     REQUIRE(read.is_array());
     // One fixed member, two entries of the table and two dynamic members.
@@ -130,8 +129,7 @@ TEST_CASE("another library reads each dynamic member of what cbor::schema wrote"
 TEST_CASE("another library reads a std::array, null and a byte string of what cbor::schema wrote")
 {
     std::vector<std::uint8_t> encoded;
-    auto written = cbor::schema::encode(encoded, holds_more_types{{7, 65535}, nullptr, {std::byte{1}, std::byte{255}}, {"a", "bc"}});
-    REQUIRE(written);
+    cbor::schema::encode(encoded, holds_more_types{{7, 65535}, nullptr, {std::byte{1}, std::byte{255}}, {"a", "bc"}});
     const nlohmann::json read = read_by_the_other_library(encoded);
     // Two fixed members, two entries of the table and two dynamic members.
     REQUIRE(read.size() == 6);

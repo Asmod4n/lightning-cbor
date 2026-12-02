@@ -134,9 +134,7 @@ const ParkingLot &the_lot()
 std::vector<std::byte> schema_message()
 {
     std::vector<std::byte> message;
-    auto written = cbor::schema::encode(message, the_lot());
-    if (!written)
-        throw std::logic_error("bench: cbor::schema did not write the lot");
+    cbor::schema::encode(message, the_lot());
     return message;
 }
 

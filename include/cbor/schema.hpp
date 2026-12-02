@@ -870,38 +870,38 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
     sink.put(detail::encoded(value));
 }
 
-/// Writes `value`, which has a text or a `std::vector` in it, to the start of `destination` as one data item.
-/// The item holds at most as many bytes as a `std::uint32_t` counts.
+/// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
+/// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
+/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8.
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
+constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
-        return {0, errc::message_too_large};
+        detail::throw_length_error(detail::message_is_too_large);
     detail::fixed_sink<B> sink{destination};
     detail::put_schema(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
-        return {0, errc::invalid_utf8};
+        detail::throw_invalid_argument(detail::text_is_not_utf8);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
     return {sink.size, errc{}};
 }
 
-/// Appends `value`, which has a text or a `std::vector` in it, to `destination` as one data item. The item
-/// holds at most as many bytes as a `std::uint32_t` counts.
+/// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
+/// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
+/// for a `std::u8string` whose content is not UTF-8; `destination` then holds what it held before.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
-constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
-    const std::uint64_t size = detail::size_of_the_encoding(value);
-    if (!std::in_range<std::uint32_t>(size)) [[unlikely]]
-        return {0, errc::message_too_large};
+    if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
+        detail::throw_length_error(detail::message_is_too_large);
     const std::size_t size_before = destination.size();
     detail::growing_sink<B, A> sink{destination};
     detail::put_schema(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]] {
         destination.resize(size_before);
-        return {0, errc::invalid_utf8};
+        detail::throw_invalid_argument(detail::text_is_not_utf8);
     }
-    return {static_cast<std::size_t>(size), errc{}};
 }
 
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
