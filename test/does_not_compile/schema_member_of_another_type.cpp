@@ -1,15 +1,16 @@
-// cbor::schema takes only members whose encoded size is known at compile time. A member of another type, here a
-// text with no bound, must not compile; the same struct with a number in its place must.
+// cbor::schema takes a number, a bool, a text, a std::vector of them and a struct of them. A member of another
+// type, here a std::vector<bool>, whose elements are no objects of their own, must not compile; the same struct
+// with a number in its place must.
 #include <cbor/schema.hpp>
 
-#include <string>
+#include <vector>
 
 struct record {
     std::uint32_t id;
 #ifdef WRONG_USE
-    std::string name;
+    std::vector<bool> flags;
 #else
-    std::uint16_t name;
+    std::uint16_t flags;
 #endif
 };
 

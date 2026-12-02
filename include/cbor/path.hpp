@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -148,6 +149,18 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
     return key.major == major_type::negative_integer && key.argument == static_cast<std::uint64_t>(~index);
 }
 
+// RFC 9535 section 2.3.3.2: a negative index counts from the end of the array.
+constexpr std::optional<std::uint64_t> count_of_elements_before(std::int64_t index, std::uint64_t count) noexcept
+{
+    const bool counts_from_the_end = index < 0;
+    const std::uint64_t distance = counts_from_the_end ? static_cast<std::uint64_t>(-index)
+                                                       : static_cast<std::uint64_t>(index);
+    const bool is_inside = counts_from_the_end ? distance <= count : distance < count;
+    if (!is_inside) [[unlikely]]
+        return std::nullopt;
+    return counts_from_the_end ? count - distance : distance;
+}
+
 // Follows the segments from the root to the one item that they name, and gives the cursor at that item.
 template <byte B, class Report>
 constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments, std::span<const B> encoded,
@@ -195,15 +208,12 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
                 return {};
             }
         } else if (container.major == major_type::array && !step.is_a_name) {
-            const bool counts_from_the_end = step.index < 0;
-            const std::uint64_t distance = counts_from_the_end ? static_cast<std::uint64_t>(-step.index)
-                                                               : static_cast<std::uint64_t>(step.index);
-            const bool is_inside = counts_from_the_end ? distance <= container.argument : distance < container.argument;
-            if (!is_inside) [[unlikely]] {
+            const std::optional<std::uint64_t> elements_before = count_of_elements_before(step.index, container.argument);
+            if (!elements_before) [[unlikely]] {
                 report(errc::path_not_found, place);
                 return {};
             }
-            const std::uint64_t before = counts_from_the_end ? container.argument - distance : distance;
+            const std::uint64_t before = *elements_before;
             if (before > at.remaining()) [[unlikely]] {
                 report(errc::unexpected_end, encoded.size());
                 return {};

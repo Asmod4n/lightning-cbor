@@ -7,6 +7,7 @@
 
 #include "core.hpp"
 #include "members.hpp"
+#include "path.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +17,10 @@
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <optional>
+#include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -42,7 +46,20 @@ concept schema_signed = one_of<T, std::int8_t, std::int16_t, std::int32_t, std::
 template <class T>
 concept schema_leaf = schema_unsigned<T> || schema_signed<T> || floating_point<T> || boolean<T>;
 
+template <class T> inline constexpr bool has_a_fixed_size = schema_leaf<T>;
+template <class T, std::size_t... I>
+constexpr bool every_member_has_a_fixed_size(std::index_sequence<I...>) noexcept
+{
+    return (has_a_fixed_size<type_of_member<I, T>> && ...);
+}
+template <structure T>
+inline constexpr bool has_a_fixed_size<T> =
+    every_member_has_a_fixed_size<T>(std::make_index_sequence<count_of_members<T>>{});
+
 template <class T> inline constexpr bool is_a_schema_type = schema_leaf<T>;
+template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
+template <class E, class A>
+inline constexpr bool is_a_schema_type<std::vector<E, A>> = !std::same_as<E, bool> && is_a_schema_type<E>;
 template <class T, std::size_t... I>
 constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 {
@@ -55,19 +72,66 @@ inline constexpr bool is_a_schema_type<T> =
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
 
+template <class T>
+concept schema_struct_of_fixed_size = schema_struct<T> && has_a_fixed_size<T>;
+
+template <class T>
+concept schema_struct_of_dynamic_size = schema_struct<T> && !has_a_fixed_size<T>;
+
 template <std::size_t Count> struct array_of {
 };
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept;
 
-template <class T, std::size_t... I> constexpr std::size_t sum_of_the_sizes_of_members(std::index_sequence<I...>) noexcept
+inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte + sizeof(std::uint32_t);
+
+template <class M> constexpr std::size_t size_among_the_fixed_members() noexcept
 {
-    return (std::size_t{0} + ... + encoded_size_of<type_of_member<I, T>>());
+    if constexpr (has_a_fixed_size<M>)
+        return encoded_size_of<M>();
+    else
+        return 0;
+}
+
+template <class M> constexpr std::size_t size_in_the_jump_table() noexcept
+{
+    return has_a_fixed_size<M> ? 0 : size_of_an_offset;
+}
+
+template <class T, std::size_t... I>
+constexpr std::size_t sum_of_the_sizes_of_fixed_members(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{0} + ... + size_among_the_fixed_members<type_of_member<I, T>>());
+}
+
+template <class T, std::size_t... I> constexpr std::size_t size_of_the_jump_table(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{0} + ... + size_in_the_jump_table<type_of_member<I, T>>());
+}
+
+template <class T, std::size_t... I> constexpr std::size_t count_of_dynamic_members(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{0} + ... + (has_a_fixed_size<type_of_member<I, T>> ? 0 : 1));
+}
+
+// A dynamic member is two items of the array of its struct: its entry in the jump table and the member.
+template <class T> constexpr std::size_t count_of_items_of_the_struct() noexcept
+{
+    return count_of_members<T> + count_of_dynamic_members<T>(std::make_index_sequence<count_of_members<T>>{});
 }
 
 template <class T> constexpr std::size_t size_of_the_head_of_the_array() noexcept
 {
-    return head_in_shortest_form(major_type::array, count_of_members<T>).size;
+    return head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>()).size;
+}
+
+// The head of the array, the fixed members and the jump table of a struct: the bytes whose places the
+// compiler knows.
+template <structure T> constexpr std::size_t size_of_the_fixed_part() noexcept
+{
+    const auto every_member = std::make_index_sequence<count_of_members<T>>{};
+    return size_of_the_head_of_the_array<T>() + sum_of_the_sizes_of_fixed_members<T>(every_member) +
+           size_of_the_jump_table<T>(every_member);
 }
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept
@@ -75,31 +139,43 @@ template <class T> constexpr std::size_t encoded_size_of() noexcept
     if constexpr (boolean<T>)
         return rfc8949::size_of_initial_byte;
     else if constexpr (schema_leaf<T>)
-        return std::saturating_add(rfc8949::size_of_initial_byte, sizeof(T));
+        return rfc8949::size_of_initial_byte + sizeof(T);
     else
-        return std::saturating_add(size_of_the_head_of_the_array<T>(),
-                            sum_of_the_sizes_of_members<T>(std::make_index_sequence<count_of_members<T>>{}));
+        return size_of_the_fixed_part<T>();
 }
 
+// The place of a fixed member, or the place of the entry of a dynamic member in the jump table.
 template <class T, std::size_t I> constexpr std::size_t offset_of_the_member() noexcept
 {
-    return std::saturating_add(size_of_the_head_of_the_array<T>(),
-                        sum_of_the_sizes_of_members<T>(std::make_index_sequence<I>{}));
+    const std::size_t fixed_members_before =
+        size_of_the_head_of_the_array<T>() + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<I>{});
+    if constexpr (has_a_fixed_size<type_of_member<I, T>>)
+        return fixed_members_before;
+    else
+        return size_of_the_head_of_the_array<T>() +
+               sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<count_of_members<T>>{}) +
+               size_of_the_jump_table<T>(std::make_index_sequence<I>{});
 }
 
-template <std::size_t At> using place = std::integral_constant<std::size_t, At>;
+template <std::size_t At> using place_at = std::integral_constant<std::size_t, At>;
 
-// Calls give(what, place) for the head of each array and for each leaf of T, in the order of the bytes, and
-// stops at the first call that gives false.
+// Calls give(what, place) for the head of each array, for each leaf and for each entry of a jump table in the
+// fixed part of T, in the order of the members, and stops at the first call that gives false.
 template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(Give &give)
 {
     if constexpr (schema_leaf<T>) {
-        return give(std::type_identity<T>{}, place<At>{});
+        return give(std::type_identity<T>{}, place_at<At>{});
     } else {
-        if (!give(array_of<count_of_members<T>>{}, place<At>{}))
+        if (!give(array_of<count_of_items_of_the_struct<T>()>{}, place_at<At>{}))
             return false;
+        const auto visit_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (has_a_fixed_size<type_of_member<I, T>>)
+                return visit_the_layout<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(give);
+            else
+                return give(std::type_identity<std::uint32_t>{}, place_at<At + offset_of_the_member<T, I>()>{});
+        };
         return [&]<std::size_t... I>(std::index_sequence<I...>) {
-            return (visit_the_layout<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(give) && ...);
+            return (visit_the_member(std::in_place_index<I>) && ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
 }
@@ -147,11 +223,11 @@ template <schema_leaf T> constexpr std::uint8_t mask_of_the_head_of() noexcept
 
 template <byte B, std::size_t N> struct heads_are_compared {
     std::span<const B, N> all;
-    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place<At>) const noexcept
+    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
     {
         return (byte_at<At>(all) & mask_of_the_head_of<T>()) == head_of<T>();
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place<At>) const noexcept
+    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
     {
         const shortest_head expected = head_in_shortest_form(major_type::array, Count);
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), [](std::byte e, B found) {
@@ -162,14 +238,14 @@ template <byte B, std::size_t N> struct heads_are_compared {
 
 template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     std::span<const B, N> all;
-    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place<At>) const noexcept
+    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
     {
         if constexpr (schema_signed<T>)
             return std::in_range<T>(argument_after_the_head_at<std::make_unsigned_t<T>, At>(all));
         else
             return true;
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place<At>) const noexcept
+    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
     {
         return true;
     }
@@ -179,7 +255,7 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
 template <class Check> struct first_place_that_fails {
     Check check;
     std::size_t found = 0;
-    template <class What, std::size_t At> constexpr bool operator()(What what, place<At> at) noexcept
+    template <class What, std::size_t At> constexpr bool operator()(What what, place_at<At> at) noexcept
     {
         found = At;
         return check(what, at);
@@ -202,8 +278,12 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     } else if constexpr (boolean<T>) {
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
     } else {
+        const auto load_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (has_a_fixed_size<type_of_member<I, T>>)
+                load<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(all, member<I>(value));
+        };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (load<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(all, member<I>(value)), ...);
+            (load_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
 }
@@ -213,22 +293,28 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
     if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else {
-        const shortest_head head = head_in_shortest_form(major_type::array, count_of_members<T>);
+        const shortest_head head = head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
         std::ranges::copy(head.used(), out.template subspan<At, size_of_the_head_of_the_array<T>()>().begin());
+        const auto store_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (has_a_fixed_size<type_of_member<I, T>>)
+                store<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(out, member<I>(value));
+        };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (store<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(out, member<I>(value)), ...);
+            (store_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
 }
 
-template <schema_struct T> constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value) noexcept
+template <class T>
+    requires has_a_fixed_size<T>
+constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value) noexcept
 {
     std::array<std::byte, encoded_size_of<T>()> bytes{};
     store<T, 0>(std::span{bytes}, value);
     return bytes;
 }
 
-template <schema_struct T, byte B, std::size_t N>
+template <class T, byte B, std::size_t N>
 [[gnu::cold]] constexpr decode_result find_the_error_of_the_layout(std::span<const B, N> all) noexcept
 {
     first_place_that_fails<heads_are_compared<B, N>> heads{{all}};
@@ -239,13 +325,452 @@ template <schema_struct T, byte B, std::size_t N>
     return {arguments.found, errc::value_out_of_range};
 }
 
+template <class T, byte B, std::size_t N> constexpr bool the_layout_is_the_one_of(std::span<const B, N> all) noexcept
+{
+    heads_are_compared<B, N> heads{all};
+    arguments_are_held_against_their_types<B, N> arguments{all};
+    return visit_the_layout<T, 0>(heads) && visit_the_layout<T, 0>(arguments);
+}
+
+// Loads the fixed members of T from the fixed part `all`, which starts at `place` of the message. Where
+// the types are checked, it loads nothing when a head or a signed number is not the one that T states.
+template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
+constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, [[maybe_unused]] std::size_t place,
+                                   Report &report) noexcept
+{
+    if constexpr (types_are_checked) {
+        if (!the_layout_is_the_one_of<T>(all)) [[unlikely]] {
+            if constexpr (Report::is_wanted) {
+                const decode_result inside = find_the_error_of_the_layout<T>(all);
+                report(inside.ec, place + inside.offset);
+            }
+            return false;
+        }
+    }
+    load<T, 0>(all, value);
+    return true;
+}
+
+template <major_type Major>
+inline constexpr std::uint8_t initial_byte_before_a_count_of_four_bytes =
+    to_uint8(head_in_native_width(Major, std::uint32_t{0}).front());
+
+inline constexpr std::size_t count_of_items_of_an_array_of_dynamic_elements = 2;
+inline constexpr std::uint8_t initial_byte_of_an_array_of_dynamic_elements =
+    to_uint8(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).bytes.front());
+inline constexpr std::size_t size_before_the_table_of_an_array = rfc8949::size_of_initial_byte + size_of_an_offset;
+inline constexpr std::size_t size_of_the_heads_of_an_array_of_dynamic_elements =
+    size_before_the_table_of_an_array + size_of_an_offset;
+
+// Reads the head of a text or of an array, whose length or count has four bytes.
+template <bool types_are_checked, major_type Major, byte B, class Report>
+constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &count, std::span<const B> encoded,
+                                               Report &report) noexcept
+{
+    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> item = split_at(std::move(at), size_of_an_offset);
+    if (!item.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    const std::span<const B, size_of_an_offset> all = item.front.template first<size_of_an_offset>();
+    if constexpr (types_are_checked) {
+        if (byte_at<0>(all) != initial_byte_before_a_count_of_four_bytes<Major>) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    count = argument_after_the_head_at<std::uint32_t, 0>(all);
+    return std::move(item.rest);
+}
+
+template <bool types_are_checked, byte B, class T, class Report>
+    requires has_a_fixed_size<T>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report) noexcept
+{
+    constexpr std::size_t size = encoded_size_of<T>();
+    const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> item = split_at(std::move(at), size);
+    if (!item.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if (!load_the_fixed_part<types_are_checked>(item.front.template first<size>(), value, place, report)) [[unlikely]]
+        return {};
+    return std::move(item.rest);
+}
+
+template <bool types_are_checked, byte B, text_string T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    std::uint32_t length = 0;
+    cursor<B> after_the_head =
+        read_a_count_of_four_bytes<types_are_checked, major_type::text_string>(std::move(at), length, encoded, report);
+    if (!after_the_head) [[unlikely]]
+        return {};
+    front_and_rest<B> content = split_at(std::move(after_the_head), length);
+    if (!content.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    assign_string(value, content.front);
+    return std::move(content.rest);
+}
+
+template <bool types_are_checked, byte B, class E, class A, class Report>
+    requires has_a_fixed_size<E>
+constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::size_t size = encoded_size_of<E>();
+    std::uint32_t count = 0;
+    cursor<B> after_the_head =
+        read_a_count_of_four_bytes<types_are_checked, major_type::array>(std::move(at), count, encoded, report);
+    if (!after_the_head) [[unlikely]]
+        return {};
+    const std::size_t place = encoded.size() - after_the_head.remaining();
+    front_and_rest<B> content =
+        split_at(std::move(after_the_head), std::saturating_mul(std::uint64_t{count}, std::uint64_t{size}));
+    if (!content.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    value.resize(count);
+    for (auto [element, bytes] : std::views::zip(value, content.front | std::views::chunk(size))) {
+        const std::span<const B> of_the_element{bytes};
+        const std::size_t place_of_the_element =
+            place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
+        if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
+                                                    place_of_the_element, report)) [[unlikely]]
+            return {};
+    }
+    return std::move(content.rest);
+}
+
+// Both modes demand that each element starts where the element before it ended. So a full read takes each
+// byte of the message once, and a small message never fills a large value.
+template <bool types_are_checked, byte B, class E, class A, class Report>
+    requires(!has_a_fixed_size<E>)
+constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
+{
+    const std::size_t remaining_at_the_start = at.remaining();
+    [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+    front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
+    if (!initial.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if constexpr (types_are_checked) {
+        if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    std::uint32_t count = 0;
+    cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+        std::move(initial.rest), count, encoded, report);
+    if (!after_the_count) [[unlikely]]
+        return {};
+    const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
+    front_and_rest<B> table = split_at(std::move(after_the_count),
+                                       std::saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset}));
+    if (!table.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
+    std::uint32_t count_of_elements = 0;
+    cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+        std::move(table.rest), count_of_elements, encoded, report);
+    if (!next) [[unlikely]]
+        return {};
+    if constexpr (types_are_checked) {
+        if (count_of_elements != count) [[unlikely]] {
+            report(errc::incorrect_type, place_of_the_second_count);
+            return {};
+        }
+    }
+    value.resize(count);
+    for (auto [element, bytes] : std::views::zip(value, table.front | std::views::chunk(size_of_an_offset))) {
+        const std::span<const B> of_the_entry{bytes};
+        const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
+        const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
+        const std::size_t start_of_the_element = remaining_at_the_start - next.remaining();
+        if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_element) [[unlikely]] {
+            report(errc::incorrect_type,
+                   place_of_the_table +
+                       static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
+            return {};
+        }
+        next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+// Both modes demand that each dynamic member starts where the bytes before it ended.
+template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::size_t size = size_of_the_fixed_part<T>();
+    const std::size_t remaining_at_the_start = at.remaining();
+    const std::size_t place = encoded.size() - remaining_at_the_start;
+    front_and_rest<B> fixed = split_at(std::move(at), size);
+    if (!fixed.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    const std::span<const B, size> all = fixed.front.template first<size>();
+    if (!load_the_fixed_part<types_are_checked>(all, value, place, report)) [[unlikely]]
+        return {};
+    cursor<B> next = std::move(fixed.rest);
+    const auto the_member_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        if constexpr (has_a_fixed_size<type_of_member<I, T>>) {
+            return true;
+        } else {
+            constexpr std::size_t place_of_the_entry = offset_of_the_member<T, I>();
+            const std::size_t start_of_the_member = remaining_at_the_start - next.remaining();
+            if (argument_after_the_head_at<std::uint32_t, place_of_the_entry>(all) != start_of_the_member) [[unlikely]] {
+                report(errc::incorrect_type, place + place_of_the_entry);
+                return false;
+            }
+            next = read_schema<types_are_checked>(std::move(next), member<I>(value), encoded, report);
+            return static_cast<bool>(next);
+        }
+    };
+    const bool every_member_is_read = [&]<std::size_t... I>(std::index_sequence<I...>) {
+        return (the_member_is_read(std::in_place_index<I>) && ...);
+    }(std::make_index_sequence<count_of_members<T>>{});
+    if (!every_member_is_read) [[unlikely]]
+        return {};
+    return next;
+}
+
+template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T>
+constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
+{
+    no_report quiet;
+    const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
+    if (!end) [[unlikely]] {
+        value = T{};
+        T probe{};
+        report_of_the_error report;
+        read_schema<types_are_checked>(start_at(bytes), probe, bytes, report);
+        return report.found;
+    }
+    return {bytes.size() - end.remaining(), errc{}};
+}
+
+template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) noexcept
+{
+    if constexpr (has_a_fixed_size<T>) {
+        return encoded_size_of<T>();
+    } else if constexpr (text_string<T>) {
+        return std::saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
+    } else if constexpr (structure<T>) {
+        std::uint64_t sum = size_of_the_fixed_part<T>();
+        const auto add_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (!has_a_fixed_size<type_of_member<I, T>>)
+                sum = std::saturating_add(sum, size_of_the_encoding(member<I>(value)));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (add_the_member(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+        return sum;
+    } else if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
+        return std::saturating_add(std::uint64_t{size_of_an_offset},
+                            std::saturating_mul(std::uint64_t{value.size()},
+                                                std::uint64_t{encoded_size_of<std::ranges::range_value_t<T>>()}));
+    } else {
+        const std::uint64_t heads_and_table =
+            std::saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                         std::saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+        return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &element) {
+            return std::saturating_add(sum, size_of_the_encoding(element));
+        });
+    }
+}
+
+// The caller has checked that the size of the whole message is a uint32, so each count and each offset
+// inside it is one too.
+template <class S, class T> constexpr void put_schema(S &sink, const T &value)
+{
+    if constexpr (has_a_fixed_size<T>) {
+        sink.put(encoded(value));
+    } else if constexpr (text_string<T>) {
+        sink.put(head_in_native_width(major_type::text_string, std::saturating_cast<std::uint32_t>(value.size())));
+        sink.put(value);
+    } else if constexpr (structure<T>) {
+        std::array<std::byte, size_of_the_fixed_part<T>()> fixed{};
+        store<T, 0>(std::span{fixed}, value);
+        std::uint64_t offset = size_of_the_fixed_part<T>();
+        const auto store_the_entry = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (!has_a_fixed_size<type_of_member<I, T>>) {
+                std::ranges::copy(
+                    data_item_of(std::saturating_cast<std::uint32_t>(offset)),
+                    std::span{fixed}.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>().begin());
+                offset = std::saturating_add(offset, size_of_the_encoding(member<I>(value)));
+            }
+        };
+        const auto put_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (!has_a_fixed_size<type_of_member<I, T>>)
+                put_schema(sink, member<I>(value));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (store_the_entry(std::in_place_index<I>), ...);
+            sink.put(fixed);
+            (put_the_member(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+    } else {
+        const auto count = head_in_native_width(major_type::array, std::saturating_cast<std::uint32_t>(value.size()));
+        if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
+            sink.put(count);
+            for (const auto &element : value)
+                sink.put(encoded(element));
+        } else {
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+            sink.put(count);
+            std::uint64_t offset =
+                std::saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                             std::saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+            for (const auto &element : value) {
+                sink.put(data_item_of(std::saturating_cast<std::uint32_t>(offset)));
+                offset = std::saturating_add(offset, size_of_the_encoding(element));
+            }
+            sink.put(count);
+            for (const auto &element : value)
+                put_schema(sink, element);
+        }
+    }
+}
+
+template <byte B> constexpr std::optional<std::span<const B>> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
+{
+    front_and_rest<B> parts = split_at(start_at(item), offset);
+    if (!parts.rest) [[unlikely]]
+        return std::nullopt;
+    return item.last(parts.rest.remaining());
+}
+
+template <std::size_t Size, byte B>
+constexpr std::optional<std::span<const B, Size>> first_bytes_of(std::span<const B> item) noexcept
+{
+    front_and_rest<B> parts = split_at(start_at(item), Size);
+    if (!parts.rest) [[unlikely]]
+        return std::nullopt;
+    return parts.front.template first<Size>();
+}
+
+template <class T> constexpr std::size_t index_of_the_member(std::string_view name) noexcept
+{
+    const std::array<std::string_view, count_of_members<T>> names = names_of_members<T>();
+    return static_cast<std::size_t>(std::ranges::distance(names.begin(), std::ranges::find(names, name)));
+}
+
+template <class Named, class V>
+concept is_read_as = std::same_as<Named, V> || (text_string<Named> && text_string<V>);
+
+// Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
+// where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
+// dynamic size on the way costs one load from a jump table.
+template <bool types_are_checked, path_expression Path, std::size_t K, class Current, byte B, class V>
+constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded, V &value)
+{
+    const std::size_t place = encoded.size() - item.size();
+    const auto failed = [&](errc ec, std::size_t at) {
+        value = V{};
+        return decode_result{at, ec};
+    };
+    if constexpr (K == Path.count) {
+        static_assert(is_read_as<Current, V>, "cbor: the value has the type of the member that the path names");
+        report_of_the_error report;
+        const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
+        if (!end) [[unlikely]]
+            return failed(report.found.ec, report.found.offset);
+        return {place, errc{}};
+    } else if constexpr (Path.segments[K].is_a_name) {
+        static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
+        constexpr std::size_t I = index_of_the_member<Current>(
+            Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
+        static_assert(I < count_of_members<Current>, "cbor: the struct has no member with the name of the path");
+        using M = type_of_member<I, Current>;
+        constexpr std::size_t size = size_of_the_fixed_part<Current>();
+        constexpr std::size_t offset = offset_of_the_member<Current, I>();
+        const std::optional<std::span<const B, size>> fixed = first_bytes_of<size>(item);
+        if (!fixed) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        if constexpr (types_are_checked) {
+            const heads_are_compared<B, size> heads{*fixed};
+            if (!heads(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<0>{})) [[unlikely]]
+                return failed(errc::incorrect_type, place);
+        }
+        if constexpr (has_a_fixed_size<M>) {
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(item.subspan(offset), encoded, value);
+        } else {
+            if constexpr (types_are_checked) {
+                if (byte_at<offset>(*fixed) != head_of<std::uint32_t>()) [[unlikely]]
+                    return failed(errc::incorrect_type, place + offset);
+            }
+            const std::optional<std::span<const B>> of_the_member =
+                bytes_from(item, argument_after_the_head_at<std::uint32_t, offset>(*fixed));
+            if (!of_the_member) [[unlikely]]
+                return failed(errc::unexpected_end, encoded.size());
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(*of_the_member, encoded, value);
+        }
+    } else {
+        static_assert(is_a_vector<Current>, "cbor: an index of the path selects an element of a std::vector");
+        using E = std::ranges::range_value_t<Current>;
+        constexpr bool elements_are_fixed = has_a_fixed_size<E>;
+        constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
+        constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
+        const std::optional<std::span<const B, size_of_the_heads>> heads = first_bytes_of<size_of_the_heads>(item);
+        if (!heads) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        if constexpr (types_are_checked) {
+            const bool is_an_array_of_dynamic_elements =
+                elements_are_fixed || byte_at<0>(*heads) == initial_byte_of_an_array_of_dynamic_elements;
+            if (!is_an_array_of_dynamic_elements ||
+                byte_at<place_of_the_count>(*heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
+                [[unlikely]]
+                return failed(errc::incorrect_type, place);
+        }
+        const std::optional<std::uint64_t> before = count_of_elements_before(
+            Path.segments[K].index, argument_after_the_head_at<std::uint32_t, place_of_the_count>(*heads));
+        if (!before) [[unlikely]]
+            return failed(errc::path_not_found, place);
+        constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
+        const std::optional<std::span<const B>> at_the_index = bytes_from(
+            item, std::saturating_add(std::uint64_t{size_of_the_heads},
+                               std::saturating_mul(*before, std::uint64_t{size_of_one})));
+        if (!at_the_index) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        if constexpr (elements_are_fixed) {
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(*at_the_index, encoded, value);
+        } else {
+            const std::optional<std::span<const B, size_of_an_offset>> entry =
+                first_bytes_of<size_of_an_offset>(*at_the_index);
+            if (!entry) [[unlikely]]
+                return failed(errc::unexpected_end, encoded.size());
+            if constexpr (types_are_checked) {
+                if (byte_at<0>(*entry) != head_of<std::uint32_t>()) [[unlikely]]
+                    return failed(errc::incorrect_type, encoded.size() - at_the_index->size());
+            }
+            const std::optional<std::span<const B>> of_the_element =
+                bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(*entry));
+            if (!of_the_element) [[unlikely]]
+                return failed(errc::unexpected_end, encoded.size());
+            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(*of_the_element, encoded, value);
+        }
+    }
+}
+
 }
 
 namespace schema
 {
 
 /// Writes `value` to the start of `destination` as one data item of a fixed size.
-template <byte B, std::size_t N, detail::schema_struct T>
+template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
 {
     detail::fixed_sink<B> sink{destination};
@@ -256,16 +781,44 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value) noex
 }
 
 /// Appends `value` to `destination` as one data item of a fixed size.
-template <byte B, class A, detail::schema_struct T>
+template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
     detail::growing_sink<B, A> sink{destination};
     sink.put(detail::encoded(value));
 }
 
+/// Writes `value`, which has a text or a `std::vector` in it, to the start of `destination` as one data item.
+/// The item holds at most as many bytes as a `std::uint32_t` counts.
+template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
+constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
+{
+    if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
+        return {0, errc::message_too_large};
+    detail::fixed_sink<B> sink{destination};
+    detail::put_schema(sink, value);
+    if (sink.is_too_small) [[unlikely]]
+        return {0, errc::output_too_small};
+    return {sink.size, errc{}};
+}
+
+/// Appends `value`, which has a text or a `std::vector` in it, to `destination` as one data item. The item
+/// holds at most as many bytes as a `std::uint32_t` counts.
+template <byte B, class A, detail::schema_struct_of_dynamic_size T>
+constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+{
+    const std::uint64_t size = detail::size_of_the_encoding(value);
+    if (!std::in_range<std::uint32_t>(size)) [[unlikely]]
+        return {0, errc::message_too_large};
+    detail::growing_sink<B, A> sink{destination};
+    detail::put_schema(sink, value);
+    return {static_cast<std::size_t>(size), errc{}};
+}
+
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
 /// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`.
-template <range_of_bytes R, detail::schema_struct T> constexpr decode_result decode(const R &encoded, T &value) noexcept
+template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
+constexpr decode_result decode(const R &encoded, T &value) noexcept
 {
     using B = std::ranges::range_value_t<R>;
     constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -276,9 +829,7 @@ template <range_of_bytes R, detail::schema_struct T> constexpr decode_result dec
         return {bytes.size(), errc::unexpected_end};
     }
     const std::span<const B, size> all = item.front.template first<size>();
-    detail::heads_are_compared<B, size> heads{all};
-    detail::arguments_are_held_against_their_types<B, size> arguments{all};
-    if (!detail::visit_the_layout<T, 0>(heads) || !detail::visit_the_layout<T, 0>(arguments)) [[unlikely]] {
+    if (!detail::the_layout_is_the_one_of<T>(all)) [[unlikely]] {
         value = T{};
         return detail::find_the_error_of_the_layout<T>(all);
     }
@@ -289,7 +840,7 @@ template <range_of_bytes R, detail::schema_struct T> constexpr decode_result dec
 /// Reads the data item at the start of `encoded` into `value` for a peer that the program trusts. It checks
 /// only that the item lies inside `encoded`. It does not check a type: where a head is not the one that `T`
 /// states, the member gets some value of its type. After an error, `value` holds `T{}`.
-template <range_of_bytes R, detail::schema_struct T>
+template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
 constexpr decode_result decode_trusted(const R &encoded, T &value) noexcept
 {
     using B = std::ranges::range_value_t<R>;
@@ -302,6 +853,118 @@ constexpr decode_result decode_trusted(const R &encoded, T &value) noexcept
     }
     detail::load<T, 0>(item.front.template first<size>(), value);
     return {size, errc{}};
+}
+
+/// Reads a `T` that has a text or a `std::vector` in it, and checks each type, each length and each count.
+/// The members stand in the order of `T`; a message that keeps another order is refused. The bytes of a text
+/// are not checked to be UTF-8. After an error, `value` holds `T{}`.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires(!detail::holds_a_view<T>)
+constexpr decode_result decode(const R &encoded, T &value)
+{
+    return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
+}
+
+/// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
+/// compile as `encoded`.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<R>)
+constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
+{
+    return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
+{
+    return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
+}
+
+/// Reads a `T` that has a text or a `std::vector` in it for a peer that the program trusts. It checks that
+/// each length and each count lies inside `encoded` and that the members stand in the order of `T`. It does
+/// not check a type. After an error, `value` holds `T{}`.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires(!detail::holds_a_view<T>)
+constexpr decode_result decode_trusted(const R &encoded, T &value)
+{
+    return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
+}
+
+/// The same read into a `value` that then points into `encoded`.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<R>)
+constexpr decode_result decode_trusted(R &encoded CBOR_CAPTURED_BY(value), T &value)
+{
+    return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr decode_result decode_trusted(R encoded CBOR_CAPTURED_BY(value), T &value)
+{
+    return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
+}
+
+/// Reads the one member that `path` names in a `T` at the start of `encoded` into `value`, with no read of
+/// the other members: `cbor::schema::path_at<lot, "$.cars[500].engine.cc">(encoded, cc)`. A name that `T`
+/// does not have does not compile. An index is checked against the count of its array. It checks the type
+/// of each item that it reads. After an error, `value` holds `V{}`. After a success, the offset of the
+/// result is the place of the member.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires(!detail::holds_a_view<V>)
+constexpr decode_result path_at(const R &encoded, V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
+}
+
+/// The same read into a `value` that then points into `encoded`.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires detail::holds_a_view<V> && (!std::ranges::view<R>)
+constexpr decode_result path_at(R &encoded CBOR_CAPTURED_BY(value), V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr decode_result path_at(R encoded CBOR_CAPTURED_BY(value), V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
+}
+
+/// The read of one member for a peer that the program trusts. It checks that each place lies inside
+/// `encoded`, and it does not check a type.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires(!detail::holds_a_view<V>)
+constexpr decode_result path_at_trusted(const R &encoded, V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
+}
+
+/// The same read into a `value` that then points into `encoded`.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires detail::holds_a_view<V> && (!std::ranges::view<R>)
+constexpr decode_result path_at_trusted(R &encoded CBOR_CAPTURED_BY(value), V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
+    requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr decode_result path_at_trusted(R encoded CBOR_CAPTURED_BY(value), V &value)
+{
+    const auto bytes = detail::bytes_of(encoded);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
 }
 
 }

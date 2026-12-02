@@ -6,7 +6,10 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <algorithm>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -257,4 +260,349 @@ TEST_CASE("a path reads each member of what cbor::schema wrote")
     CHECK(c);
     CHECK(price == one_value.price);
     CHECK(big == one_value.big);
+}
+
+namespace
+{
+
+struct wheel {
+    std::uint16_t diameter;
+    float air_pressure;
+    bool snow_tires;
+    constexpr bool operator==(const wheel &) const = default;
+};
+struct engine {
+    std::uint16_t horsepower;
+    std::uint32_t cc;
+    bool uses_gas;
+    constexpr bool operator==(const engine &) const = default;
+};
+struct car {
+    std::string make;
+    std::uint8_t seats;
+    std::vector<wheel> wheels;
+    engine motor;
+    std::string model;
+    std::int32_t weight;
+    constexpr bool operator==(const car &) const = default;
+};
+struct lot {
+    std::uint32_t id;
+    std::vector<car> cars;
+    std::vector<std::string> notes;
+    std::vector<std::uint16_t> numbers;
+    bool is_open;
+    constexpr bool operator==(const lot &) const = default;
+};
+
+constexpr lot a_lot()
+{
+    return {7,
+            {{"Toyota", 5, {{17, 2.5F, false}, {17, 2.25F, true}}, {150, 1998, true}, "Corolla", -1200},
+             {"", 2, {}, {600, 3996, true}, "A model with a longer name", 1500},
+             {"Tesla", 4, {{19, 3.0F, false}}, {450, 0, false}, "S", 2100}},
+            {"first", "", "third"},
+            {1, 65535},
+            true};
+}
+
+// The compiler runs a round trip in both modes and a read of every cut of the bytes. A read outside the bytes
+// is not a constant expression, so each static_assert is a proof for its input. The compiler has a limit of
+// steps, so it proves small values of each form, and the lot of three cars runs as a test.
+template <class T> constexpr bool the_struct_comes_back_and_every_cut_fails_in_both_modes(const T &value)
+{
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, value);
+    T checked{}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    if (!written || written.size != encoded.size() || !first || !second || checked != value || trusted != value ||
+        first.offset != encoded.size() || second.offset != encoded.size())
+        return false;
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        auto cut = cbor::schema::decode(std::span{encoded}.first(kept), checked);
+        auto cut_trusted = cbor::schema::decode_trusted(std::span{encoded}.first(kept), trusted);
+        if (cut || cut.ec != cbor::errc::unexpected_end || cut.offset != kept || checked != T{} || cut_trusted ||
+            cut_trusted.ec != cbor::errc::unexpected_end || trusted != T{})
+            return false;
+        checked = value;
+        trusted = value;
+    }
+    return true;
+}
+
+struct two_texts {
+    std::string first;
+    std::string second;
+    constexpr bool operator==(const two_texts &) const = default;
+};
+struct holds_numbers {
+    std::vector<std::uint16_t> numbers;
+    constexpr bool operator==(const holds_numbers &) const = default;
+};
+struct holds_texts {
+    std::uint8_t before;
+    std::vector<std::string> texts;
+    constexpr bool operator==(const holds_texts &) const = default;
+};
+struct holds_wheels {
+    std::vector<wheel> wheels;
+    engine motor;
+    constexpr bool operator==(const holds_wheels &) const = default;
+};
+struct holds_a_struct_with_a_text {
+    two_texts texts;
+    std::int16_t after;
+    constexpr bool operator==(const holds_a_struct_with_a_text &) const = default;
+};
+
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(two_texts{"ab", ""}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_numbers{{1, 65535}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_texts{3, {"a", "", "bc"}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_wheels{{{17, 2.5F, true}}, {1, 2, true}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_a_struct_with_a_text{{"a", "b"}, -2}));
+
+// A read of one member gives the value that the full decode gives, for a member at each depth, and it reads
+// with no decode of the other members. The compiler runs it, so no read leaves the bytes. The bytes are chars,
+// because the compiler makes a std::string_view only from chars.
+constexpr bool a_path_reads_what_the_decode_reads()
+{
+    const lot value = a_lot();
+    std::vector<char> encoded;
+    auto written = cbor::schema::encode(encoded, value);
+    std::uint32_t id = 0, cc = 0, cc_trusted = 0;
+    bool is_open = false, snow = false;
+    std::string model;
+    std::string_view make, note;
+    std::uint16_t number = 0;
+    float pressure = 0;
+    car second{};
+    std::vector<wheel> wheels;
+    auto r1 = cbor::schema::path_at<lot, "$.id">(encoded, id);
+    auto r2 = cbor::schema::path_at<lot, "$.is_open">(encoded, is_open);
+    auto r3 = cbor::schema::path_at<lot, "$.cars[2].motor.cc">(encoded, cc);
+    auto r4 = cbor::schema::path_at<lot, "$.cars[1].model">(encoded, model);
+    auto r5 = cbor::schema::path_at<lot, "$.cars[0].make">(encoded, make);
+    auto r6 = cbor::schema::path_at<lot, "$.notes[-1]">(encoded, note);
+    auto r7 = cbor::schema::path_at<lot, "$.numbers[1]">(encoded, number);
+    auto r8 = cbor::schema::path_at<lot, "$.cars[0].wheels[1].air_pressure">(encoded, pressure);
+    auto r9 = cbor::schema::path_at<lot, "$.cars[1]">(encoded, second);
+    auto r10 = cbor::schema::path_at<lot, "$.cars[0].wheels">(encoded, wheels);
+    auto r11 = cbor::schema::path_at_trusted<lot, "$.cars[0].motor.cc">(encoded, cc_trusted);
+    auto r12 = cbor::schema::path_at<lot, "$['cars'][0]['wheels'][-1].snow_tires">(encoded, snow);
+    return written && r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && r10 && r11 && r12 && id == value.id &&
+           is_open && cc == value.cars[2].motor.cc && model == value.cars[1].model && make == value.cars[0].make &&
+           note == value.notes[2] && number == value.numbers[1] && pressure == value.cars[0].wheels[1].air_pressure &&
+           second == value.cars[1] && wheels == value.cars[0].wheels && cc_trusted == value.cars[0].motor.cc && snow;
+}
+static_assert(a_path_reads_what_the_decode_reads());
+
+struct holds_bytes {
+    std::vector<std::uint8_t> value;
+};
+struct holds_a_text {
+    std::string value;
+};
+struct holds_a_view {
+    std::string_view value;
+};
+
+// The count of bytes of an item of four more bytes: the head of a text, of an array, and an entry of a table.
+constexpr std::size_t size_of_a_count = 5;
+
+}
+
+TEST_CASE("a lot of three cars comes back, and every cut of its bytes fails in both modes")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(a_lot()));
+}
+
+// An empty text and an empty array have no content, so the next member starts right after the head.
+TEST_CASE("an empty text, an empty array and an empty array of texts come back")
+{
+    const lot value{};
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, value);
+    REQUIRE(written);
+    lot checked = a_lot(), trusted = a_lot();
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK(first);
+    CHECK(second);
+    CHECK(checked == value);
+    CHECK(trusted == value);
+
+    std::string_view note = "kept";
+    auto outside = cbor::schema::path_at<lot, "$.notes[0]">(encoded, note);
+    CHECK_FALSE(outside);
+    CHECK(outside.ec == cbor::errc::path_not_found);
+    CHECK(note.empty());
+}
+
+// The declaration of decode says that the members stand in the order of T. The table of this message says
+// that the second text starts one byte before the place where the first text ends. The wrong table comes
+// from the encode of a second value whose first text is one byte shorter, so the test holds no byte.
+TEST_CASE("a member that does not start where the member before it ended is refused in both modes")
+{
+    std::vector<std::byte> encoded, shorter;
+    auto a = cbor::schema::encode(encoded, two_texts{"xx", "y"});
+    auto b = cbor::schema::encode(shorter, two_texts{"x", "y"});
+    REQUIRE(a);
+    REQUIRE(b);
+    const std::size_t size_of_the_fixed_part = 1 + 2 * size_of_a_count;
+    std::ranges::copy(std::span{shorter}.first(size_of_the_fixed_part), encoded.begin());
+
+    two_texts checked{"kept", "kept"}, trusted{"kept", "kept"};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(second.ec == cbor::errc::incorrect_type);
+    // The entry of the second text stands after the head of the array and the first entry.
+    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(checked == two_texts{});
+    CHECK(trusted == two_texts{});
+
+    // A read of the one member follows the wrong entry. It must stay inside the bytes: the checked mode finds
+    // no head of a text there, and the trusted mode finds a length that the message does not hold.
+    std::string_view text = "kept";
+    auto by_path = cbor::schema::path_at<two_texts, "$.second">(encoded, text);
+    auto by_path_trusted = cbor::schema::path_at_trusted<two_texts, "$.second">(encoded, text);
+    CHECK_FALSE(by_path);
+    CHECK(by_path.ec == cbor::errc::incorrect_type);
+    CHECK_FALSE(by_path_trusted);
+    CHECK(by_path_trusted.ec == cbor::errc::unexpected_end);
+    CHECK(text.empty());
+}
+
+// A count comes from the peer. This message claims 60000 numbers and holds two. The claim comes from the
+// encode of a value with 60000 numbers.
+TEST_CASE("a count that claims more elements than the message holds is refused in both modes")
+{
+    std::vector<std::byte> encoded, longer;
+    auto a = cbor::schema::encode(encoded, holds_numbers{{1, 2}});
+    auto b = cbor::schema::encode(longer, holds_numbers{std::vector<std::uint16_t>(60000)});
+    REQUIRE(a);
+    REQUIRE(b);
+    const std::size_t size_up_to_the_first_number = 1 + size_of_a_count + size_of_a_count;
+    std::ranges::copy(std::span{longer}.first(size_up_to_the_first_number), encoded.begin());
+
+    holds_numbers checked{{9}}, trusted{{9}};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::unexpected_end);
+    CHECK(second.ec == cbor::errc::unexpected_end);
+    CHECK(checked.numbers.empty());
+    CHECK(trusted.numbers.empty());
+
+    std::uint16_t number = 9;
+    auto by_path = cbor::schema::path_at<holds_numbers, "$.numbers[59999]">(encoded, number);
+    CHECK_FALSE(by_path);
+    CHECK(by_path.ec == cbor::errc::unexpected_end);
+    CHECK(number == 0);
+}
+
+// An array of texts holds its count twice: before its table and before its elements. The second count of this
+// message comes from the encode of three texts, at the place that the two texts have in theirs.
+TEST_CASE("two counts of an array that differ are refused by the checked mode, and the trusted mode reads the first")
+{
+    const holds_texts value{3, {"a", "bc"}};
+    std::vector<std::byte> encoded, three;
+    auto a = cbor::schema::encode(encoded, value);
+    auto b = cbor::schema::encode(three, holds_texts{3, {"a", "bc", "d"}});
+    REQUIRE(a);
+    REQUIRE(b);
+    // The head of the struct, a uint8, one entry, the head of the pair and the first count.
+    const std::size_t place_of_the_table = 1 + 2 + size_of_a_count + 1 + size_of_a_count;
+    const std::size_t place_of_the_second_count = place_of_the_table + 2 * size_of_a_count;
+    std::ranges::copy(std::span{three}.subspan(place_of_the_table + 3 * size_of_a_count, size_of_a_count),
+                      std::span{encoded}.subspan(place_of_the_second_count).begin());
+
+    holds_texts checked{}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(first.offset == place_of_the_second_count);
+    CHECK(checked == holds_texts{});
+    CHECK(second);
+    CHECK(trusted == value);
+}
+
+// The declarations say what each mode does with a member of another type: the checked mode refuses it at the
+// place of its head, and the trusted mode gives some value of the type.
+TEST_CASE("an array where a text stands is refused by the checked mode, and the trusted mode gives a text")
+{
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, holds_bytes{{1, 2}});
+    REQUIRE(written);
+    holds_a_text checked{"kept"}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(checked.value.empty());
+    CHECK(second);
+    CHECK(trusted.value.size() == 2);
+}
+
+// A std::string_view as a member points into the input, and a std::string holds a copy.
+TEST_CASE("a view as a member points into the bytes of the input")
+{
+    std::vector<char> encoded;
+    auto written = cbor::schema::encode(encoded, holds_a_text{"a text"});
+    REQUIRE(written);
+    holds_a_view value{};
+    auto r = cbor::schema::decode(encoded, value);
+    REQUIRE(r);
+    CHECK(value.value == "a text");
+    CHECK(value.value.data() >= encoded.data());
+    CHECK(value.value.data() < encoded.data() + encoded.size());
+
+    std::array<std::byte, 8> too_small{};
+    auto refused = cbor::schema::encode(std::span{too_small}, holds_a_text{"a text"});
+    CHECK_FALSE(refused);
+    CHECK(refused.ec == cbor::errc::output_too_small);
+}
+
+// What cbor::schema writes for dynamic members is plain CBOR: the reader of this library for any CBOR finds
+// each member by its place in the arrays. The lot has two fixed members, then three entries, then its three
+// dynamic members; an array of dynamic elements is a pair of a table and the elements. A car has three fixed
+// members, then three entries, then its make, its wheels and its model.
+TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::schema wrote")
+{
+    const lot value = a_lot();
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, value);
+    REQUIRE(written);
+    std::uint32_t id = 0, cc = 0;
+    bool is_open = false;
+    std::string make, note;
+    std::uint16_t number = 0;
+    float pressure = 0;
+    auto r1 = cbor::path_at<"$[0]">(encoded, id);
+    auto r2 = cbor::path_at<"$[1]">(encoded, is_open);
+    auto r3 = cbor::path_at<"$[5][1][0][6]">(encoded, make);
+    auto r4 = cbor::path_at<"$[5][1][2][1][1]">(encoded, cc);
+    auto r5 = cbor::path_at<"$[5][1][0][7][1][1]">(encoded, pressure);
+    auto r6 = cbor::path_at<"$[6][1][2]">(encoded, note);
+    auto r7 = cbor::path_at<"$[7][1]">(encoded, number);
+    CHECK(r1);
+    CHECK(r2);
+    CHECK(r3);
+    CHECK(r4);
+    CHECK(r5);
+    CHECK(r6);
+    CHECK(r7);
+    CHECK(id == value.id);
+    CHECK(is_open);
+    CHECK(make == value.cars[0].make);
+    CHECK(cc == value.cars[2].motor.cc);
+    CHECK(pressure == value.cars[0].wheels[1].air_pressure);
+    CHECK(note == value.notes[2]);
+    CHECK(number == value.numbers[1]);
 }

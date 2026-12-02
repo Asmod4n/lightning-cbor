@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +29,21 @@ struct named {
     std::uint32_t id;
     std::string_view name;
     bool ok;
+};
+
+struct wheel {
+    std::uint16_t diameter;
+    float air_pressure;
+};
+struct car {
+    std::string make;
+    std::uint8_t seats;
+    std::vector<wheel> wheels;
+};
+struct lot {
+    std::uint32_t id;
+    std::vector<car> cars;
+    std::vector<std::string> notes;
 };
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
@@ -64,4 +80,38 @@ TEST_CASE("another library reads a struct of cbor::structs as a map of its membe
     CHECK(read["id"] == 7);
     CHECK(read["name"] == "a name");
     CHECK(read["ok"] == true);
+}
+
+// A struct with texts and arrays is an array of its fixed members, a table of offsets and its dynamic members.
+// The other library must give each of them back as a value of its own; the offsets are plain numbers to it.
+TEST_CASE("another library reads each dynamic member of what cbor::schema wrote")
+{
+    std::vector<std::uint8_t> encoded;
+    auto written = cbor::schema::encode(encoded, lot{7, {{"Toyota", 5, {{17, 2.5F}, {18, 2.25F}}}, {"", 2, {}}}, {"a note"}});
+    REQUIRE(written);
+    const nlohmann::json read = read_by_the_other_library(encoded);
+    REQUIRE(read.is_array());
+    // One fixed member, two entries of the table and two dynamic members.
+    REQUIRE(read.size() == 5);
+    CHECK(read[0] == 7);
+    CHECK(read[1].is_number_unsigned());
+    CHECK(read[2].is_number_unsigned());
+    const nlohmann::json &cars = read[3];
+    REQUIRE(cars.is_array());
+    REQUIRE(cars.size() == 2);
+    REQUIRE(cars[0].size() == 2);
+    REQUIRE(cars[1].size() == 2);
+    const nlohmann::json &first = cars[1][0];
+    REQUIRE(first.size() == 5);
+    CHECK(first[0] == 5);
+    CHECK(first[3] == "Toyota");
+    REQUIRE(first[4].size() == 2);
+    CHECK(first[4][1][0] == 18);
+    CHECK(first[4][1][1] == 2.25);
+    const nlohmann::json &second = cars[1][1];
+    CHECK(second[0] == 2);
+    CHECK(second[3] == "");
+    CHECK(second[4].empty());
+    REQUIRE(read[4].size() == 2);
+    CHECK(read[4][1][0] == "a note");
 }

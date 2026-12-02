@@ -381,9 +381,25 @@ template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &va
     return next;
 }
 
-template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <byte B, string T> constexpr void assign_string(T &value, std::span<const B> content)
 {
     using element = std::ranges::range_value_t<T>;
+    if constexpr (holds_a_view<T>) {
+        value = T{view_as<element>(content)};
+    } else if constexpr (std::same_as<element, B>) {
+        value.assign(content.begin(), content.end());
+    } else {
+        if consteval {
+            value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+        } else {
+            const std::span<const element> same_bytes = view_as<element>(content);
+            value.assign(same_bytes.begin(), same_bytes.end());
+        }
+    }
+}
+
+template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
     head found{};
     cursor<B> after_the_head = read_head(std::move(at), found);
     if (!after_the_head || !takes<T>(found)) [[unlikely]]
@@ -391,19 +407,7 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest) [[unlikely]]
         return {};
-    if constexpr (holds_a_view<T>) {
-        value = T{view_as<element>(content.front)};
-    } else if constexpr (std::same_as<element, B>) {
-        value.assign(content.front.begin(), content.front.end());
-    } else {
-        if consteval {
-            value.assign_range(content.front |
-                               std::views::transform([](B from) { return static_cast<element>(from); }));
-        } else {
-            const std::span<const element> same_bytes = view_as<element>(content.front);
-            value.assign(same_bytes.begin(), same_bytes.end());
-        }
-    }
+    assign_string(value, content.front);
     return std::move(content.rest);
 }
 
