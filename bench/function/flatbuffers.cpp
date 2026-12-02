@@ -8,6 +8,10 @@
 //   makes no bounds check at all.
 // flatbuffers_struct_verified and flatbuffers_struct: the record as a struct inside a table, the form of
 //   FlatBuffers with fixed places.
+// flatbuffers_vector_of_structs: one message holds 1000 records as a vector of structs, the form in which
+//   FlatBuffers reads with no step for each record; no Verifier. The row reads the same count of records.
+// flatbuffers_vector_one_field and schema_trusted_one_field_of_each: only the count of each record is read and
+//   added; cbor::schema has no read of one member yet, so its row decodes the record and takes the member.
 // The header of the FlatBuffers record is made by flatc from bench/function/record.fbs into bench/generated/.
 // g++ reports a possible null pointer in a function of the FlatBuffers header where that function is inlined
 // into this file, and the bench builds with that warning as an error.
@@ -55,7 +59,9 @@ std::size_t records()
         throw std::logic_error("bench: COLD_BYTES is not set");
     std::vector<std::byte> one;
     cbor::schema::encode(one, record{});
-    return static_cast<std::size_t>(std::stoull(std::string{given})) / one.size();
+    const std::size_t fit = static_cast<std::size_t>(std::stoull(std::string{given})) / one.size();
+    // A whole count of vectors of 1000 records, so that every row reads the same records.
+    return fit / 1000 * 1000;
 }
 
 template <class Byte> struct input {
@@ -135,6 +141,84 @@ void take(const bench_of_flatbuffers::RecordStruct &from, record &to)
     to = {from.id(), from.price(), from.ok(), from.count(), from.kind(), from.stamp()};
 }
 
+constexpr std::size_t records_of_a_vector = 1000;
+
+const input<std::uint8_t> &vector_input()
+{
+    static const input<std::uint8_t> made = [] {
+        input<std::uint8_t> in;
+        for (std::size_t first = 0; first < records(); first += records_of_a_vector) {
+            flatbuffers::FlatBufferBuilder builder;
+            std::vector<bench_of_flatbuffers::RecordStruct> rows;
+            for (std::size_t i = first; i < first + records_of_a_vector; ++i) {
+                const record r = the_record(static_cast<std::uint32_t>(i));
+                rows.emplace_back(r.price, r.stamp, r.id, r.count, r.kind, r.ok);
+            }
+            builder.Finish(bench_of_flatbuffers::CreateRecords(builder, builder.CreateVectorOfStructs(rows)));
+            const auto message = builder.GetBufferSpan();
+            if (in.size_of_a_message == 0)
+                in.size_of_a_message = message.size();
+            if (message.size() != in.size_of_a_message || message.size() % alignment_of_a_message != 0)
+                throw std::logic_error("bench: the messages of FlatBuffers do not have one aligned size");
+            in.bytes.insert(in.bytes.end(), message.begin(), message.end());
+        }
+        return in;
+    }();
+    return made;
+}
+
+void flatbuffers_vector_of_structs(benchmark::State &state)
+{
+    const input<std::uint8_t> &in = vector_input();
+    record value{};
+    for (auto _ : state) {
+        std::span<const std::uint8_t> rest{in.bytes};
+        while (!rest.empty()) {
+            const auto *rows = flatbuffers::GetRoot<bench_of_flatbuffers::Records>(rest.data())->records();
+            for (const bench_of_flatbuffers::RecordStruct *row : *rows) {
+                take(*row, value);
+                benchmark::DoNotOptimize(value);
+            }
+            rest = rest.subspan(in.size_of_a_message);
+        }
+    }
+    state.counters["bytes_of_a_record"] = static_cast<double>(in.size_of_a_message) / records_of_a_vector;
+}
+
+void flatbuffers_vector_one_field(benchmark::State &state)
+{
+    const input<std::uint8_t> &in = vector_input();
+    for (auto _ : state) {
+        std::uint64_t sum = 0;
+        std::span<const std::uint8_t> rest{in.bytes};
+        while (!rest.empty()) {
+            const auto *rows = flatbuffers::GetRoot<bench_of_flatbuffers::Records>(rest.data())->records();
+            for (const bench_of_flatbuffers::RecordStruct *row : *rows)
+                sum += row->count();
+            rest = rest.subspan(in.size_of_a_message);
+        }
+        benchmark::DoNotOptimize(sum);
+    }
+}
+
+void schema_trusted_one_field_of_each(benchmark::State &state)
+{
+    const input<std::byte> &in = schema_input();
+    for (auto _ : state) {
+        std::uint64_t sum = 0;
+        std::span<const std::byte> rest{in.bytes};
+        while (!rest.empty()) {
+            record value{};
+            auto r = cbor::schema::decode_trusted(rest, value);
+            if (!r) [[unlikely]]
+                throw std::logic_error("bench: a record was refused");
+            sum += value.count;
+            rest = rest.subspan(r.offset);
+        }
+        benchmark::DoNotOptimize(sum);
+    }
+}
+
 void schema_decode(benchmark::State &state)
 {
     read_each_record(state, schema_input(), [](std::span<const std::byte> from, record &to) {
@@ -184,6 +268,9 @@ void flatbuffers_struct(benchmark::State &state)
     });
 }
 
+BENCHMARK(flatbuffers_vector_of_structs);
+BENCHMARK(flatbuffers_vector_one_field);
+BENCHMARK(schema_trusted_one_field_of_each);
 BENCHMARK(schema_decode);
 BENCHMARK(schema_decode_trusted);
 BENCHMARK(flatbuffers_table_verified);

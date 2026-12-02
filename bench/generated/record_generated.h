@@ -23,6 +23,9 @@ struct RecordStruct;
 struct RecordInAStruct;
 struct RecordInAStructBuilder;
 
+struct Records;
+struct RecordsBuilder;
+
 FLATBUFFERS_MANUALLY_ALIGNED_STRUCT(8) RecordStruct FLATBUFFERS_FINAL_CLASS {
  private:
   double price_;
@@ -209,6 +212,57 @@ inline ::flatbuffers::Offset<RecordInAStruct> CreateRecordInAStruct(
   RecordInAStructBuilder builder_(_fbb);
   builder_.add_record(record);
   return builder_.Finish();
+}
+
+struct Records FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef RecordsBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_RECORDS = 4
+  };
+  const ::flatbuffers::Vector<const bench_of_flatbuffers::RecordStruct *> *records() const {
+    return GetPointer<const ::flatbuffers::Vector<const bench_of_flatbuffers::RecordStruct *> *>(VT_RECORDS);
+  }
+  bool Verify(::flatbuffers::Verifier &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_RECORDS) &&
+           verifier.VerifyVector(records()) &&
+           verifier.EndTable();
+  }
+};
+
+struct RecordsBuilder {
+  typedef Records Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_records(::flatbuffers::Offset<::flatbuffers::Vector<const bench_of_flatbuffers::RecordStruct *>> records) {
+    fbb_.AddOffset(Records::VT_RECORDS, records);
+  }
+  explicit RecordsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Records> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Records>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Records> CreateRecords(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<const bench_of_flatbuffers::RecordStruct *>> records = 0) {
+  RecordsBuilder builder_(_fbb);
+  builder_.add_records(records);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<Records> CreateRecordsDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<bench_of_flatbuffers::RecordStruct> *records = nullptr) {
+  auto records__ = records ? _fbb.CreateVectorOfStructs<bench_of_flatbuffers::RecordStruct>(*records) : 0;
+  return bench_of_flatbuffers::CreateRecords(
+      _fbb,
+      records__);
 }
 
 }  // namespace bench_of_flatbuffers
