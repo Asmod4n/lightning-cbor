@@ -6,6 +6,8 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -44,6 +46,13 @@ struct lot {
     std::uint32_t id;
     std::vector<car> cars;
     std::vector<std::string> notes;
+};
+
+struct holds_more_types {
+    std::array<std::uint16_t, 2> numbers;
+    std::nullptr_t nothing;
+    std::vector<std::byte> bytes;
+    std::array<std::string, 2> names;
 };
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
@@ -114,4 +123,21 @@ TEST_CASE("another library reads each dynamic member of what cbor::schema wrote"
     CHECK(second[4].empty());
     REQUIRE(read[4].size() == 2);
     CHECK(read[4][1][0] == "a note");
+}
+
+// A std::array of numbers is a plain array, null is null, a std::vector of std::byte is a byte string, and a
+// std::array of texts is a pair of a table and the texts.
+TEST_CASE("another library reads a std::array, null and a byte string of what cbor::schema wrote")
+{
+    std::vector<std::uint8_t> encoded;
+    auto written = cbor::schema::encode(encoded, holds_more_types{{7, 65535}, nullptr, {std::byte{1}, std::byte{255}}, {"a", "bc"}});
+    REQUIRE(written);
+    const nlohmann::json read = read_by_the_other_library(encoded);
+    // Two fixed members, two entries of the table and two dynamic members.
+    REQUIRE(read.size() == 6);
+    CHECK(read[0] == nlohmann::json::array({7, 65535}));
+    CHECK(read[1].is_null());
+    CHECK(read[4] == nlohmann::json::binary({1, 255}));
+    REQUIRE(read[5].size() == 2);
+    CHECK(read[5][1] == nlohmann::json::array({"a", "bc"}));
 }

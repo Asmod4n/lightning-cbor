@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace
@@ -312,11 +313,18 @@ constexpr lot a_lot()
 template <class T> constexpr bool the_struct_comes_back_and_every_cut_fails_in_both_modes(const T &value)
 {
     std::vector<std::byte> encoded;
-    auto written = cbor::schema::encode(encoded, value);
+    // The encode of a struct of fixed size cannot fail and gives nothing back.
+    if constexpr (requires { { cbor::schema::encode(encoded, value) } -> std::same_as<cbor::encode_result>; }) {
+        auto written = cbor::schema::encode(encoded, value);
+        if (!written || written.size != encoded.size())
+            return false;
+    } else {
+        cbor::schema::encode(encoded, value);
+    }
     T checked{}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
     auto second = cbor::schema::decode_trusted(encoded, trusted);
-    if (!written || written.size != encoded.size() || !first || !second || checked != value || trusted != value ||
+    if (!first || !second || checked != value || trusted != value ||
         first.offset != encoded.size() || second.offset != encoded.size())
         return false;
     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
@@ -605,4 +613,166 @@ TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::sc
     CHECK(pressure == value.cars[0].wheels[1].air_pressure);
     CHECK(note == value.notes[2]);
     CHECK(number == value.numbers[1]);
+}
+
+namespace
+{
+
+struct point {
+    std::int16_t x;
+    std::int16_t y;
+    constexpr bool operator==(const point &) const = default;
+};
+struct holds_fixed_arrays {
+    std::array<std::uint8_t, 3> small;
+    std::array<point, 2> points;
+    std::array<std::array<float, 2>, 2> grid;
+    std::nullptr_t nothing;
+    std::monostate also_nothing;
+    std::array<bool, 0> empty;
+    std::int8_t after;
+    constexpr bool operator==(const holds_fixed_arrays &) const = default;
+};
+struct holds_byte_strings {
+    std::vector<std::byte> copied;
+    std::uint8_t between;
+    std::vector<std::byte> empty;
+    constexpr bool operator==(const holds_byte_strings &) const = default;
+};
+struct holds_a_view_of_bytes {
+    std::span<const std::byte> viewed;
+    std::uint8_t between;
+    std::span<const std::byte> empty;
+};
+struct holds_nested_containers {
+    std::array<std::string, 2> names;
+    std::vector<std::vector<std::uint16_t>> rows;
+    std::vector<std::array<std::uint8_t, 2>> pairs;
+    constexpr bool operator==(const holds_nested_containers &) const = default;
+};
+struct holds_two_texts_in_an_array {
+    std::array<std::string, 2> texts;
+    constexpr bool operator==(const holds_two_texts_in_an_array &) const = default;
+};
+struct holds_texts_in_a_vector {
+    std::vector<std::string> texts;
+};
+struct holds_copied_bytes {
+    std::vector<std::byte> value;
+};
+
+constexpr std::vector<std::byte> some_bytes()
+{
+    return {std::byte{0}, std::byte{255}, std::byte{7}};
+}
+
+// The same proof by the compiler as for step 2, for a std::array of fixed elements, null, a byte string and
+// containers inside containers.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_fixed_arrays{{1, 2, 255}, {{{-1, 2}, {3, -32768}}}, {{{1.5F, -2.5F}, {0.0F, 4.0F}}}, nullptr, {}, {}, -3}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_byte_strings{some_bytes(), 9, {}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_two_texts_in_an_array{{"a", ""}}));
+
+// A std::array of fixed elements is a fixed member, so its elements have places that the compiler knows, and
+// a path reads one of them. An index outside of the std::array does not compile, which a test of its own shows.
+constexpr bool a_path_reads_an_element_of_a_std_array()
+{
+    const holds_fixed_arrays value{{1, 2, 255}, {{{-1, 2}, {3, -32768}}}, {{{1.5F, -2.5F}, {0.0F, 4.0F}}}, nullptr, {}, {}, -3};
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, value);
+    std::uint8_t last = 0;
+    std::int16_t y = 0;
+    float corner = 0, corner_trusted = 0;
+    std::int8_t after = 0;
+    auto r1 = cbor::schema::path_at<holds_fixed_arrays, "$.small[-1]">(encoded, last);
+    auto r2 = cbor::schema::path_at<holds_fixed_arrays, "$.points[1].y">(encoded, y);
+    auto r3 = cbor::schema::path_at<holds_fixed_arrays, "$.grid[0][1]">(encoded, corner);
+    auto r4 = cbor::schema::path_at_trusted<holds_fixed_arrays, "$.grid[1][1]">(encoded, corner_trusted);
+    auto r5 = cbor::schema::path_at<holds_fixed_arrays, "$.after">(encoded, after);
+    return r1 && r2 && r3 && r4 && r5 && last == 255 && y == -32768 && corner == -2.5F && corner_trusted == 4.0F && after == -3;
+}
+static_assert(a_path_reads_an_element_of_a_std_array());
+
+constexpr bool a_path_reads_an_element_of_nested_containers()
+{
+    const holds_nested_containers value{{"a", "bc"}, {{1, 2}, {}, {65535}}, {{{1, 2}}, {{3, 4}}}};
+    std::vector<char> encoded;
+    auto written = cbor::schema::encode(encoded, value);
+    std::string_view name;
+    std::uint16_t number = 0;
+    std::uint8_t of_a_pair = 0;
+    auto r1 = cbor::schema::path_at<holds_nested_containers, "$.names[1]">(encoded, name);
+    auto r2 = cbor::schema::path_at<holds_nested_containers, "$.rows[2][0]">(encoded, number);
+    auto r3 = cbor::schema::path_at<holds_nested_containers, "$.pairs[1][0]">(encoded, of_a_pair);
+    return written && r1 && r2 && r3 && name == "bc" && number == 65535 && of_a_pair == 3;
+}
+static_assert(a_path_reads_an_element_of_nested_containers());
+
+}
+
+// The compiler has a limit of steps, so the larger value of nested containers runs as a test.
+TEST_CASE("containers inside containers come back, and every cut of their bytes fails in both modes")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+        holds_nested_containers{{"a", "bc"}, {{1, 2}, {}, {65535}}, {{{1, 2}}, {{3, 4}}}}));
+}
+
+// A std::span of bytes as a member points into the input, as a std::string_view does.
+TEST_CASE("a view of bytes as a member points into the bytes of the input")
+{
+    const std::vector<std::byte> bytes = some_bytes();
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, holds_byte_strings{bytes, 9, {}});
+    REQUIRE(written);
+    holds_a_view_of_bytes value{};
+    auto r = cbor::schema::decode(encoded, value);
+    REQUIRE(r);
+    CHECK(std::ranges::equal(value.viewed, bytes));
+    CHECK(value.between == 9);
+    CHECK(value.empty.empty());
+    CHECK(value.viewed.data() >= encoded.data());
+    CHECK(value.viewed.data() < encoded.data() + encoded.size());
+
+    std::span<const std::byte> by_path;
+    auto p = cbor::schema::path_at<holds_byte_strings, "$.copied">(encoded, by_path);
+    CHECK(p);
+    CHECK(std::ranges::equal(by_path, bytes));
+}
+
+// A std::array has as many places as its type states. A message with another count of elements must be
+// refused in both modes, because the trusted mode has no place for a third element either.
+TEST_CASE("a std::array of texts refuses another count of elements in both modes")
+{
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, holds_texts_in_a_vector{{"a", "b", "c"}});
+    REQUIRE(written);
+    holds_two_texts_in_an_array checked{{"kept", "kept"}}, trusted{{"kept", "kept"}};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(second.ec == cbor::errc::incorrect_type);
+    // The pair of the table and the elements stands after the head of the struct and its one entry.
+    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(checked == holds_two_texts_in_an_array{});
+    CHECK(trusted == holds_two_texts_in_an_array{});
+}
+
+// A text and a byte string differ only in their major type. The checked mode tells them apart, and the
+// trusted mode gives the bytes.
+TEST_CASE("a text where a byte string stands is refused by the checked mode, and the trusted mode gives its bytes")
+{
+    std::vector<std::byte> encoded;
+    auto written = cbor::schema::encode(encoded, holds_a_text{"abc"});
+    REQUIRE(written);
+    holds_copied_bytes checked{some_bytes()}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(checked.value.empty());
+    CHECK(second);
+    CHECK(trusted.value.size() == 3);
 }
