@@ -65,11 +65,13 @@ template <class T> inline constexpr bool is_a_copied_text_string = false;
 template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char, Traits, A>> = true;
 
-// A text whose content the library checks to be UTF-8, at the read and at the write.
-template <class T> inline constexpr bool is_a_checked_text_string = false;
-#if defined(WITH_UTF8CHECKS)
 template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char8_t, Traits, A>> = true;
+
+// A text whose content the library checks to be UTF-8, at the read and at the write. A build with no
+// WITH_UTF8CHECKS has no such text, and a std::u8string passes as a std::string does.
+template <class T> inline constexpr bool is_a_checked_text_string = false;
+#if defined(WITH_UTF8CHECKS)
 template <class Traits, class A>
 inline constexpr bool is_a_checked_text_string<std::basic_string<char8_t, Traits, A>> = true;
 #endif
