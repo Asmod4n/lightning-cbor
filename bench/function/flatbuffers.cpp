@@ -1,0 +1,191 @@
+// The bench of cbor::schema against FlatBuffers 23.5.26 for the same record: uint32 id, double price, bool ok,
+// uint32 count, uint16 kind, int64 stamp. Each record is a message of its own, and each row reads the same count
+// of records, one after the other, into one native struct.
+// schema_decode: cbor::schema::decode, which checks the head of each member and the range of each signed number.
+// schema_decode_trusted: cbor::schema::decode_trusted, which checks only that the record lies inside the input.
+// flatbuffers_table_verified: the record as a table, read after its Verifier accepted the message.
+// flatbuffers_table: the same with no Verifier, which FlatBuffers allows only for input that is trusted; it
+//   makes no bounds check at all.
+// flatbuffers_struct_verified and flatbuffers_struct: the record as a struct inside a table, the form of
+//   FlatBuffers with fixed places.
+// The header of the FlatBuffers record is made by flatc from bench/function/record.fbs into bench/generated/.
+#include <benchmark/benchmark.h>
+#include <cbor/schema.hpp>
+#include <record_generated.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+
+struct record {
+    std::uint32_t id;
+    double price;
+    bool ok;
+    std::uint32_t count;
+    std::uint16_t kind;
+    std::int64_t stamp;
+};
+
+constexpr std::uint32_t step_of_the_id = 7919;
+constexpr std::uint16_t kinds = 9;
+constexpr std::size_t alignment_of_a_message = 8;
+
+record the_record(std::uint32_t i)
+{
+    return {i * step_of_the_id, 1.5 + i, i % 2 == 0, i, static_cast<std::uint16_t>(i % kinds), -std::int64_t{i}};
+}
+
+// The count of records that fills COLD_BYTES in cbor::schema; every row reads this count.
+std::size_t records()
+{
+    char const *const given = std::getenv("COLD_BYTES");
+    if (given == nullptr)
+        throw std::logic_error("bench: COLD_BYTES is not set");
+    std::vector<std::byte> one;
+    cbor::schema::encode(one, record{});
+    return static_cast<std::size_t>(std::stoull(std::string{given})) / one.size();
+}
+
+template <class Byte> struct input {
+    std::vector<Byte> bytes;
+    std::size_t size_of_a_message = 0;
+};
+
+const input<std::byte> &schema_input()
+{
+    static const input<std::byte> made = [] {
+        input<std::byte> in;
+        for (std::size_t i = 0; i < records(); ++i)
+            cbor::schema::encode(in.bytes, the_record(static_cast<std::uint32_t>(i)));
+        in.size_of_a_message = in.bytes.size() / records();
+        return in;
+    }();
+    return made;
+}
+
+template <class Build> input<std::uint8_t> flatbuffers_input(Build build)
+{
+    input<std::uint8_t> in;
+    for (std::size_t i = 0; i < records(); ++i) {
+        flatbuffers::FlatBufferBuilder builder;
+        builder.ForceDefaults(true);
+        build(builder, the_record(static_cast<std::uint32_t>(i)));
+        const auto message = builder.GetBufferSpan();
+        if (in.size_of_a_message == 0)
+            in.size_of_a_message = message.size();
+        if (message.size() != in.size_of_a_message || message.size() % alignment_of_a_message != 0)
+            throw std::logic_error("bench: the messages of FlatBuffers do not have one aligned size");
+        in.bytes.insert(in.bytes.end(), message.begin(), message.end());
+    }
+    return in;
+}
+
+const input<std::uint8_t> &table_input()
+{
+    static const input<std::uint8_t> made = flatbuffers_input([](flatbuffers::FlatBufferBuilder &builder, const record &r) {
+        builder.Finish(bench_of_flatbuffers::CreateRecordTable(builder, r.id, r.price, r.ok, r.count, r.kind, r.stamp));
+    });
+    return made;
+}
+
+const input<std::uint8_t> &struct_input()
+{
+    static const input<std::uint8_t> made = flatbuffers_input([](flatbuffers::FlatBufferBuilder &builder, const record &r) {
+        const bench_of_flatbuffers::RecordStruct in_a_struct{r.price, r.stamp, r.id, r.count, r.kind, r.ok};
+        builder.Finish(bench_of_flatbuffers::CreateRecordInAStruct(builder, &in_a_struct));
+    });
+    return made;
+}
+
+template <class Byte, class Read> void read_each_record(benchmark::State &state, const input<Byte> &in, Read read)
+{
+    record value{};
+    const std::size_t count = in.bytes.size() / in.size_of_a_message;
+    for (auto _ : state) {
+        std::span<const Byte> rest{in.bytes};
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!read(rest.first(in.size_of_a_message), value)) [[unlikely]]
+                throw std::logic_error("bench: a record was refused");
+            benchmark::DoNotOptimize(value);
+            rest = rest.subspan(in.size_of_a_message);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(count));
+    state.counters["bytes_of_a_record"] = static_cast<double>(in.size_of_a_message);
+}
+
+void take(const bench_of_flatbuffers::RecordTable &from, record &to)
+{
+    to = {from.id(), from.price(), from.ok(), from.count(), from.kind(), from.stamp()};
+}
+void take(const bench_of_flatbuffers::RecordStruct &from, record &to)
+{
+    to = {from.id(), from.price(), from.ok(), from.count(), from.kind(), from.stamp()};
+}
+
+void schema_decode(benchmark::State &state)
+{
+    read_each_record(state, schema_input(), [](std::span<const std::byte> from, record &to) {
+        auto r = cbor::schema::decode(from, to);
+        return static_cast<bool>(r);
+    });
+}
+void schema_decode_trusted(benchmark::State &state)
+{
+    read_each_record(state, schema_input(), [](std::span<const std::byte> from, record &to) {
+        auto r = cbor::schema::decode_trusted(from, to);
+        return static_cast<bool>(r);
+    });
+}
+void flatbuffers_table_verified(benchmark::State &state)
+{
+    read_each_record(state, table_input(), [](std::span<const std::uint8_t> from, record &to) {
+        flatbuffers::Verifier verifier{from.data(), from.size()};
+        if (!verifier.VerifyBuffer<bench_of_flatbuffers::RecordTable>(nullptr))
+            return false;
+        take(*flatbuffers::GetRoot<bench_of_flatbuffers::RecordTable>(from.data()), to);
+        return true;
+    });
+}
+void flatbuffers_table(benchmark::State &state)
+{
+    read_each_record(state, table_input(), [](std::span<const std::uint8_t> from, record &to) {
+        take(*flatbuffers::GetRoot<bench_of_flatbuffers::RecordTable>(from.data()), to);
+        return true;
+    });
+}
+void flatbuffers_struct_verified(benchmark::State &state)
+{
+    read_each_record(state, struct_input(), [](std::span<const std::uint8_t> from, record &to) {
+        flatbuffers::Verifier verifier{from.data(), from.size()};
+        if (!verifier.VerifyBuffer<bench_of_flatbuffers::RecordInAStruct>(nullptr))
+            return false;
+        take(*flatbuffers::GetRoot<bench_of_flatbuffers::RecordInAStruct>(from.data())->record(), to);
+        return true;
+    });
+}
+void flatbuffers_struct(benchmark::State &state)
+{
+    read_each_record(state, struct_input(), [](std::span<const std::uint8_t> from, record &to) {
+        take(*flatbuffers::GetRoot<bench_of_flatbuffers::RecordInAStruct>(from.data())->record(), to);
+        return true;
+    });
+}
+
+BENCHMARK(schema_decode);
+BENCHMARK(schema_decode_trusted);
+BENCHMARK(flatbuffers_table_verified);
+BENCHMARK(flatbuffers_table);
+BENCHMARK(flatbuffers_struct_verified);
+BENCHMARK(flatbuffers_struct);
+
+}
+
+BENCHMARK_MAIN();

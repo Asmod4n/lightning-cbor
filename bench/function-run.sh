@@ -4,7 +4,7 @@
 set -eu
 dir=/run-dir
 flags=${FLAGS:-"-std=c++26 -O2 -march=x86-64-v4 -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe"}
-others="-isystem /others/glaze-v9.1.0/include"
+others="-isystem /others/glaze-v9.1.0/include -isystem /bench/generated"
 link_flags="-pie -fuse-ld=mold"
 compilers="gxx:g++-16 clang:clang++-23"
 variants="a aa b"
