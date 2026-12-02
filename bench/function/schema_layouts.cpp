@@ -650,7 +650,7 @@ template <bool with_the_table> bool padded_all_records(bytes message, std::vecto
     out.resize(n);
     std::size_t i = 0;
     for (record &r : out) {
-        bytes row, name;
+        bytes row;
         if (!padded_row(rows, i, row)) [[unlikely]]
             return false;
         const bool ok_is_a_bool = row[ok_in_a_packed_row] == head_of_true || row[ok_in_a_packed_row] == head_of_false;
