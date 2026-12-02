@@ -1,0 +1,128 @@
+// The bench of cbor::structs for an array of structs: each struct is a map of six text keys with a uint32, a
+// text of 21 bytes, a double, a bool, a uint32 and a uint16.
+// structs_decode_records_string: cbor::structs::decode into a std::vector of structs with a std::string.
+// structs_decode_records_view: the same with a std::string_view.
+// glaze_decode_records_string: glz::read_cbor of Glaze v9.1.0 into the same std::vector, as the other library
+// that reads a struct from CBOR with no tree. Glaze makes no check for a repeated or a missing key.
+// Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again.
+#include <benchmark/benchmark.h>
+#include <cbor/structs.hpp>
+#include <glaze/cbor.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+
+template <class Text> struct record {
+    std::uint32_t id;
+    Text name;
+    double price;
+    bool ok;
+    std::uint32_t count;
+    std::uint16_t kind;
+};
+
+constexpr std::size_t records_of_a_message = 100;
+constexpr std::uint32_t step_of_the_id = 7919;
+constexpr std::uint16_t kinds = 9;
+
+std::size_t cold_bytes()
+{
+    char const *const given = std::getenv("COLD_BYTES");
+    if (given == nullptr)
+        throw std::logic_error("bench: COLD_BYTES is not set");
+    return static_cast<std::size_t>(std::strtoull(given, nullptr, 10));
+}
+
+// One buffer for the whole run, made once: the same message again and again until the buffer is COLD_BYTES long.
+struct input {
+    std::vector<char> bytes;
+    std::size_t messages = 0;
+};
+
+const input &the_input()
+{
+    static const input made = [] {
+        std::vector<record<std::string_view>> rows;
+        for (std::size_t i = 0; i < records_of_a_message; ++i)
+            rows.push_back({static_cast<std::uint32_t>(i) * step_of_the_id, "a name of some length",
+                            1.5 + static_cast<double>(i), i % 2 == 0, static_cast<std::uint32_t>(i),
+                            static_cast<std::uint16_t>(i % kinds)});
+        input in;
+        const std::size_t wanted = cold_bytes();
+        while (in.bytes.size() < wanted) {
+            cbor::structs::encode(in.bytes, rows);
+            ++in.messages;
+        }
+        return in;
+    }();
+    return made;
+}
+
+template <class Text> void structs_decode_records(benchmark::State &state)
+{
+    const input &in = the_input();
+    std::vector<record<Text>> rows;
+    for (auto _ : state) {
+        std::span<const char> rest{in.bytes};
+        for (std::size_t message = 0; message < in.messages; ++message) {
+            auto r = cbor::structs::decode(rest, rows);
+            if (!r) [[unlikely]]
+                throw std::logic_error("bench: a message did not decode");
+            benchmark::DoNotOptimize(rows.data());
+            rest = rest.subspan(r.offset);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() *
+                            static_cast<benchmark::IterationCount>(in.messages * records_of_a_message));
+}
+
+void structs_decode_records_string(benchmark::State &state)
+{
+    structs_decode_records<std::string>(state);
+}
+void structs_decode_records_view(benchmark::State &state)
+{
+    structs_decode_records<std::string_view>(state);
+}
+
+void glaze_decode_records_string(benchmark::State &state)
+{
+    const input &in = the_input();
+    // Glaze reads one message from the start of a buffer and does not say where it ended, so this row reads
+    // the first message again for each message of the buffer.
+    std::vector<char> first;
+    {
+        std::vector<record<std::string>> rows;
+        auto r = cbor::structs::decode(in.bytes, rows);
+        if (!r)
+            throw std::logic_error("bench: the first message did not decode");
+        first.assign(in.bytes.begin(), in.bytes.begin() + static_cast<std::ptrdiff_t>(r.offset));
+    }
+    std::vector<record<std::string>> rows;
+    for (auto _ : state) {
+        for (std::size_t message = 0; message < in.messages; ++message) {
+            if (glz::read_cbor(rows, std::string_view{first.data(), first.size()})) [[unlikely]]
+                throw std::logic_error("bench: Glaze did not decode a message");
+            benchmark::DoNotOptimize(rows.data());
+        }
+    }
+    state.SetItemsProcessed(state.iterations() *
+                            static_cast<benchmark::IterationCount>(in.messages * records_of_a_message));
+}
+
+BENCHMARK(structs_decode_records_string);
+BENCHMARK(structs_decode_records_view);
+BENCHMARK(glaze_decode_records_string);
+
+}
+
+BENCHMARK_MAIN();
