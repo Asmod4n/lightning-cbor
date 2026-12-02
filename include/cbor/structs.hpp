@@ -53,10 +53,10 @@ namespace detail
 {
 template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
 {
-    const cursor<B> end = read_nested(start_at(bytes), value, greatest_nesting_depth);
+    const cursor<B> end = read(start_at(bytes), value);
     if (!end) [[unlikely]] {
         value = T{};
-        return find_the_error_inside<T>(bytes, 0, greatest_nesting_depth);
+        return find_the_error<T>(bytes);
     }
     return {bytes.size() - end.remaining(), errc{}};
 }
