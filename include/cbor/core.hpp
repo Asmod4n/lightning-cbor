@@ -405,10 +405,11 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    value.clear();
-    value.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(found.argument, next.remaining())));
-    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-        next = read(std::move(next), value.emplace_back());
+    if (found.argument > next.remaining()) [[unlikely]]
+        return {};
+    value.resize(static_cast<std::size_t>(found.argument));
+    for (auto &element : value) {
+        next = read(std::move(next), element);
         if (!next) [[unlikely]]
             return {};
     }

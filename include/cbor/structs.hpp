@@ -67,17 +67,28 @@ template <structure T> constexpr std::array<std::size_t, count_of_members<T>> me
     return order;
 }
 
-template <structure T, byte B> constexpr std::size_t index_of_the_member(std::span<const B> key) noexcept
+template <structure T, std::size_t I> inline constexpr std::size_t size_of_the_name = names_of_members<T>()[I].size();
+
+template <structure T, std::size_t I, byte B>
+inline constexpr std::array<B, size_of_the_name<T, I>> name_in_bytes = [] {
+    std::array<B, size_of_the_name<T, I>> bytes{};
+    std::ranges::transform(names_of_members<T>()[I], bytes.begin(), [](char from) { return static_cast<B>(from); });
+    return bytes;
+}();
+
+template <structure T, std::size_t I, byte B> constexpr bool is_the_name_of_the_member(std::span<const B> key) noexcept
 {
-    constexpr auto names = names_of_members<T>();
-    std::size_t index = 0;
-    for (const std::string_view name : names) {
-        if (std::ranges::equal(key, name, [](B from_the_key, char from_the_name) {
-                return to_uint8(from_the_key) == static_cast<std::uint8_t>(from_the_name);
-            }))
-            return index;
-        ++index;
-    }
+    constexpr std::size_t size = size_of_the_name<T, I>;
+    if (key.size() != size)
+        return false;
+    return std::ranges::equal(key.template first<size>(), name_in_bytes<T, I, B>);
+}
+
+template <structure T, byte B, std::size_t... I>
+constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_sequence<I...>) noexcept
+{
+    std::size_t index = sizeof...(I);
+    static_cast<void>(((is_the_name_of_the_member<T, I>(key) ? (index = I, true) : false) || ...));
     return index;
 }
 
@@ -167,7 +178,7 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
                 report(errc::unexpected_end, encoded.size());
                 return {};
             }
-            which = index_of_the_member<T>(content.front);
+            which = index_of_the_member<T>(content.front, indices);
             at = std::move(content.rest);
         } else {
             at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
