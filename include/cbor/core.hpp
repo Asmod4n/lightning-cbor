@@ -438,8 +438,8 @@ constexpr decode_result find_the_error_inside(std::span<const B> encoded, std::s
     return inside;
 }
 
-template <data_item T, byte B>
-[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
+template <byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_of_the_head(std::span<const B> encoded) noexcept
 {
     if (encoded.empty())
         return {encoded.size(), errc::unexpected_end};
@@ -454,9 +454,20 @@ template <data_item T, byte B>
     if (information > rfc8949::greatest_information_with_following_bytes)
         return {place_of_the_head, errc::not_well_formed};
     head found{};
-    cursor<B> next = read_head(start_at(encoded), found);
-    if (!next)
+    if (!read_head(start_at(encoded), found))
         return {encoded.size(), errc::unexpected_end};
+    return {place_of_the_head, errc{}};
+}
+
+template <data_item T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
+{
+    const std::size_t place_of_the_head = 0;
+    const decode_result of_the_head = find_the_error_of_the_head(encoded);
+    if (of_the_head.ec != errc{})
+        return of_the_head;
+    head found{};
+    cursor<B> next = read_head(start_at(encoded), found);
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
     if constexpr (array<T>) {

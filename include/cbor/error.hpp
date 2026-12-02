@@ -16,6 +16,7 @@ enum class errc : std::uint8_t {
     value_out_of_range,
     indefinite_length,
     duplicate_key,
+    path_not_found,
     output_too_small,
 };
 
