@@ -25,6 +25,14 @@
 #include <utility>
 #include <vector>
 
+#if defined(WITH_UTF8CHECKS)
+#include <simdutf.h>
+#if SIMDUTF_FEATURE_UTF16 || SIMDUTF_FEATURE_UTF32 || SIMDUTF_FEATURE_LATIN1 || SIMDUTF_FEATURE_BASE64 ||                \
+    SIMDUTF_FEATURE_DETECT_ENCODING
+#error "cbor: build simdutf with SIMDUTF_FEATURE_UTF8 as its only feature"
+#endif
+#endif
+
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetime_capture_by)
 #define CBOR_CAPTURED_BY(value) [[clang::lifetime_capture_by(value)]]
 #else
@@ -54,6 +62,15 @@ concept unsigned_integer =
 template <class T> inline constexpr bool is_a_copied_text_string = false;
 template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char, Traits, A>> = true;
+
+// A text whose content the library checks to be UTF-8, at the read and at the write.
+template <class T> inline constexpr bool is_a_checked_text_string = false;
+#if defined(WITH_UTF8CHECKS)
+template <class Traits, class A>
+inline constexpr bool is_a_copied_text_string<std::basic_string<char8_t, Traits, A>> = true;
+template <class Traits, class A>
+inline constexpr bool is_a_checked_text_string<std::basic_string<char8_t, Traits, A>> = true;
+#endif
 
 template <class T> inline constexpr bool is_a_copied_byte_string = false;
 template <class A> inline constexpr bool is_a_copied_byte_string<std::vector<std::byte, A>> = true;
@@ -410,6 +427,8 @@ template <byte B, string T> constexpr void assign_string(T &value, std::span<con
         value = T{view_as<element>(content)};
     } else if constexpr (std::same_as<element, B>) {
         value.assign(content.begin(), content.end());
+    } else if constexpr (!byte<element>) {
+        value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
     } else {
         if consteval {
             value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
@@ -420,6 +439,13 @@ template <byte B, string T> constexpr void assign_string(T &value, std::span<con
     }
 }
 
+#if defined(WITH_UTF8CHECKS)
+template <class R> constexpr bool is_valid_utf8(const R &content) noexcept
+{
+    return simdutf::validate_utf8(content);
+}
+#endif
+
 template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
 {
     head found{};
@@ -429,6 +455,12 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest) [[unlikely]]
         return {};
+#if defined(WITH_UTF8CHECKS)
+    if constexpr (is_a_checked_text_string<T>) {
+        if (!is_valid_utf8(content.front)) [[unlikely]]
+            return {};
+    }
+#endif
     assign_string(value, content.front);
     return std::move(content.rest);
 }
@@ -635,7 +667,9 @@ template <data_item T, byte B>
         read_structure(start_at(encoded), probe, encoded, report);
         return report.found;
     } else if constexpr (string<T>) {
-        return {encoded.size(), errc::unexpected_end};
+        if (!split_at(std::move(next), found.argument).rest)
+            return {encoded.size(), errc::unexpected_end};
+        return {place_of_the_head, errc::invalid_utf8};
     } else {
         return {place_of_the_head, errc::value_out_of_range};
     }
@@ -732,6 +766,7 @@ constexpr auto data_item_of(double value) noexcept
 
 template <byte B, class A> struct growing_sink {
     std::vector<B, A> &destination;
+    bool has_invalid_utf8 = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
         destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
@@ -742,6 +777,7 @@ template <byte B> struct fixed_sink {
     std::span<B> destination;
     std::size_t size = 0;
     bool is_too_small = false;
+    bool has_invalid_utf8 = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
         if (is_too_small || destination.size() - size < std::ranges::size(bytes)) [[unlikely]] {
@@ -761,6 +797,12 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
 
 template <class S, string T> constexpr void append(S &sink, const T &value)
 {
+#if defined(WITH_UTF8CHECKS)
+    if constexpr (is_a_checked_text_string<T>) {
+        if (!is_valid_utf8(value)) [[unlikely]]
+            sink.has_invalid_utf8 = true;
+    }
+#endif
     sink.put(head_in_shortest_form(major_type_of<T>, value.size()).used());
     sink.put(value);
 }

@@ -453,6 +453,7 @@ template <bool types_are_checked, byte B, string T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     std::uint32_t length = 0;
+    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
     cursor<B> after_the_head =
         read_a_count_of_four_bytes<types_are_checked, major_type_of<T>>(std::move(at), length, encoded, report);
     if (!after_the_head) [[unlikely]]
@@ -462,6 +463,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         report(errc::unexpected_end, encoded.size());
         return {};
     }
+#if defined(WITH_UTF8CHECKS)
+    if constexpr (is_a_checked_text_string<T>) {
+        if (!is_valid_utf8(content.front)) [[unlikely]] {
+            report(errc::invalid_utf8, place);
+            return {};
+        }
+    }
+#endif
     assign_string(value, content.front);
     return std::move(content.rest);
 }
@@ -654,6 +663,12 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     if constexpr (has_a_fixed_size<T>) {
         sink.put(encoded(value));
     } else if constexpr (string<T>) {
+#if defined(WITH_UTF8CHECKS)
+        if constexpr (is_a_checked_text_string<T>) {
+            if (!is_valid_utf8(value)) [[unlikely]]
+                sink.has_invalid_utf8 = true;
+        }
+#endif
         sink.put(head_in_native_width(major_type_of<T>, saturating_cast<std::uint32_t>(value.size())));
         sink.put(value);
     } else if constexpr (structure<T>) {
@@ -717,7 +732,9 @@ template <class T> constexpr std::size_t index_of_the_member(std::string_view na
 
 template <class Named, class V>
 concept is_read_as =
-    std::same_as<Named, V> || (text_string<Named> && text_string<V>) || (byte_string<Named> && byte_string<V>);
+    std::same_as<Named, V> ||
+    (text_string<Named> && text_string<V> && !is_a_checked_text_string<Named> && !is_a_checked_text_string<V>) ||
+    (byte_string<Named> && byte_string<V>);
 
 // Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
 // where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
@@ -862,6 +879,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value) noex
         return {0, errc::message_too_large};
     detail::fixed_sink<B> sink{destination};
     detail::put_schema(sink, value);
+    if (sink.has_invalid_utf8) [[unlikely]]
+        return {0, errc::invalid_utf8};
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
     return {sink.size, errc{}};
@@ -875,8 +894,13 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
     const std::uint64_t size = detail::size_of_the_encoding(value);
     if (!std::in_range<std::uint32_t>(size)) [[unlikely]]
         return {0, errc::message_too_large};
+    const std::size_t size_before = destination.size();
     detail::growing_sink<B, A> sink{destination};
     detail::put_schema(sink, value);
+    if (sink.has_invalid_utf8) [[unlikely]] {
+        destination.resize(size_before);
+        return {0, errc::invalid_utf8};
+    }
     return {static_cast<std::size_t>(size), errc{}};
 }
 
