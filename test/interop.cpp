@@ -57,7 +57,8 @@ struct holds_more_types {
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
 {
-    return nlohmann::json::from_cbor(encoded);
+    // The other library keeps the number of a tag as the subtype of the byte string that follows it.
+    return nlohmann::json::from_cbor(encoded, true, true, nlohmann::json::cbor_tag_handler_t::store);
 }
 
 }
@@ -124,7 +125,7 @@ TEST_CASE("another library reads each dynamic member of what cbor::schema wrote"
     CHECK(read[4][1][0] == "a note");
 }
 
-// A std::array of numbers is a plain array, null is null, a std::vector of std::byte is a byte string, and a
+// A std::array of numbers is a typed array of RFC 8746, null is null, a std::vector of std::byte is a byte string, and a
 // std::array of texts is a pair of a table and the texts.
 TEST_CASE("another library reads a std::array, null and a byte string of what cbor::schema wrote")
 {
@@ -133,9 +134,46 @@ TEST_CASE("another library reads a std::array, null and a byte string of what cb
     const nlohmann::json read = read_by_the_other_library(encoded);
     // Two fixed members, two entries of the table and two dynamic members.
     REQUIRE(read.size() == 6);
-    CHECK(read[0] == nlohmann::json::array({7, 65535}));
+    // A std::array of uint16 is a typed array: tag 69 of RFC 8746 and the numbers in little endian.
+    CHECK(read[0] == nlohmann::json::binary({7, 0, 255, 255}, 69));
     CHECK(read[1].is_null());
     CHECK(read[4] == nlohmann::json::binary({1, 255}));
     REQUIRE(read[5].size() == 2);
     CHECK(read[5][1] == nlohmann::json::array({"a", "bc"}));
+}
+
+namespace
+{
+
+template <class E> struct holds_a_typed_array {
+    std::vector<E> values;
+};
+
+template <class E> std::uint64_t the_tag_that_the_other_library_reads()
+{
+    std::vector<std::uint8_t> encoded;
+    cbor::schema::encode(encoded, holds_a_typed_array<E>{{E{1}, E{2}}});
+    const nlohmann::json read = read_by_the_other_library(encoded);
+    REQUIRE(read.size() == 2);
+    REQUIRE(read[1].is_binary());
+    REQUIRE(read[1].get_binary().size() == 2 * sizeof(E));
+    return read[1].get_binary().subtype();
+}
+
+}
+
+// The tag of each element type, as the table of RFC 8746 section 4 lists it for little endian (one byte has
+// one tag only). The expectation is written from the RFC and not from the library.
+TEST_CASE("another library reads the tag of RFC 8746 for each element type of a typed array")
+{
+    CHECK(the_tag_that_the_other_library_reads<std::uint8_t>() == 64);
+    CHECK(the_tag_that_the_other_library_reads<std::uint16_t>() == 69);
+    CHECK(the_tag_that_the_other_library_reads<std::uint32_t>() == 70);
+    CHECK(the_tag_that_the_other_library_reads<std::uint64_t>() == 71);
+    CHECK(the_tag_that_the_other_library_reads<std::int8_t>() == 72);
+    CHECK(the_tag_that_the_other_library_reads<std::int16_t>() == 77);
+    CHECK(the_tag_that_the_other_library_reads<std::int32_t>() == 78);
+    CHECK(the_tag_that_the_other_library_reads<std::int64_t>() == 79);
+    CHECK(the_tag_that_the_other_library_reads<float>() == 85);
+    CHECK(the_tag_that_the_other_library_reads<double>() == 86);
 }

@@ -112,9 +112,122 @@ concept schema_struct_of_dynamic_size = schema_struct<T> && !has_a_fixed_size<T>
 template <std::size_t Count> struct array_of {
 };
 
+inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte + sizeof(std::uint32_t);
+
+// The element of a typed array of RFC 8746: an integer of a fixed width, a float or a double.
+template <class E>
+concept typed_array_element = schema_unsigned<E> || schema_signed<E> || floating_point<E>;
+
+template <class T>
+concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::value_type>;
+
+template <class T>
+concept typed_vector = is_a_vector<T> && typed_array_element<typename T::value_type>;
+
+template <class E, std::size_t Count> struct typed_array_of {
+};
+
+// RFC 8746 section 2.1: the low eight bits of the tag are the fields 0b010, f, s, e and ll.
+inline constexpr unsigned constant_bits_of_a_typed_array = 0b010U << 5U;
+inline constexpr unsigned place_of_the_field_f = 4;
+inline constexpr unsigned place_of_the_field_s = 3;
+inline constexpr unsigned place_of_the_field_e = 2;
+
+// The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
+template <typed_array_element E>
+inline constexpr unsigned shift_of_a_typed_array = static_cast<unsigned>(std::countr_zero(sizeof(E)));
+
+// The library writes each element wider than one byte in little endian, on every host.
+template <typed_array_element E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
+{
+    const unsigned f = floating_point<E> ? 1 : 0;
+    const unsigned s = schema_signed<E> ? 1 : 0;
+    const unsigned e = sizeof(E) > 1 ? 1 : 0;
+    const unsigned ll = shift_of_a_typed_array<E> - f;
+    return static_cast<std::uint8_t>(constant_bits_of_a_typed_array | (f << place_of_the_field_f) |
+                                     (s << place_of_the_field_s) | (e << place_of_the_field_e) | ll);
+}
+
+template <typed_array_element E>
+inline constexpr std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(std::uint8_t)> tag_head_of_a_typed_array =
+    head_in_native_width(major_type::tag, tag_of_a_typed_array<E>());
+
+inline constexpr std::size_t size_of_the_tag_head_of_a_typed_array = rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
+inline constexpr std::size_t size_of_the_heads_of_a_typed_vector = size_of_the_tag_head_of_a_typed_array + size_of_an_offset;
+
+template <typed_std_array T>
+inline constexpr std::size_t size_of_the_bytes_of_a_typed_std_array = std::tuple_size_v<T> * sizeof(typename T::value_type);
+
+template <typed_std_array T>
+inline constexpr std::size_t size_of_the_heads_of_a_typed_std_array =
+    size_of_the_tag_head_of_a_typed_array +
+    head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).size;
+
+template <class E> struct bits_of : std::make_unsigned<E> {
+};
+template <> struct bits_of<float> : std::type_identity<std::uint32_t> {
+};
+template <> struct bits_of<double> : std::type_identity<std::uint64_t> {
+};
+
+template <typed_array_element E> constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
+{
+    using bits = typename bits_of<E>::type;
+    const bits native = floating_point<E> ? std::bit_cast<bits>(value) : static_cast<bits>(value);
+    return std::bit_cast<std::array<std::byte, sizeof(E)>>(std::endian::native == std::endian::little ? native
+                                                                                                       : std::byteswap(native));
+}
+
+template <typed_array_element E, byte B> constexpr E from_little_endian(std::span<const B, sizeof(E)> bytes) noexcept
+{
+    using bits = typename bits_of<E>::type;
+    std::array<B, sizeof(E)> copied{};
+    std::ranges::copy(bytes, copied.begin());
+    const bits loaded = std::bit_cast<bits>(copied);
+    const bits native = std::endian::native == std::endian::little ? loaded : std::byteswap(loaded);
+    if constexpr (floating_point<E>)
+        return std::bit_cast<E>(native);
+    else
+        return static_cast<E>(native);
+}
+
+// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
+template <typed_array_element E, byte B>
+constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
+{
+    const auto one_by_one = [&] {
+        for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
+            element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+    };
+    if consteval {
+        one_by_one();
+    } else {
+        if constexpr (std::endian::native == std::endian::little)
+            std::ranges::copy(view_as<std::byte>(content.first(elements.size_bytes())),
+                              std::as_writable_bytes(elements).begin());
+        else
+            one_by_one();
+    }
+}
+
+template <class S, typed_array_element E> constexpr void put_the_elements(S &sink, std::span<const E> elements)
+{
+    const auto one_by_one = [&] {
+        for (const E element : elements)
+            sink.put(little_endian_bytes_of(element));
+    };
+    if consteval {
+        one_by_one();
+    } else {
+        if constexpr (std::endian::native == std::endian::little)
+            sink.put(std::as_bytes(elements));
+        else
+            one_by_one();
+    }
+}
+
 template <class T> constexpr std::size_t encoded_size_of() noexcept;
 
-inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte + sizeof(std::uint32_t);
 
 template <class M> constexpr std::size_t size_among_the_fixed_members() noexcept
 {
@@ -171,6 +284,8 @@ template <class T> constexpr std::size_t encoded_size_of() noexcept
         return rfc8949::size_of_initial_byte;
     else if constexpr (schema_leaf<T>)
         return rfc8949::size_of_initial_byte + sizeof(T);
+    else if constexpr (typed_std_array<T>)
+        return size_of_the_heads_of_a_typed_std_array<T> + size_of_the_bytes_of_a_typed_std_array<T>;
     else if constexpr (is_a_std_array<T>)
         return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
                std::tuple_size_v<T> * encoded_size_of<typename T::value_type>();
@@ -204,6 +319,8 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
 {
     if constexpr (schema_leaf<T>) {
         return give(std::type_identity<T>{}, place_at<At>{});
+    } else if constexpr (typed_std_array<T>) {
+        return give(typed_array_of<typename T::value_type, std::tuple_size_v<T>>{}, place_at<At>{});
     } else if constexpr (is_a_std_array<T>) {
         if (!give(array_of<std::tuple_size_v<T>>{}, place_at<At>{}))
             return false;
@@ -282,6 +399,18 @@ template <byte B, std::size_t N> struct heads_are_compared {
             return std::to_integer<std::uint8_t>(e) == to_uint8(found);
         });
     }
+    template <class E, std::size_t Count, std::size_t At>
+    constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) const noexcept
+    {
+        using T = std::array<E, Count>;
+        const shortest_head of_the_bytes =
+            head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>);
+        const auto is_the_byte = [](std::byte e, B found) { return std::to_integer<std::uint8_t>(e) == to_uint8(found); };
+        return std::ranges::equal(tag_head_of_a_typed_array<E>,
+                                  part<At, size_of_the_tag_head_of_a_typed_array>(all), is_the_byte) &&
+               std::ranges::equal(of_the_bytes.used(),
+                                  all.subspan(At + size_of_the_tag_head_of_a_typed_array, of_the_bytes.size), is_the_byte);
+    }
 };
 
 template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
@@ -295,6 +424,11 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
             return true;
     }
     template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
+    {
+        return true;
+    }
+    template <class E, std::size_t Count, std::size_t At>
+    constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) const noexcept
     {
         return true;
     }
@@ -332,6 +466,10 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
     } else if constexpr (schema_null<T>) {
         value = T{};
+    } else if constexpr (typed_std_array<T>) {
+        copy_the_elements_from(
+            std::span<const B>{part<At + size_of_the_heads_of_a_typed_std_array<T>, size_of_the_bytes_of_a_typed_std_array<T>>(all)},
+            std::span<typename T::value_type>{value});
     } else if constexpr (is_a_std_array<T>) {
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (load<typename T::value_type, At + offset_of_the_element<T, I>()>(all, std::get<I>(value)), ...);
@@ -355,6 +493,20 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
         std::ranges::copy(data_item_of(nullptr), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
+    } else if constexpr (typed_std_array<T>) {
+        using E = typename T::value_type;
+        constexpr std::size_t size_of_the_bytes = size_of_the_bytes_of_a_typed_std_array<T>;
+        constexpr std::size_t size_of_the_heads = size_of_the_heads_of_a_typed_std_array<T>;
+        const shortest_head of_the_bytes = head_in_shortest_form(major_type::byte_string, size_of_the_bytes);
+        std::ranges::copy(tag_head_of_a_typed_array<E>,
+                          out.template subspan<At, size_of_the_tag_head_of_a_typed_array>().begin());
+        std::ranges::copy(of_the_bytes.used(),
+                          out.template subspan<At + size_of_the_tag_head_of_a_typed_array,
+                                               size_of_the_heads - size_of_the_tag_head_of_a_typed_array>()
+                              .begin());
+        for (auto [element, bytes] : std::views::zip(
+                 value, out.template subspan<At + size_of_the_heads, size_of_the_bytes>() | std::views::chunk(sizeof(E))))
+            std::ranges::copy(little_endian_bytes_of(element), std::ranges::begin(bytes));
     } else if constexpr (is_a_std_array<T>) {
         const shortest_head head = head_in_shortest_form(major_type::array, std::tuple_size_v<T>);
         std::ranges::copy(head.used(), out.template subspan<At, offset_of_the_element<T, 0>()>().begin());
@@ -496,7 +648,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 }
 
 template <bool types_are_checked, byte B, class E, class A, class Report>
-    requires has_a_fixed_size<E> && (!std::same_as<E, std::byte>)
+    requires has_a_fixed_size<E> && (!std::same_as<E, std::byte>) && (!typed_array_element<E>)
 constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = encoded_size_of<E>();
@@ -521,6 +673,49 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
                                                     place_of_the_element, report)) [[unlikely]]
             return {};
     }
+    return std::move(content.rest);
+}
+
+// A typed array of RFC 8746: a tag, then one byte string that holds the elements in little endian. The
+// checked mode refuses a length that is no whole count of elements. The trusted mode takes the whole length
+// with the bounds check and reads the elements that fit.
+template <bool types_are_checked, byte B, typed_array_element E, class A, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
+{
+    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> tag = split_at(std::move(at), size_of_the_tag_head_of_a_typed_array);
+    if (!tag.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if constexpr (types_are_checked) {
+        const bool is_the_tag = std::ranges::equal(tag_head_of_a_typed_array<E>, tag.front, [](std::byte e, B found) {
+            return std::to_integer<std::uint8_t>(e) == to_uint8(found);
+        });
+        if (!is_the_tag) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    std::uint32_t length = 0;
+    cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type::byte_string>(
+        std::move(tag.rest), length, encoded, report);
+    if (!after_the_head) [[unlikely]]
+        return {};
+    front_and_rest<B> content = split_at(std::move(after_the_head), length);
+    if (!content.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    const std::uint32_t count = length >> shift_of_a_typed_array<E>;
+    if constexpr (types_are_checked) {
+        if ((count << shift_of_a_typed_array<E>) != length) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    value.resize(count);
+    copy_the_elements_from(content.front, std::span<E>{value});
     return std::move(content.rest);
 }
 
@@ -662,6 +857,9 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
             (add_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
         return sum;
+    } else if constexpr (typed_vector<T>) {
+        return saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
+                              saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(typename T::value_type)}));
     } else if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
         return saturating_add(std::uint64_t{size_of_an_offset},
                             saturating_mul(std::uint64_t{value.size()},
@@ -712,6 +910,13 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.put(fixed);
             (put_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
+    } else if constexpr (typed_vector<T>) {
+        using E = typename T::value_type;
+        sink.put(tag_head_of_a_typed_array<E>);
+        sink.put(head_in_native_width(
+            major_type::byte_string,
+            saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)}))));
+        put_the_elements(sink, std::span<const E>{value});
     } else {
         const auto count = head_in_native_width(major_type::array, saturating_cast<std::uint32_t>(value.size()));
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
@@ -805,7 +1010,63 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         static_assert((is_a_vector<Current> || is_a_std_array<Current>) && !byte_string<Current>,
                       "cbor: an index of the path selects an element of a std::vector or of a std::array");
         using E = std::ranges::range_value_t<Current>;
-        if constexpr (has_a_fixed_size<Current>) {
+        if constexpr (typed_array_element<E>) {
+            static_assert(K + 1 == Path.count, "cbor: an element of a container of numbers is the end of a path");
+            static_assert(std::same_as<E, V>, "cbor: the value has the type of the element that the path names");
+            if constexpr (is_a_std_array<Current>) {
+                constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
+                constexpr std::uint64_t index_from_the_start =
+                    count_of_elements_before(Path.segments[K].index, count_of_the_array);
+                static_assert(index_from_the_start < count_of_the_array,
+                              "cbor: the std::array has no element at the index of the path");
+                constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
+                constexpr std::size_t offset =
+                    size_of_the_heads_of_a_typed_std_array<Current> + static_cast<std::size_t>(index_from_the_start) * sizeof(E);
+                front_and_rest<B> whole = split_at(start_at(item), size_of_the_array);
+                if (!whole.rest) [[unlikely]]
+                    return failed(errc::unexpected_end, encoded.size());
+                const std::span<const B, size_of_the_array> all = whole.front.template first<size_of_the_array>();
+                if constexpr (types_are_checked) {
+                    const heads_are_compared<B, size_of_the_array> heads{all};
+                    if (!heads(typed_array_of<E, count_of_the_array>{}, place_at<0>{})) [[unlikely]]
+                        return failed(errc::incorrect_type, place);
+                }
+                value = from_little_endian<E>(part<offset, sizeof(E)>(all));
+                return {place + offset, errc{}};
+            } else {
+                front_and_rest<B> before_the_elements = split_at(start_at(item), size_of_the_heads_of_a_typed_vector);
+                if (!before_the_elements.rest) [[unlikely]]
+                    return failed(errc::unexpected_end, encoded.size());
+                const std::span<const B, size_of_the_heads_of_a_typed_vector> heads =
+                    before_the_elements.front.template first<size_of_the_heads_of_a_typed_vector>();
+                if constexpr (types_are_checked) {
+                    const bool is_a_typed_array =
+                        std::ranges::equal(tag_head_of_a_typed_array<E>,
+                                           part<0, size_of_the_tag_head_of_a_typed_array>(heads),
+                                           [](std::byte e, B found) {
+                                               return std::to_integer<std::uint8_t>(e) == to_uint8(found);
+                                           }) &&
+                        byte_at<size_of_the_tag_head_of_a_typed_array>(heads) ==
+                            initial_byte_before_a_count_of_four_bytes<major_type::byte_string>;
+                    if (!is_a_typed_array) [[unlikely]]
+                        return failed(errc::incorrect_type, place);
+                }
+                const std::uint64_t count =
+                    argument_after_the_head_at<std::uint32_t, size_of_the_tag_head_of_a_typed_array>(heads) >>
+                    shift_of_a_typed_array<E>;
+                const std::uint64_t before = count_of_elements_before(Path.segments[K].index, count);
+                if (before == count) [[unlikely]]
+                    return failed(errc::path_not_found, place);
+                const std::span<const B> at_the_index =
+                    bytes_from(item, saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
+                                                    saturating_mul(before, std::uint64_t{sizeof(E)})));
+                front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
+                if (!of_the_element.rest) [[unlikely]]
+                    return failed(errc::unexpected_end, encoded.size());
+                value = from_little_endian<E>(of_the_element.front.template first<sizeof(E)>());
+                return {encoded.size() - at_the_index.size(), errc{}};
+            }
+        } else if constexpr (has_a_fixed_size<Current>) {
             constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
             constexpr std::uint64_t index_from_the_start =
                 count_of_elements_before(Path.segments[K].index, count_of_the_array);

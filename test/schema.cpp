@@ -399,7 +399,7 @@ constexpr bool a_path_reads_what_the_decode_reads()
 static_assert(a_path_reads_what_the_decode_reads());
 
 struct holds_bytes {
-    std::vector<std::uint8_t> value;
+    std::vector<std::byte> value;
 };
 struct holds_a_text {
     std::string value;
@@ -481,7 +481,9 @@ TEST_CASE("a count that claims more elements than the message holds is refused i
     std::vector<std::byte> encoded, longer;
     cbor::schema::encode(encoded, holds_numbers{{1, 2}});
     cbor::schema::encode(longer, holds_numbers{std::vector<std::uint16_t>(60000)});
-    const std::size_t size_up_to_the_first_number = 1 + size_of_a_count + size_of_a_count;
+    // The head of the struct, its one entry, the tag of the typed array and the head of its byte string.
+    const std::size_t size_of_a_tag = 2;
+    const std::size_t size_up_to_the_first_number = 1 + size_of_a_count + size_of_a_tag + size_of_a_count;
     std::ranges::copy(std::span{longer}.first(size_up_to_the_first_number), encoded.begin());
 
     holds_numbers checked{{9}}, trusted{{9}};
@@ -528,10 +530,10 @@ TEST_CASE("two counts of an array that differ are refused by the checked mode, a
 
 // The declarations say what each mode does with a member of another type: the checked mode refuses it at the
 // place of its head, and the trusted mode gives some value of the type.
-TEST_CASE("an array where a text stands is refused by the checked mode, and the trusted mode gives a text")
+TEST_CASE("a byte string where a text stands is refused by the checked mode, and the trusted mode gives a text")
 {
     std::vector<std::byte> encoded;
-    cbor::schema::encode(encoded, holds_bytes{{1, 2}});
+    cbor::schema::encode(encoded, holds_bytes{{std::byte{1}, std::byte{2}}});
     holds_a_text checked{"kept"}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
     auto second = cbor::schema::decode_trusted(encoded, trusted);
@@ -573,7 +575,6 @@ TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::sc
     std::uint32_t id = 0, cc = 0;
     bool is_open = false;
     std::string make, note;
-    std::uint16_t number = 0;
     float pressure = 0;
     auto r1 = cbor::path_at<"$[0]">(encoded, id);
     auto r2 = cbor::path_at<"$[1]">(encoded, is_open);
@@ -581,21 +582,18 @@ TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::sc
     auto r4 = cbor::path_at<"$[5][1][2][1][1]">(encoded, cc);
     auto r5 = cbor::path_at<"$[5][1][0][7][1][1]">(encoded, pressure);
     auto r6 = cbor::path_at<"$[6][1][2]">(encoded, note);
-    auto r7 = cbor::path_at<"$[7][1]">(encoded, number);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
     CHECK(r4);
     CHECK(r5);
     CHECK(r6);
-    CHECK(r7);
     CHECK(id == value.id);
     CHECK(is_open);
     CHECK(make == value.cars[0].make);
     CHECK(cc == value.cars[2].motor.cc);
     CHECK(pressure == value.cars[0].wheels[1].air_pressure);
     CHECK(note == value.notes[2]);
-    CHECK(number == value.numbers[1]);
 }
 
 namespace
@@ -775,7 +773,7 @@ struct holds_the_same_integers {
     std::uint8_t paint;
     std::int16_t height;
     std::uint32_t other;
-    std::vector<std::uint8_t> paints;
+    std::vector<color> paints;
 };
 
 // An enumeration stands on the wire as the integer of its underlying type, so it is a fixed member.
@@ -789,7 +787,7 @@ static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
 TEST_CASE("an enumeration takes every value of its underlying type, and refuses a number of another width")
 {
     std::vector<std::byte> encoded;
-    cbor::schema::encode(encoded, holds_the_same_integers{99, -3, 5, {7, 200}});
+    cbor::schema::encode(encoded, holds_the_same_integers{99, -3, 5, {color::green, static_cast<color>(200)}});
     holds_enumerations value{};
     auto r = cbor::schema::decode(encoded, value);
     REQUIRE(r);
@@ -810,4 +808,130 @@ TEST_CASE("an enumeration takes every value of its underlying type, and refuses 
     auto wrong = cbor::schema::decode(wider, refused);
     CHECK_FALSE(wrong);
     CHECK(refused == holds_enumerations{});
+}
+
+namespace
+{
+
+template <class E> struct holds_typed_arrays {
+    std::vector<E> many;
+    std::array<E, 2> two;
+    std::array<E, 0> none;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_typed_arrays &) const = default;
+};
+
+// A std::vector and a std::array of numbers are one byte string each, in little endian. The compiler runs the
+// round trip and every cut for the least and the greatest value of each element type. The compiler has a
+// limit of steps, so each type has a proof of its own, and the empty containers run as a test.
+template <class E> constexpr bool the_typed_arrays_come_back()
+{
+    const E least = std::numeric_limits<E>::lowest();
+    const E greatest = std::numeric_limits<E>::max();
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(
+        holds_typed_arrays<E>{{least, greatest}, {greatest, least}, {}, 9});
+}
+static_assert(the_typed_arrays_come_back<std::uint8_t>());
+static_assert(the_typed_arrays_come_back<std::int8_t>());
+static_assert(the_typed_arrays_come_back<std::uint16_t>());
+static_assert(the_typed_arrays_come_back<std::int16_t>());
+static_assert(the_typed_arrays_come_back<std::uint32_t>());
+static_assert(the_typed_arrays_come_back<std::int32_t>());
+static_assert(the_typed_arrays_come_back<std::uint64_t>());
+static_assert(the_typed_arrays_come_back<std::int64_t>());
+static_assert(the_typed_arrays_come_back<float>());
+static_assert(the_typed_arrays_come_back<double>());
+
+constexpr bool a_path_reads_an_element_of_a_typed_array()
+{
+    holds_typed_arrays<std::int32_t> value{{-1, 70000, 3}, {4, -5}, {}, 9};
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, value);
+    std::int32_t of_the_vector = 0, last_of_the_vector = 0, of_the_array = 0, outside = 7;
+    auto r1 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.many[1]">(encoded, of_the_vector);
+    auto r2 = cbor::schema::path_at_trusted<holds_typed_arrays<std::int32_t>, "$.many[-1]">(encoded, last_of_the_vector);
+    auto r3 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.two[1]">(encoded, of_the_array);
+    auto r4 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.many[3]">(encoded, outside);
+    return r1 && r2 && r3 && of_the_vector == 70000 && last_of_the_vector == 3 && of_the_array == -5 && !r4 &&
+           r4.ec == cbor::errc::path_not_found && outside == 0;
+}
+static_assert(a_path_reads_an_element_of_a_typed_array());
+
+struct holds_floats {
+    std::vector<float> values;
+    constexpr bool operator==(const holds_floats &) const = default;
+};
+struct holds_bytes_of_the_same_place {
+    std::vector<std::byte> values;
+};
+struct holds_doubles {
+    std::vector<double> values;
+};
+
+}
+
+// The same test under the sanitizers, where the copy of the bytes is the one of the run time and not the one
+// that the compiler runs element by element.
+TEST_CASE("a typed array of each element type comes back at run time")
+{
+    CHECK(the_typed_arrays_come_back<std::uint8_t>());
+    CHECK(the_typed_arrays_come_back<std::int16_t>());
+    CHECK(the_typed_arrays_come_back<std::uint32_t>());
+    CHECK(the_typed_arrays_come_back<std::int64_t>());
+    CHECK(the_typed_arrays_come_back<float>());
+    CHECK(the_typed_arrays_come_back<double>());
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_typed_arrays<double>{{}, {}, {}, 0}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+        holds_typed_arrays<std::uint16_t>{std::vector<std::uint16_t>(1000, 258), {1, 2}, {}, 3}));
+    CHECK(a_path_reads_an_element_of_a_typed_array());
+}
+
+// A NaN keeps its sign and its payload in a typed array, because the bytes are copied.
+TEST_CASE("a NaN in a typed array keeps its bits")
+{
+    const std::uint32_t nan_with_a_payload = std::bit_cast<std::uint32_t>(-std::numeric_limits<float>::quiet_NaN()) | 5U;
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_floats{{std::bit_cast<float>(nan_with_a_payload)}});
+    holds_floats back{};
+    auto r = cbor::schema::decode(encoded, back);
+    REQUIRE(r);
+    REQUIRE(back.values.size() == 1);
+    CHECK(std::bit_cast<std::uint32_t>(back.values.front()) == nan_with_a_payload);
+}
+
+// The declarations say what each mode does with a typed array of another element type and with a length that
+// is no whole count of elements. Seven bytes of doubles-to-be come from a typed array of floats with a longer
+// tail: the head of the byte string of a message of bytes says seven, and the tag comes from the floats.
+TEST_CASE("the checked mode refuses another tag and a length that holds no whole count of elements")
+{
+    std::vector<std::byte> floats;
+    cbor::schema::encode(floats, holds_floats{{1.5F, 2.5F}});
+    holds_doubles as_doubles{{9.0}};
+    auto another_tag = cbor::schema::decode(floats, as_doubles);
+    CHECK_FALSE(another_tag);
+    CHECK(another_tag.ec == cbor::errc::incorrect_type);
+    CHECK(another_tag.offset == 1 + size_of_a_count);
+    CHECK(as_doubles.values.empty());
+    // The trusted mode checks only the bounds: eight bytes are one double.
+    auto trusted = cbor::schema::decode_trusted(floats, as_doubles);
+    CHECK(trusted);
+    CHECK(as_doubles.values.size() == 1);
+
+    // Seven bytes under the tag of floats: the bytes come from a byte string of seven, which stands two bytes
+    // earlier than the content of a typed array, so the head and the content are spliced after the tag.
+    std::vector<std::byte> seven;
+    cbor::schema::encode(seven, holds_bytes_of_the_same_place{std::vector<std::byte>(7, std::byte{1})});
+    const std::size_t place_of_the_member = 1 + size_of_a_count;
+    const std::size_t size_of_a_tag = 2;
+    std::vector<std::byte> spliced(floats.begin(), floats.begin() + static_cast<std::ptrdiff_t>(place_of_the_member + size_of_a_tag));
+    spliced.append_range(std::span{seven}.subspan(place_of_the_member));
+    holds_floats checked{{9.0F}}, bounds_only{};
+    auto refused = cbor::schema::decode(spliced, checked);
+    CHECK_FALSE(refused);
+    CHECK(refused.ec == cbor::errc::incorrect_type);
+    CHECK(checked.values.empty());
+    auto read = cbor::schema::decode_trusted(spliced, bounds_only);
+    CHECK(read);
+    CHECK(read.offset == spliced.size());
+    CHECK(bounds_only.values.size() == 1);
 }
