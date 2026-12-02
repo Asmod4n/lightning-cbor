@@ -1,5 +1,5 @@
-// The cursor over encoded bytes, and the read and the write of each data item that is not a container
-// (RFC 8949, sections 3, 3.1 and 3.3).
+// The cursor over encoded bytes, and the read and the write of each data item (RFC 8949, sections 3, 3.1
+// and 3.3).
 // https://www.rfc-editor.org/rfc/rfc8949#section-3
 #ifndef CBOR_CORE_HPP
 #define CBOR_CORE_HPP
@@ -14,11 +14,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetime_capture_by)
@@ -78,10 +81,67 @@ concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 template <class T>
 concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || floating_point<T>;
 
-template <class T>
-concept data_item = scalar<T> || string<T>;
+template <class T> inline constexpr bool is_a_vector = false;
+template <class E, class A> inline constexpr bool is_a_vector<std::vector<E, A>> = true;
 
-template <class T> inline constexpr bool holds_a_view = std::ranges::view<T>;
+template <class T>
+concept array = is_a_vector<T> && !std::is_arithmetic_v<std::ranges::range_value_t<T>> &&
+                !std::same_as<std::ranges::range_value_t<T>, std::byte>;
+
+template <class T> inline constexpr bool is_a_map = false;
+template <class K, class V, class C, class A> inline constexpr bool is_a_map<std::map<K, V, C, A>> = true;
+
+template <class T>
+concept map = is_a_map<T>;
+
+template <class... Ts> constexpr std::variant<Ts...> &as_variant(std::variant<Ts...> &value) noexcept
+{
+    return value;
+}
+template <class... Ts> constexpr const std::variant<Ts...> &as_variant(const std::variant<Ts...> &value) noexcept
+{
+    return value;
+}
+
+template <class T>
+concept variant = requires(T &value) { as_variant(value); };
+
+template <variant T> using variant_of = std::remove_reference_t<decltype(as_variant(std::declval<T &>()))>;
+
+template <class T>
+concept container = array<T> || map<T> || variant<T>;
+
+template <class T>
+concept data_item = scalar<T> || string<T> || container<T>;
+
+inline constexpr std::size_t greatest_nesting_depth = 1024;
+
+template <class T, class... Seen> struct views_in : std::bool_constant<std::ranges::view<T>> {
+};
+template <class V, class... Seen> struct views_in_an_alternative;
+template <class... Ts, class... Seen>
+struct views_in_an_alternative<std::variant<Ts...>, Seen...> : std::bool_constant<(views_in<Ts, Seen...>::value || ...)> {
+};
+template <class T, class... Seen>
+    requires(std::same_as<T, Seen> || ...)
+struct views_in<T, Seen...> : std::false_type {
+};
+template <array T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct views_in<T, Seen...> : views_in<std::ranges::range_value_t<T>, T, Seen...> {
+};
+template <map T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct views_in<T, Seen...>
+    : std::bool_constant<views_in<typename T::key_type, T, Seen...>::value ||
+                         views_in<typename T::mapped_type, T, Seen...>::value> {
+};
+template <variant T, class... Seen>
+    requires(!(std::same_as<T, Seen> || ...))
+struct views_in<T, Seen...> : views_in_an_alternative<variant_of<T>, T, Seen...> {
+};
+
+template <class T> inline constexpr bool holds_a_view = views_in<T>::value;
 
 template <string T>
 inline constexpr major_type major_type_of = text_string<T> ? major_type::text_string : major_type::byte_string;
@@ -118,6 +178,14 @@ template <floating_point T> constexpr bool takes(const head &found) noexcept
     return found.major == major_type::simple_or_float &&
            found.information >= rfc8949::information_of_half_precision &&
            found.information <= rfc8949::information_of_double_precision;
+}
+template <array T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array;
+}
+template <map T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::map;
 }
 
 struct binary_format {
@@ -183,6 +251,7 @@ template <byte B> class cursor
     constexpr explicit cursor(std::span<const B> rest) noexcept : bytes{rest} {}
     template <byte C> friend constexpr cursor<C> start_at(std::span<const C> encoded) noexcept;
     template <byte C> friend constexpr front_and_rest<C> split_at(cursor<C> at, std::uint64_t count) noexcept;
+    template <byte C> friend constexpr cursor<C> peek(const cursor<C> &at) noexcept;
 
   public:
     constexpr cursor() noexcept = default;
@@ -197,6 +266,11 @@ template <byte B> class cursor
 template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexcept
 {
     return cursor<B>{encoded};
+}
+
+template <byte B> constexpr cursor<B> peek(const cursor<B> &at) noexcept
+{
+    return cursor<B>{at.bytes};
 }
 
 template <byte B> constexpr front_and_rest<B> split_at(cursor<B> at, std::uint64_t count) noexcept
@@ -356,8 +430,132 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     return std::move(content.rest);
 }
 
+template <class T> constexpr bool fits(const head &found) noexcept
+{
+    if constexpr (unsigned_integer<T> || signed_integer<T>) {
+        return std::in_range<T>(found.argument);
+    } else if constexpr (std::same_as<T, float>) {
+        float narrow = 0;
+        return narrow_with_no_loss(std::bit_cast<double>(bits_of_double_precision(found)), narrow);
+    } else {
+        return true;
+    }
+}
+
+template <class... Ts> constexpr bool an_alternative_takes(const std::variant<Ts...> *, const head &found) noexcept
+{
+    return ((takes<Ts>(found) && fits<Ts>(found)) || ...);
+}
+
+template <variant T> constexpr bool takes(const head &found) noexcept
+{
+    return an_alternative_takes(static_cast<variant_of<T> *>(nullptr), found);
+}
+
+template <byte B, class T> constexpr cursor<B> read_nested(cursor<B> at, T &value, std::size_t levels_left)
+{
+    if constexpr (container<T>) {
+        if (levels_left == 0) [[unlikely]]
+            return {};
+        return read(std::move(at), value, levels_left - 1);
+    } else {
+        return read(std::move(at), value);
+    }
+}
+
+template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value, std::size_t levels_left)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    value.clear();
+    value.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(found.argument, next.remaining())));
+    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+        next = read_nested(std::move(next), value.emplace_back(), levels_left);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value, std::size_t levels_left)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    value.clear();
+    for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
+        typename T::key_type key{};
+        next = read_nested(std::move(next), key, levels_left);
+        if (!next) [[unlikely]]
+            return {};
+        const auto [place, inserted] = value.try_emplace(std::move(key));
+        if (!inserted) [[unlikely]]
+            return {};
+        next = read_nested(std::move(next), place->second, levels_left);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <std::size_t I, byte B, class... Ts>
+constexpr cursor<B> read_the_alternative_that_takes(cursor<B> at, std::variant<Ts...> &value, const head &found,
+                                                    std::size_t levels_left)
+{
+    if constexpr (I == sizeof...(Ts)) {
+        return {};
+    } else {
+        using alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
+        if (takes<alternative>(found) && fits<alternative>(found))
+            return read_nested(std::move(at), value.template emplace<I>(), levels_left);
+        return read_the_alternative_that_takes<I + 1>(std::move(at), value, found, levels_left);
+    }
+}
+
+template <byte B, variant T> constexpr cursor<B> read(cursor<B> at, T &value, std::size_t levels_left)
+{
+    head found{};
+    if (!read_head(peek(at), found)) [[unlikely]]
+        return {};
+    return read_the_alternative_that_takes<0>(std::move(at), as_variant(value), found, levels_left);
+}
+
 template <data_item T, byte B>
-[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded) noexcept
+constexpr decode_result find_the_error(std::span<const B> encoded, std::size_t levels_left);
+
+template <data_item T, byte B>
+constexpr decode_result find_the_error_inside(std::span<const B> encoded, std::size_t place, std::size_t levels_left)
+{
+    if constexpr (container<T>) {
+        if (levels_left == 0)
+            return {place, errc::nesting_too_deep};
+        --levels_left;
+    }
+    decode_result inside = find_the_error<T>(encoded.subspan(place), levels_left);
+    inside.offset += place;
+    return inside;
+}
+
+template <std::size_t I, byte B, class... Ts>
+constexpr decode_result find_the_error_in_the_alternative_that_takes(const std::variant<Ts...> *value,
+                                                                     std::span<const B> encoded, const head &found,
+                                                                     std::size_t levels_left)
+{
+    if constexpr (I == sizeof...(Ts)) {
+        return {0, errc::incorrect_type};
+    } else {
+        using alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
+        if (takes<alternative>(found) && fits<alternative>(found))
+            return find_the_error_inside<alternative>(encoded, 0, levels_left);
+        return find_the_error_in_the_alternative_that_takes<I + 1>(value, encoded, found, levels_left);
+    }
+}
+
+template <data_item T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded, std::size_t levels_left)
 {
     if (encoded.empty())
         return {encoded.size(), errc::unexpected_end};
@@ -372,14 +570,45 @@ template <data_item T, byte B>
     if (information > rfc8949::greatest_information_with_following_bytes)
         return {place_of_the_head, errc::not_well_formed};
     head found{};
-    if (!read_head(start_at(encoded), found))
+    cursor<B> next = read_head(start_at(encoded), found);
+    if (!next)
         return {encoded.size(), errc::unexpected_end};
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
-    if constexpr (string<T>)
+    if constexpr (array<T>) {
+        for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+            std::ranges::range_value_t<T> probe{};
+            const std::size_t place = encoded.size() - next.remaining();
+            next = read_nested(std::move(next), probe, levels_left);
+            if (!next)
+                return find_the_error_inside<std::ranges::range_value_t<T>>(encoded, place, levels_left);
+        }
+        return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (map<T>) {
+        T probe{};
+        for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
+            typename T::key_type key{};
+            const std::size_t place_of_the_key = encoded.size() - next.remaining();
+            next = read_nested(std::move(next), key, levels_left);
+            if (!next)
+                return find_the_error_inside<typename T::key_type>(encoded, place_of_the_key, levels_left);
+            const auto [place, inserted] = probe.try_emplace(std::move(key));
+            if (!inserted)
+                return {place_of_the_key, errc::duplicate_key};
+            const std::size_t place_of_the_value = encoded.size() - next.remaining();
+            next = read_nested(std::move(next), place->second, levels_left);
+            if (!next)
+                return find_the_error_inside<typename T::mapped_type>(encoded, place_of_the_value, levels_left);
+        }
+        return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (variant<T>) {
+        return find_the_error_in_the_alternative_that_takes<0>(static_cast<variant_of<T> *>(nullptr), encoded,
+                                                               found, levels_left);
+    } else if constexpr (string<T>) {
         return {encoded.size(), errc::unexpected_end};
-    else
+    } else {
         return {place_of_the_head, errc::value_out_of_range};
+    }
 }
 
 template <unsigned_integer T>
@@ -469,6 +698,62 @@ constexpr auto data_item_of(float value) noexcept
 constexpr auto data_item_of(double value) noexcept
 {
     return head_in_native_width(major_type::simple_or_float, std::bit_cast<std::uint64_t>(value));
+}
+
+template <byte B, class A> struct growing_sink {
+    std::vector<B, A> &destination;
+    template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
+    {
+        destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+    }
+};
+
+template <byte B> struct fixed_sink {
+    std::span<B> destination;
+    std::size_t size = 0;
+    bool is_too_small = false;
+    template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
+    {
+        if (is_too_small || destination.size() - size < std::ranges::size(bytes)) [[unlikely]] {
+            is_too_small = true;
+            return;
+        }
+        std::ranges::transform(bytes, destination.subspan(size).begin(),
+                               [](auto from) { return static_cast<B>(from); });
+        size += std::ranges::size(bytes);
+    }
+};
+
+template <class S, scalar T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(data_item_of(value));
+}
+
+template <class S, string T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type_of<T>, value.size()).used());
+    sink.put(value);
+}
+
+template <class S, array T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type::array, value.size()).used());
+    for (const auto &element : value)
+        append(sink, element);
+}
+
+template <class S, map T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type::map, value.size()).used());
+    for (const auto &[key, mapped] : value) {
+        append(sink, key);
+        append(sink, mapped);
+    }
+}
+
+template <class S, variant T> constexpr void append(S &sink, const T &value)
+{
+    std::visit([&sink](const auto &alternative) { append(sink, alternative); }, as_variant(value));
 }
 
 template <range_of_bytes R> constexpr std::span<const std::ranges::range_value_t<R>> bytes_of(const R &encoded) noexcept

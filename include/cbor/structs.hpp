@@ -51,29 +51,25 @@ template <class T, class Bytes> class owning
 
 namespace detail
 {
+template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
+{
+    const cursor<B> end = read_nested(start_at(bytes), value, greatest_nesting_depth);
+    if (!end) [[unlikely]] {
+        value = T{};
+        return find_the_error_inside<T>(bytes, 0, greatest_nesting_depth);
+    }
+    return {bytes.size() - end.remaining(), errc{}};
+}
+
 template <byte B, class A, data_item T>
 constexpr decode_result decode_into_owning(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &destination)
 {
     destination.value = T{};
     destination.bytes = std::move(encoded);
     const std::span<const B> bytes{destination.bytes};
-    const detail::cursor<B> end = detail::read(detail::start_at(bytes), destination.value);
-    if (!end) [[unlikely]] {
-        destination.value = T{};
-        return detail::find_the_error<T>(bytes);
-    }
-    return {bytes.size() - end.remaining(), errc{}};
+    return decode_from(bytes, destination.value);
 }
 
-template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
-{
-    const cursor<B> end = read(start_at(bytes), value);
-    if (!end) [[unlikely]] {
-        value = T{};
-        return find_the_error<T>(bytes);
-    }
-    return {bytes.size() - end.remaining(), errc{}};
-}
 }
 
 namespace structs
@@ -92,7 +88,7 @@ constexpr decode_result decode(const R &encoded, T &value)
 /// owns its bytes does not compile as `encoded`: the view would outlive it.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<R>)
-constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value) noexcept
+constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
@@ -101,7 +97,7 @@ constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value) noe
 /// at the same bytes.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value) noexcept
+constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
@@ -115,46 +111,23 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 }
 
 /// Writes `value` to the start of `destination` as one data item. An integer and a floating-point number
-/// are written in the width of their type.
-template <byte B, std::size_t N, detail::scalar T>
-constexpr encode_result encode(std::span<B, N> destination, T value) noexcept
+/// are written in the width of their type, and a length in its shortest form.
+template <byte B, std::size_t N, detail::data_item T>
+constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
 {
-    const auto item = detail::data_item_of(value);
-    if (destination.size() < item.size()) [[unlikely]]
+    detail::fixed_sink<B> sink{destination};
+    detail::append(sink, value);
+    if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
-    std::ranges::transform(item, destination.begin(), [](std::byte from) { return static_cast<B>(from); });
-    return {item.size(), errc{}};
+    return {sink.size, errc{}};
 }
 
 /// Appends `value` to `destination` as one data item. An integer and a floating-point number are written in
-/// the width of their type.
-template <byte B, class A, detail::scalar T> constexpr void encode(std::vector<B, A> &destination, T value)
+/// the width of their type, and a length in its shortest form.
+template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
-    const auto item = detail::data_item_of(value);
-    destination.append_range(item | std::views::transform([](std::byte from) { return static_cast<B>(from); }));
-}
-
-/// Writes a text string or a byte string to the start of `destination` as one data item.
-template <byte B, std::size_t N, detail::string T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
-{
-    const detail::shortest_head head = detail::head_in_shortest_form(detail::major_type_of<T>, value.size());
-    if (destination.size() < head.size || destination.size() - head.size < value.size()) [[unlikely]]
-        return {0, errc::output_too_small};
-    const auto after_the_head = std::ranges::transform(head.used(), destination.begin(), [](std::byte from) {
-                                    return static_cast<B>(from);
-                                }).out;
-    std::ranges::transform(value, after_the_head, [](auto from) { return static_cast<B>(from); });
-    return {head.size + value.size(), errc{}};
-}
-
-/// Appends a text string or a byte string to `destination` as one data item.
-template <byte B, class A, detail::string T> constexpr void encode(std::vector<B, A> &destination, const T &value)
-{
-    const detail::shortest_head head = detail::head_in_shortest_form(detail::major_type_of<T>, value.size());
-    destination.append_range(head.used() |
-                             std::views::transform([](std::byte from) { return static_cast<B>(from); }));
-    destination.append_range(value | std::views::transform([](auto from) { return static_cast<B>(from); }));
+    detail::growing_sink<B, A> sink{destination};
+    detail::append(sink, value);
 }
 
 }

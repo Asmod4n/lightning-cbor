@@ -45,7 +45,8 @@ inline std::vector<example> examples_of_appendix_a()
         } else if (examples.empty() || diagnostic == "Diagnostic") {
             continue;
         } else {
-            examples.back().diagnostic += diagnostic;
+            // The table breaks a long example at a space, and the trim above took that space away.
+            examples.back().diagnostic += (examples.back().diagnostic.ends_with(',') ? " " : "") + diagnostic;
         }
         const std::size_t digits_of_a_byte = 2;
         const int base_of_hex = 16;
