@@ -751,7 +751,7 @@ template <class S, map T> constexpr void append(S &sink, const T &value)
 
 template <range_of_bytes R> constexpr std::span<const std::ranges::range_value_t<R>> bytes_of(const R &encoded) noexcept
 {
-    return std::span<const std::ranges::range_value_t<R>>{std::ranges::data(encoded), std::ranges::size(encoded)};
+    return std::span<const std::ranges::range_value_t<R>>{encoded};
 }
 
 }
