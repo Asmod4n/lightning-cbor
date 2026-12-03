@@ -4,6 +4,7 @@
 
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <new>
@@ -1212,4 +1213,174 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
         CHECK_FALSE(r);
         CHECK(cut == 0);
     }
+}
+
+namespace
+{
+
+struct tagged_point {
+    static constexpr cbor::tag tag{1703};
+    std::int16_t x;
+    std::int16_t y;
+    constexpr bool operator==(const tagged_point &) const = default;
+};
+// The head of this tag has five bytes, where the head of the tag above has three.
+struct tagged_with_a_text {
+    static constexpr cbor::tag tag{70000};
+    std::string name;
+    std::uint8_t after;
+    constexpr bool operator==(const tagged_with_a_text &) const = default;
+};
+struct holds_tagged_structs {
+    tagged_point point;
+    tagged_with_a_text named;
+    std::vector<tagged_point> points;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_tagged_structs &) const = default;
+};
+struct holds_tagged_items {
+    cbor::tagged_item<1705, std::uint32_t> number;
+    cbor::tagged_item<4294967296, std::string> text;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_tagged_items &) const = default;
+};
+struct holds_another_tagged_item {
+    cbor::tagged_item<1707, std::uint32_t> number;
+    cbor::tagged_item<4294967296, std::string> text;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_another_tagged_item &) const = default;
+};
+struct holds_a_time_and_a_date {
+    std::chrono::sys_seconds when;
+    std::chrono::year_month_day day;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_a_time_and_a_date &) const = default;
+};
+struct holds_a_date {
+    std::chrono::year_month_day day;
+};
+struct holds_an_int32 {
+    cbor::tagged_item<1705, std::int32_t> number;
+};
+struct holds_a_date_and_a_text {
+    std::string text;
+    std::chrono::year_month_day day;
+};
+
+constexpr std::chrono::year_month_day a_date(int year, unsigned month, unsigned day)
+{
+    return std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day};
+}
+constexpr std::chrono::sys_seconds seconds_since_the_epoch(std::int64_t count)
+{
+    return std::chrono::sys_seconds{std::chrono::seconds{count}};
+}
+
+// A struct with a tag, a tagged item, a time and a date come back, and every cut fails, in both modes. The
+// compiler proves small values; it has a limit of steps.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_tagged_structs{{-1, 2}, {"n", 3}, {{4, -5}}, 6}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_tagged_items{{70000}, {"t"}, 6}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_a_time_and_a_date{seconds_since_the_epoch(-1), a_date(1969, 12, 31), 6}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_a_time_and_a_date{seconds_since_the_epoch(std::numeric_limits<std::int64_t>::max()), a_date(1970, 1, 1), 6}));
+
+// A cbor::tagged_item takes no number that a type of the standard library owns in this library, none of the
+// tags of shared values, not tag 55799 and none of the numbers that the registry of IANA calls always
+// invalid. The list is written from the registry (iana.org/assignments/cbor-tags) and from RFC 8746.
+template <std::uint64_t Number>
+concept is_taken_as_a_tag = requires { typename cbor::tagged_item<Number, std::uint32_t>; };
+static_assert(!is_taken_as_a_tag<0> && !is_taken_as_a_tag<1> && !is_taken_as_a_tag<2> && !is_taken_as_a_tag<3>);
+static_assert(!is_taken_as_a_tag<24> && !is_taken_as_a_tag<28> && !is_taken_as_a_tag<29>);
+static_assert(!is_taken_as_a_tag<64> && !is_taken_as_a_tag<76> && !is_taken_as_a_tag<87>);
+static_assert(!is_taken_as_a_tag<100> && !is_taken_as_a_tag<258> && !is_taken_as_a_tag<1001> && !is_taken_as_a_tag<1002>);
+static_assert(!is_taken_as_a_tag<1004> && !is_taken_as_a_tag<21334> && !is_taken_as_a_tag<55799>);
+static_assert(!is_taken_as_a_tag<65535> && !is_taken_as_a_tag<4294967295> && !is_taken_as_a_tag<18446744073709551615U>);
+static_assert(is_taken_as_a_tag<63> && is_taken_as_a_tag<88> && is_taken_as_a_tag<1703> && is_taken_as_a_tag<65536>);
+
+constexpr bool a_path_reads_a_member_of_a_tagged_struct()
+{
+    std::vector<char> encoded, times;
+    cbor::schema::encode(encoded, holds_tagged_structs{{-1, 2}, {"name", 3}, {{4, -5}, {6, 7}}, 8});
+    cbor::schema::encode(times, holds_a_time_and_a_date{seconds_since_the_epoch(86400), a_date(2026, 12, 3), 9});
+    std::int16_t y = 0, x = 0;
+    std::string_view name;
+    std::chrono::sys_seconds when{};
+    std::chrono::year_month_day day{};
+    auto r1 = cbor::schema::path_at<holds_tagged_structs, "$.point.y">(encoded, y);
+    auto r2 = cbor::schema::path_at<holds_tagged_structs, "$.named.name">(encoded, name);
+    auto r3 = cbor::schema::path_at<holds_tagged_structs, "$.points[1].x">(encoded, x);
+    auto r4 = cbor::schema::path_at<holds_a_time_and_a_date, "$.when">(times, when);
+    auto r5 = cbor::schema::path_at_trusted<holds_a_time_and_a_date, "$.day">(times, day);
+    return r1 && r2 && r3 && r4 && r5 && y == 2 && name == "name" && x == 6 && when == seconds_since_the_epoch(86400) &&
+           day == a_date(2026, 12, 3);
+}
+static_assert(a_path_reads_a_member_of_a_tagged_struct());
+
+}
+
+// The least and the greatest date that the type holds, and the days around the epoch of RFC 8943.
+TEST_CASE("the first and the last date of the calendar come back")
+{
+    for (const std::chrono::year_month_day day :
+         {std::chrono::year::min() / std::chrono::January / 1, std::chrono::year::max() / std::chrono::December / 31,
+          a_date(1970, 1, 1), a_date(1969, 12, 31), a_date(2024, 2, 29)}) {
+        CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+            holds_a_time_and_a_date{seconds_since_the_epoch(std::numeric_limits<std::int64_t>::min()), day, 1}));
+    }
+}
+
+// The declaration of the checked mode says that it compares each head, and a tag head is one. The trusted
+// mode passes the bytes of the tag head and reads the content.
+TEST_CASE("another tag is refused by the checked mode and passed by the trusted mode")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_tagged_items{{70000}, {"text"}, 6});
+    holds_another_tagged_item checked{{9}, {"kept"}, 9}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    CHECK(first.offset == 1);
+    CHECK(checked == holds_another_tagged_item{});
+    CHECK(second);
+    CHECK(trusted == holds_another_tagged_item{{70000}, {"text"}, 6});
+}
+
+// A count of days comes from the peer. This message holds a count that no date of the type has; it comes from
+// the encode of an int32, whose item replaces the item of the date.
+TEST_CASE("a count of days outside of the calendar is refused by the checked mode, and the trusted mode gives a date")
+{
+    std::vector<std::byte> encoded, number;
+    cbor::schema::encode(encoded, holds_a_date{a_date(2000, 1, 1)});
+    cbor::schema::encode(number, holds_an_int32{{std::numeric_limits<std::int32_t>::min()}});
+    // The head of the struct; the tag of a date has two bytes and the tag 1705 has three; an int32 has five.
+    const std::size_t place_of_the_days = 1 + 2;
+    const std::size_t place_of_the_number = 1 + 3;
+    const std::size_t size_of_an_int32 = 5;
+    std::ranges::copy(std::span{number}.subspan(place_of_the_number, size_of_an_int32),
+                      std::span{encoded}.subspan(place_of_the_days).begin());
+    holds_a_date checked{a_date(1999, 9, 9)}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::value_out_of_range);
+    CHECK(first.offset == place_of_the_days);
+    CHECK(second);
+    CHECK(trusted.day.ok());
+    CHECK(trusted.day == std::chrono::year::min() / std::chrono::January / 1);
+}
+
+// The declaration of encode says that a date that is no date of the calendar throws std::invalid_argument, and
+// that a std::vector then holds what it held before.
+TEST_CASE("a write of a date that the calendar does not have throws")
+{
+    const std::chrono::year_month_day the_30th_of_february = a_date(2023, 2, 30);
+    std::vector<std::byte> fixed{std::byte{1}}, dynamic{std::byte{1}};
+    CHECK_THROWS_AS(cbor::schema::encode(fixed, holds_a_date{the_30th_of_february}), std::invalid_argument);
+    CHECK_THROWS_AS(cbor::schema::encode(dynamic, holds_a_date_and_a_text{"text", the_30th_of_february}),
+                    std::invalid_argument);
+    CHECK(fixed.size() == 1);
+    CHECK(dynamic.size() == 1);
 }

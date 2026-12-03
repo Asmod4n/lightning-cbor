@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,9 @@
 #include <numeric>
 #include <ranges>
 #include <span>
+#if __has_include(<stdfloat>)
+#include <stdfloat>
+#endif
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -28,6 +32,46 @@
 
 namespace cbor
 {
+
+/// The number of a tag (RFC 8949, section 3.4). A struct names its own tag with a static member:
+/// `static constexpr cbor::tag tag{1703};`.
+struct tag {
+    std::uint64_t number;
+    constexpr bool operator==(const tag &) const = default;
+};
+
+namespace detail
+{
+
+// The numbers that a struct and a cbor::tagged_item do not take: the tags that a type of the standard
+// library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed arrays
+// 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
+// numbers that the IANA registry calls always invalid.
+constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
+{
+    constexpr std::array<std::uint64_t, 18> taken{0,    1,    2,    3,     24,    28,         29,
+                                                  100,  258,  1001, 1002,  1004,  21334,      55799,
+                                                  std::numeric_limits<std::uint16_t>::max(),
+                                                  std::numeric_limits<std::uint32_t>::max(),
+                                                  std::numeric_limits<std::uint64_t>::max(), 76};
+    constexpr std::uint64_t first_of_the_typed_arrays = 64;
+    constexpr std::uint64_t last_of_the_typed_arrays = 87;
+    return !std::ranges::contains(taken, number) &&
+           (number < first_of_the_typed_arrays || number > last_of_the_typed_arrays);
+}
+
+}
+
+/// A tagged data item (RFC 8949, section 3.4): the tag `Number` and its content, for content that is no
+/// struct. A struct names its tag itself. A number that a type of the standard library owns, or that the
+/// registry of tags forbids, does not compile.
+template <std::uint64_t Number, class T>
+    requires(detail::is_a_tag_for_the_user(Number) && !detail::structure<T>)
+struct tagged_item {
+    T content;
+    constexpr bool operator==(const tagged_item &) const = default;
+};
+
 namespace detail
 {
 
@@ -61,14 +105,103 @@ template <schema_enumeration T> struct type_on_the_wire<T> : std::underlying_typ
 template <class T> using type_on_the_wire_t = typename type_on_the_wire<T>::type;
 
 template <class T>
-concept schema_leaf = schema_unsigned<T> || schema_signed<T> || floating_point<T> || boolean<T> || schema_null<T> ||
+concept schema_float16 =
+#if defined(__STDCPP_FLOAT16_T__)
+    std::same_as<T, std::float16_t>;
+#else
+    false;
+#endif
+
+template <class T>
+concept schema_floating = floating_point<T> || schema_float16<T>;
+
+template <class T>
+concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
                       schema_enumeration<T>;
+
+template <class T> inline constexpr bool is_a_tagged_item = false;
+template <std::uint64_t Number, class T> inline constexpr bool is_a_tagged_item<tagged_item<Number, T>> = true;
+
+// A struct names its tag with a static member `tag` of the type const cbor::tag.
+template <class T>
+concept has_a_static_member_tag = requires {
+    &T::tag;
+    requires !std::is_member_pointer_v<decltype(&T::tag)>;
+};
+template <class T>
+concept struct_with_a_tag = structure<T> && !is_a_tagged_item<T> && has_a_static_member_tag<T>;
+
+static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
+
+// A type of the standard library that owns a tag, with content of a fixed size: a point in time in whole
+// seconds (tag 1, RFC 8949 section 3.4.2) and a calendar date (tag 100, RFC 8943).
+template <class T>
+concept tagged_standard_type = std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
+
+// A type that is a tag and then its content, where the content is another type.
+template <class T>
+concept tagged_wrapper = is_a_tagged_item<T> || tagged_standard_type<T>;
+
+inline constexpr std::uint64_t tag_of_an_epoch_based_time = 1;
+inline constexpr std::uint64_t tag_of_the_days_since_the_epoch = 100;
+
+template <class T> struct content_of {
+};
+template <std::uint64_t Number, class T> struct content_of<tagged_item<Number, T>> : std::type_identity<T> {
+    static constexpr std::uint64_t number = Number;
+};
+template <> struct content_of<std::chrono::sys_seconds> : std::type_identity<std::int64_t> {
+    static constexpr std::uint64_t number = tag_of_an_epoch_based_time;
+};
+template <> struct content_of<std::chrono::year_month_day> : std::type_identity<std::int32_t> {
+    static constexpr std::uint64_t number = tag_of_the_days_since_the_epoch;
+};
+template <class T> using content_of_t = typename content_of<T>::type;
+
+template <class T> constexpr std::uint64_t tag_number_of() noexcept
+{
+    if constexpr (struct_with_a_tag<T>) {
+        static_assert(std::same_as<decltype(T::tag), const cbor::tag>,
+                      "cbor: the static member tag of a struct has the type const cbor::tag");
+        static_assert(is_a_tag_for_the_user(T::tag.number),
+                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
+        return T::tag.number;
+    } else {
+        return content_of<T>::number;
+    }
+}
+
+// The count of bytes of the tag head before the item of T; zero for a type with no tag.
+template <class T> constexpr std::size_t size_of_the_tag_head_of() noexcept
+{
+    if constexpr (struct_with_a_tag<T> || tagged_wrapper<T>)
+        return head_in_shortest_form(major_type::tag, tag_number_of<T>()).size;
+    else
+        return 0;
+}
+
+template <std::uint64_t Number> struct tag_head_with {
+};
+struct days_of_a_date {
+};
+
+// The counts of days that a std::chrono::year_month_day holds.
+inline constexpr std::int64_t least_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
+inline constexpr std::int64_t greatest_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
+static_assert(std::in_range<std::int32_t>(least_days_of_a_date) && std::in_range<std::int32_t>(greatest_days_of_a_date));
+
+inline constexpr const char *date_is_not_valid = "cbor: a std::chrono::year_month_day is no date of the calendar";
 
 template <class T> inline constexpr bool is_a_std_array = false;
 template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::array<E, N>> = true;
 
 template <class T> inline constexpr bool has_a_fixed_size = schema_leaf<T>;
 template <class E, std::size_t N> inline constexpr bool has_a_fixed_size<std::array<E, N>> = has_a_fixed_size<E>;
+template <tagged_standard_type T> inline constexpr bool has_a_fixed_size<T> = true;
+template <std::uint64_t Number, class T>
+inline constexpr bool has_a_fixed_size<tagged_item<Number, T>> = has_a_fixed_size<T>;
 template <class T, std::size_t... I>
 constexpr bool every_member_has_a_fixed_size(std::index_sequence<I...>) noexcept
 {
@@ -84,6 +217,9 @@ inline constexpr bool has_a_fixed_size<T> =
 
 template <class T> inline constexpr bool is_a_schema_type = schema_leaf<T>;
 template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
+template <tagged_standard_type T> inline constexpr bool is_a_schema_type<T> = true;
+template <std::uint64_t Number, class T>
+inline constexpr bool is_a_schema_type<tagged_item<Number, T>> = is_a_schema_type<T>;
 template <> inline constexpr bool is_a_schema_type<std::span<const std::byte>> = true;
 template <class E, class A>
 inline constexpr bool is_a_schema_type<std::vector<E, A>> =
@@ -105,7 +241,7 @@ inline constexpr bool is_a_schema_type<std::variant<Ts...>> =
 template <map T>
 inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_type> &&
                                             is_a_schema_type<typename T::mapped_type> &&
-                                            !floating_point<typename T::key_type>;
+                                            !schema_floating<typename T::key_type>;
 
 template <class T>
 concept map_of_fixed_pairs = map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
@@ -146,7 +282,7 @@ inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte +
 
 // The element of a typed array of RFC 8746: an integer of a fixed width, a float or a double.
 template <class E>
-concept typed_array_element = schema_unsigned<E> || schema_signed<E> || floating_point<E>;
+concept typed_array_element = schema_unsigned<E> || schema_signed<E> || schema_floating<E>;
 
 template <class T>
 concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::value_type>;
@@ -170,7 +306,7 @@ inline constexpr unsigned shift_of_a_typed_array = static_cast<unsigned>(std::co
 // The library writes each element wider than one byte in little endian, on every host.
 template <typed_array_element E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
 {
-    const unsigned f = floating_point<E> ? 1 : 0;
+    const unsigned f = schema_floating<E> ? 1 : 0;
     const unsigned s = schema_signed<E> ? 1 : 0;
     const unsigned e = sizeof(E) > 1 ? 1 : 0;
     const unsigned ll = shift_of_a_typed_array<E> - f;
@@ -199,11 +335,19 @@ template <> struct bits_of<float> : std::type_identity<std::uint32_t> {
 };
 template <> struct bits_of<double> : std::type_identity<std::uint64_t> {
 };
+#if defined(__STDCPP_FLOAT16_T__)
+template <> struct bits_of<std::float16_t> : std::type_identity<std::uint16_t> {
+};
+#endif
 
 template <typed_array_element E> constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
 {
     using bits = typename bits_of<E>::type;
-    const bits native = floating_point<E> ? std::bit_cast<bits>(value) : static_cast<bits>(value);
+    bits native{};
+    if constexpr (schema_floating<E>)
+        native = std::bit_cast<bits>(value);
+    else
+        native = static_cast<bits>(value);
     return std::bit_cast<std::array<std::byte, sizeof(E)>>(std::endian::native == std::endian::little ? native
                                                                                                        : std::byteswap(native));
 }
@@ -215,7 +359,7 @@ template <typed_array_element E, byte B> constexpr E from_little_endian(std::spa
     std::ranges::copy(bytes, copied.begin());
     const bits loaded = std::bit_cast<bits>(copied);
     const bits native = std::endian::native == std::endian::little ? loaded : std::byteswap(loaded);
-    if constexpr (floating_point<E>)
+    if constexpr (schema_floating<E>)
         return std::bit_cast<E>(native);
     else
         return static_cast<E>(native);
@@ -304,8 +448,8 @@ template <class T> constexpr std::size_t size_of_the_head_of_the_array() noexcep
 template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
 {
     const auto every_member = std::make_index_sequence<count_of_members<T>>{};
-    return size_of_the_head_of_the_array<T>() + sum_of_the_sizes_of_fixed_members<T>(every_member) +
-           size_of_the_jump_table<T>(every_member);
+    return size_of_the_tag_head_of<T>() + size_of_the_head_of_the_array<T>() +
+           sum_of_the_sizes_of_fixed_members<T>(every_member) + size_of_the_jump_table<T>(every_member);
 }
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept
@@ -314,6 +458,8 @@ template <class T> constexpr std::size_t encoded_size_of() noexcept
         return rfc8949::size_of_initial_byte;
     else if constexpr (schema_leaf<T>)
         return rfc8949::size_of_initial_byte + sizeof(T);
+    else if constexpr (tagged_wrapper<T>)
+        return size_of_the_tag_head_of<T>() + encoded_size_of<content_of_t<T>>();
     else if constexpr (typed_std_array<T>)
         return size_of_the_heads_of_a_typed_std_array<T> + size_of_the_bytes_of_a_typed_std_array<T>;
     else if constexpr (is_a_std_array<T>)
@@ -331,12 +477,12 @@ template <class T, std::size_t I> constexpr std::size_t offset_of_the_element() 
 // The place of a fixed member, or the place of the entry of a dynamic member in the jump table.
 template <class T, std::size_t I> constexpr std::size_t offset_of_the_member() noexcept
 {
-    const std::size_t fixed_members_before =
-        size_of_the_head_of_the_array<T>() + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<I>{});
+    const std::size_t heads = size_of_the_tag_head_of<T>() + size_of_the_head_of_the_array<T>();
+    const std::size_t fixed_members_before = heads + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<I>{});
     if constexpr (has_a_fixed_size<type_of_member<I, T>>)
         return fixed_members_before;
     else
-        return size_of_the_head_of_the_array<T>() +
+        return heads +
                sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<count_of_members<T>>{}) +
                size_of_the_jump_table<T>(std::make_index_sequence<I>{});
 }
@@ -349,6 +495,15 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
 {
     if constexpr (schema_leaf<T>) {
         return give(std::type_identity<T>{}, place_at<At>{});
+    } else if constexpr (tagged_wrapper<T>) {
+        constexpr std::size_t place_of_the_content = At + size_of_the_tag_head_of<T>();
+        if (!give(tag_head_with<tag_number_of<T>()>{}, place_at<At>{}) ||
+            !visit_the_layout<content_of_t<T>, place_of_the_content>(give))
+            return false;
+        if constexpr (std::same_as<T, std::chrono::year_month_day>)
+            return give(days_of_a_date{}, place_at<place_of_the_content>{});
+        else
+            return true;
     } else if constexpr (typed_std_array<T>) {
         return give(typed_array_of<typename T::value_type, std::tuple_size_v<T>>{}, place_at<At>{});
     } else if constexpr (is_a_std_array<T>) {
@@ -358,7 +513,11 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
             return (visit_the_layout<typename T::value_type, At + offset_of_the_element<T, I>()>(give) && ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
-        if (!give(array_of<count_of_items_of_the_struct<T>()>{}, place_at<At>{}))
+        if constexpr (struct_with_a_tag<T>) {
+            if (!give(tag_head_with<tag_number_of<T>()>{}, place_at<At>{}))
+                return false;
+        }
+        if (!give(array_of<count_of_items_of_the_struct<T>()>{}, place_at<At + size_of_the_tag_head_of<T>()>{}))
             return false;
         const auto visit_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
@@ -400,6 +559,8 @@ template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
 {
     if constexpr (schema_null<T>)
         return to_uint8(data_item_of(nullptr).front());
+    else if constexpr (schema_float16<T>)
+        return to_uint8(head_in_native_width(major_type::simple_or_float, std::uint16_t{0}).front());
     else
         return to_uint8(data_item_of(type_on_the_wire_t<T>{}).front());
 }
@@ -441,6 +602,15 @@ template <byte B, std::size_t N> struct heads_are_compared {
                std::ranges::equal(of_the_bytes.used(),
                                   all.subspan(At + size_of_the_tag_head_of_a_typed_array, of_the_bytes.size), is_the_byte);
     }
+    template <std::uint64_t Number, std::size_t At>
+    constexpr bool operator()(tag_head_with<Number>, place_at<At>) const noexcept
+    {
+        const shortest_head expected = head_in_shortest_form(major_type::tag, Number);
+        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), [](std::byte e, B found) {
+            return std::to_integer<std::uint8_t>(e) == to_uint8(found);
+        });
+    }
+    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept { return true; }
 };
 
 template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
@@ -461,6 +631,19 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) const noexcept
     {
         return true;
+    }
+    template <std::uint64_t Number, std::size_t At>
+    constexpr bool operator()(tag_head_with<Number>, place_at<At>) const noexcept
+    {
+        return true;
+    }
+    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept
+    {
+        using argument = std::uint32_t;
+        const std::int64_t magnitude = argument_after_the_head_at<argument, At>(all);
+        const bool is_negative = (byte_at<At>(all) & bit_of_the_negative_major_type) != 0;
+        const std::int64_t days = is_negative ? -magnitude - 1 : magnitude;
+        return days >= least_days_of_a_date && days <= greatest_days_of_a_date;
     }
 };
 
@@ -492,6 +675,20 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         value = std::bit_cast<float>(argument_after_the_head_at<std::uint32_t, At>(all));
     } else if constexpr (std::same_as<T, double>) {
         value = std::bit_cast<double>(argument_after_the_head_at<std::uint64_t, At>(all));
+    } else if constexpr (schema_float16<T>) {
+        value = std::bit_cast<T>(argument_after_the_head_at<std::uint16_t, At>(all));
+    } else if constexpr (is_a_tagged_item<T>) {
+        load<content_of_t<T>, At + size_of_the_tag_head_of<T>()>(all, value.content);
+    } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+        std::int64_t seconds{};
+        load<std::int64_t, At + size_of_the_tag_head_of<T>()>(all, seconds);
+        value = T{std::chrono::seconds{seconds}};
+    } else if constexpr (std::same_as<T, std::chrono::year_month_day>) {
+        // The checked mode has refused a count outside of the dates; the trusted mode gives the nearest date.
+        std::int32_t days{};
+        load<std::int32_t, At + size_of_the_tag_head_of<T>()>(all, days);
+        value = T{std::chrono::sys_days{
+            std::chrono::days{std::clamp(std::int64_t{days}, least_days_of_a_date, greatest_days_of_a_date)}}};
     } else if constexpr (boolean<T>) {
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
     } else if constexpr (schema_null<T>) {
@@ -515,12 +712,35 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     }
 }
 
-template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value) noexcept
+// The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
+constexpr std::int32_t saturating_days(std::int64_t days) noexcept
+{
+    return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
+}
+
+template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value)
 {
     if constexpr (schema_enumeration<T>) {
         store<std::underlying_type_t<T>, At>(out, std::to_underlying(value));
     } else if constexpr (schema_null<T>) {
         std::ranges::copy(data_item_of(nullptr), out.template subspan<At, encoded_size_of<T>()>().begin());
+    } else if constexpr (schema_float16<T>) {
+        std::ranges::copy(head_in_native_width(major_type::simple_or_float, std::bit_cast<std::uint16_t>(value)),
+                          out.template subspan<At, encoded_size_of<T>()>().begin());
+    } else if constexpr (tagged_wrapper<T>) {
+        constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
+        std::ranges::copy(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used(),
+                          out.template subspan<At, size_of_the_tag_head>().begin());
+        if constexpr (is_a_tagged_item<T>) {
+            store<content_of_t<T>, At + size_of_the_tag_head>(out, value.content);
+        } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+            store<std::int64_t, At + size_of_the_tag_head>(out, std::int64_t{value.time_since_epoch().count()});
+        } else {
+            if (!value.ok()) [[unlikely]]
+                throw_invalid_argument(date_is_not_valid);
+            store<std::int32_t, At + size_of_the_tag_head>(
+                out, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
+        }
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (typed_std_array<T>) {
@@ -544,8 +764,13 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
             (store<typename T::value_type, At + offset_of_the_element<T, I>()>(out, std::get<I>(value)), ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
+        constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
+        if constexpr (struct_with_a_tag<T>)
+            std::ranges::copy(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used(),
+                              out.template subspan<At, size_of_the_tag_head>().begin());
         const shortest_head head = head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
-        std::ranges::copy(head.used(), out.template subspan<At, size_of_the_head_of_the_array<T>()>().begin());
+        std::ranges::copy(head.used(),
+                          out.template subspan<At + size_of_the_tag_head, size_of_the_head_of_the_array<T>()>().begin());
         const auto store_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
                 store<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(out, member<I>(value));
@@ -558,7 +783,7 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
 
 template <class T>
     requires has_a_fixed_size<T>
-constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value) noexcept
+constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value)
 {
     std::array<std::byte, encoded_size_of<T>()> bytes{};
     store<T, 0>(std::span{bytes}, value);
@@ -816,6 +1041,28 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
     }
     return next;
+}
+
+// A tagged item whose content has a dynamic size: the tag head, then the content.
+template <bool types_are_checked, byte B, std::uint64_t Number, class T, class Report>
+    requires(!has_a_fixed_size<T>)
+constexpr cursor<B> read_schema(cursor<B> at, tagged_item<Number, T> &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::size_t size = size_of_the_tag_head_of<tagged_item<Number, T>>();
+    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> head = split_at(std::move(at), size);
+    if (!head.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if constexpr (types_are_checked) {
+        const heads_are_compared<B, size> heads{head.front.template first<size>()};
+        if (!heads(tag_head_with<Number>{}, place_at<0>{})) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    return read_schema<types_are_checked>(std::move(head.rest), value.content, encoded, report);
 }
 
 // An optional is null or the item of its value. Which of the two stands there is data, so both modes compare
@@ -1082,6 +1329,8 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
         return encoded_size_of<T>();
     } else if constexpr (string<T>) {
         return saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
+    } else if constexpr (is_a_tagged_item<T>) {
+        return saturating_add(std::uint64_t{size_of_the_tag_head_of<T>()}, size_of_the_encoding(value.content));
     } else if constexpr (tuple_in_order<T>) {
         std::uint64_t sum = size_of_the_head_of_a_tuple<T>;
         [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -1154,6 +1403,9 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 #endif
         sink.put(head_in_native_width(major_type_of<T>, saturating_cast<std::uint32_t>(value.size())));
         sink.put(value);
+    } else if constexpr (is_a_tagged_item<T>) {
+        sink.put(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used());
+        put_schema(sink, value.content);
     } else if constexpr (tuple_in_order<T>) {
         sink.put(head_in_shortest_form(major_type::array, count_of_members<T>).used());
         [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -1251,6 +1503,18 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     }
 }
 
+// Gives a std::vector the size back that it had, when an encode into it ends with a throw.
+template <class V> struct size_that_comes_back_after_a_throw {
+    V &destination;
+    std::size_t size;
+    bool is_kept = false;
+    constexpr ~size_that_comes_back_after_a_throw()
+    {
+        if (!is_kept) [[unlikely]]
+            destination.resize(size);
+    }
+};
+
 // The bytes of `item` from `offset` on. For an offset outside of `item` it gives no bytes, and the read that
 // follows finds the end of the message.
 template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
@@ -1273,6 +1537,8 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
 {
     if constexpr (has_a_fixed_size<T>) {
         return split_at(std::move(at), encoded_size_of<T>()).rest;
+    } else if constexpr (is_a_tagged_item<T>) {
+        return skip_schema<content_of_t<T>>(split_at(std::move(at), size_of_the_tag_head_of<T>()).rest);
     } else if constexpr (is_an_optional<T>) {
         const std::span<const B> item = bytes_left_at(std::move(at));
         front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
@@ -1449,7 +1715,12 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         const std::span<const B, size> all = fixed.front.template first<size>();
         if constexpr (types_are_checked) {
             const heads_are_compared<B, size> heads{all};
-            if (!heads(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<0>{})) [[unlikely]]
+            if constexpr (struct_with_a_tag<Current>) {
+                if (!heads(tag_head_with<tag_number_of<Current>()>{}, place_at<0>{})) [[unlikely]]
+                    return failed(errc::incorrect_type, place);
+            }
+            if (!heads(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<size_of_the_tag_head_of<Current>()>{}))
+                [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
         if constexpr (has_a_fixed_size<M>) {
@@ -1588,9 +1859,10 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
 namespace schema
 {
 
-/// Writes `value` to the start of `destination` as one data item of a fixed size.
+/// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
+/// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar.
 template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value) noexcept
+constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     detail::fixed_sink<B> sink{destination};
     sink.put(detail::encoded(value));
@@ -1599,7 +1871,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value) noex
     return {sink.size, errc{}};
 }
 
-/// Appends `value` to `destination` as one data item of a fixed size.
+/// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
+/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held before.
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
@@ -1636,17 +1909,14 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
     if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
         detail::throw_length_error(detail::message_is_too_large);
-    const std::size_t size_before = destination.size();
+    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
     detail::growing_sink<B, A> sink{destination};
     detail::put_schema(sink, value);
-    if (sink.has_invalid_utf8) [[unlikely]] {
-        destination.resize(size_before);
+    if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);
-    }
-    if (sink.has_a_variant_with_no_value) [[unlikely]] {
-        destination.resize(size_before);
+    if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
-    }
+    guard.is_kept = true;
 }
 
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
