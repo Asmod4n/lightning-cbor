@@ -552,9 +552,24 @@ TEST_CASE("a struct with a map of structs and larger values come back, and every
         {{"first", {1, {{"one"}}}}, {"second", {-2, {{"two"}}}}}, {"a note", std::string(300, 'x'), ""}}));
     CHECK(it_comes_back_and_every_cut_fails(holds_a_map_of_structs{}));
     CHECK(views_come_back_and_every_cut_fails());
-    // 300 structs give the array a head with two bytes of count, and 70000 bytes give the text one with four.
+    // 300 structs give the array a head with two bytes of count. 70000 bytes give a text a head with four
+    // bytes of length; that text is cut inside its head and near its end, not at each of its bytes.
     CHECK(it_comes_back_and_every_cut_fails(std::vector<inner_with_a_tag>(300, inner_with_a_tag{7, {{"many"}}})));
-    CHECK(it_comes_back_and_every_cut_fails(std::vector<std::string>{std::string(70000, 'y'), "z"}));
+    const std::string long_text(70000, 'y');
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, long_text);
+    std::string back;
+    auto r = cbor::structs::decode(encoded, back);
+    CHECK(r);
+    CHECK(back == long_text);
+    for (const std::size_t kept : {std::size_t{0}, std::size_t{1}, std::size_t{4}, std::size_t{5}, encoded.size() - 1}) {
+        std::string cut = "kept";
+        auto failed = cbor::structs::decode(std::span<const std::byte>{encoded}.first(kept), cut);
+        CHECK_FALSE(failed);
+        CHECK(failed.ec == cbor::errc::unexpected_end);
+        CHECK(failed.offset == kept);
+        CHECK(cut.empty());
+    }
     // A map with integers as keys: a key in the head, a key of each width and a negative key.
     CHECK(it_comes_back_and_every_cut_fails(
         std::map<std::int64_t, std::string>{{-70000, "a"}, {-1, "b"}, {0, "c"}, {23, "d"}, {24, "e"}, {65536, "f"}}));
