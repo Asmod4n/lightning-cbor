@@ -1821,3 +1821,138 @@ TEST_CASE("the values that one compiler does not prove at compile time come back
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_tagged_structs{{-1, 2}, {"n", 3}, {{4, -5}}, 6}));
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(window{{640, 480}, {{1, 2}, {3, 4}}, "t", {{8}}}));
 }
+
+namespace
+{
+
+struct motor_of_fixed_size {
+    static constexpr cbor::tag tag{1704};
+    std::uint32_t cc;
+    bool turbo;
+    constexpr bool operator==(const motor_of_fixed_size &) const = default;
+};
+struct car_of_fixed_size {
+    static constexpr cbor::tag tag{1703};
+    std::uint16_t id;
+    motor_of_fixed_size motor;
+    std::array<motor_of_fixed_size, 2> spare;
+    std::int64_t stamp;
+    double price;
+    color paint;
+    constexpr bool operator==(const car_of_fixed_size &) const = default;
+};
+constexpr car_of_fixed_size a_car{7, {1600, true}, {{{1, false}, {2, true}}}, -9, 1.5, color::green};
+
+// The declaration of cbor::schema::archived says that its bytes are the data item that encode writes for the
+// same T, that get loads one member, that set stores one, and that value gives every member. The compiler
+// runs each of them, so none reads or writes outside of the object.
+constexpr bool an_archived_struct_holds_the_bytes_of_the_encode_and_gives_each_member()
+{
+    cbor::schema::archived<car_of_fixed_size> archived{a_car};
+    std::vector<std::byte> of_the_struct, of_the_archived;
+    cbor::schema::encode(of_the_struct, a_car);
+    cbor::schema::encode(of_the_archived, archived);
+    if (of_the_struct != of_the_archived || !std::ranges::equal(archived.as_bytes(), of_the_struct))
+        return false;
+    if (archived.value() != a_car || archived.get<"$">() != a_car)
+        return false;
+    if (archived.get<"$.id">() != 7 || archived.get<"$.motor">() != motor_of_fixed_size{1600, true} ||
+        archived.get<"$.motor.cc">() != 1600 || archived.get<"$.spare[1].turbo">() != true ||
+        archived.get<"$.spare[-2].cc">() != 1 || archived.get<"$.stamp">() != -9 || archived.get<"$.price">() != 1.5 ||
+        archived.get<"$.paint">() != color::green)
+        return false;
+    archived.set<"$.motor.cc">(std::uint32_t{2000});
+    archived.set<"$.spare[0]">(motor_of_fixed_size{5, true});
+    archived.set<"$.stamp">(std::numeric_limits<std::int64_t>::min());
+    car_of_fixed_size changed = a_car;
+    changed.motor.cc = 2000;
+    changed.spare[0] = {5, true};
+    changed.stamp = std::numeric_limits<std::int64_t>::min();
+    car_of_fixed_size decoded{};
+    auto r = cbor::schema::decode(archived.as_bytes(), decoded);
+    return r && decoded == changed && archived.value() == changed;
+}
+static_assert(an_archived_struct_holds_the_bytes_of_the_encode_and_gives_each_member());
+
+// The object holds the bytes of the wire and nothing else: one tag of three bytes and one array head for each
+// of the four structs, then the members: a uint16, two times a uint32 and a bool for each of three motors,
+// the head of the std::array, an int64, a double and an enumeration of one byte.
+static_assert(sizeof(cbor::schema::archived<car_of_fixed_size>) ==
+              4 * (size_of_the_tag_head + 1) + 3 + 3 * (5 + 1) + 1 + 9 + 9 + 2);
+
+template <class T, auto Path>
+concept gives_the_member_at = requires(const cbor::schema::archived<T> &archived) { archived.template get<Path>(); };
+// A path names a member that the struct has; a name that it does not have, an index outside of the
+// std::array and a pair of braces do not compile.
+static_assert(gives_the_member_at<car_of_fixed_size, cbor::path_expression{"$.motor.turbo"}>);
+static_assert(!gives_the_member_at<car_of_fixed_size, cbor::path_expression{"$.motor.fuel"}>);
+static_assert(!gives_the_member_at<car_of_fixed_size, cbor::path_expression{"$.spare[2]"}>);
+static_assert(!gives_the_member_at<car_of_fixed_size, cbor::path_expression{"$.spare[{}]"}>);
+static_assert(!gives_the_member_at<car_of_fixed_size, cbor::path_expression{"$.id.more"}>);
+
+template <class T>
+concept is_archived = requires { typename cbor::schema::archived<T>; };
+// The object has a fixed size, so a struct with a text has no archived form.
+static_assert(is_archived<car_of_fixed_size> && !is_archived<two_texts>);
+
+template <class V>
+concept is_stored_as_the_cc = requires(cbor::schema::archived<car_of_fixed_size> &archived, const V &member) {
+    archived.template set<"$.motor.cc">(member);
+};
+// set takes the type of the member and no other, so no number changes its type on the way.
+static_assert(is_stored_as_the_cc<std::uint32_t> && !is_stored_as_the_cc<int> && !is_stored_as_the_cc<std::uint16_t>);
+
+}
+
+// The declaration of decode into an archived object says that it checks each head, that encoded may be longer
+// than the item, and that the destination holds what it held before after an error.
+TEST_CASE("decode into an archived struct copies checked bytes and refuses a cut and another type")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_car);
+    const std::size_t size_of_the_item = encoded.size();
+    encoded.push_back(std::byte{0});
+    const car_of_fixed_size before{1, {2, false}, {}, 3, 4.0, color::red};
+    cbor::schema::archived<car_of_fixed_size> archived{before};
+    auto r = cbor::schema::decode(encoded, archived);
+    CHECK(r);
+    CHECK(r.offset == size_of_the_item);
+    CHECK(archived.value() == a_car);
+
+    for (std::size_t kept = 0; kept < size_of_the_item; ++kept) {
+        cbor::schema::archived<car_of_fixed_size> cut{before};
+        auto failed = cbor::schema::decode(std::span{encoded}.first(kept), cut);
+        CHECK_FALSE(failed);
+        CHECK(failed.ec == cbor::errc::unexpected_end);
+        CHECK(failed.offset == kept);
+        CHECK(cut.value() == before);
+    }
+
+    // The bytes of a struct of the same size with a float where the uint32 stands.
+    std::vector<std::byte> of_another_type;
+    cbor::schema::encode(of_another_type, holds_a_float{1.5F, 7});
+    const holds_a_uint32 kept_value{9, 9};
+    cbor::schema::archived<holds_a_uint32> refused{kept_value};
+    auto wrong = cbor::schema::decode(of_another_type, refused);
+    holds_a_uint32 into_the_struct{};
+    auto the_same_error = cbor::schema::decode(of_another_type, into_the_struct);
+    CHECK_FALSE(wrong);
+    CHECK(wrong.ec == the_same_error.ec);
+    CHECK(wrong.offset == the_same_error.offset);
+    CHECK(wrong.ec == cbor::errc::incorrect_type);
+    CHECK(refused.get<"$.value">() == 9);
+}
+
+// The declaration of archived says that it throws for a date that is no date of the calendar, at the
+// construction and at set, and that the object holds what it held before.
+TEST_CASE("an archived struct refuses a date that is no date of the calendar")
+{
+    const std::chrono::year_month_day no_date = std::chrono::year{2001} / std::chrono::February / 30;
+    CHECK_THROWS_AS(cbor::schema::archived<holds_a_date>{holds_a_date{no_date}}, std::invalid_argument);
+    cbor::schema::archived<holds_a_date> archived{holds_a_date{a_date(2000, 1, 1)}};
+    CHECK_THROWS_AS(archived.set<"$.day">(no_date), std::invalid_argument);
+    CHECK(archived.get<"$.day">() == a_date(2000, 1, 1));
+    archived.set<"$.day">(a_date(1969, 12, 31));
+    CHECK(archived.value().day == a_date(1969, 12, 31));
+}
+

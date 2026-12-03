@@ -2020,10 +2020,108 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
     }
 }
 
+// The item of fixed place that a path names in a type of fixed size: its type, and its place from the first
+// byte of the encoding. A name selects a member of a struct; a written index selects an element of a
+// std::array of items. A path that names no such item has no `type` here.
+template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {
+};
+template <class Current, path_expression Path, std::size_t K>
+    requires(K == Path.count)
+struct item_at_the_path<Current, Path, K> : std::type_identity<Current> {
+    static constexpr std::size_t place = 0;
+};
+template <class Current, path_expression Path, std::size_t K>
+inline constexpr std::size_t index_of_the_member_at_the_segment =
+    index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
+template <structure Current, path_expression Path, std::size_t K>
+    requires(K < Path.count && Path.segments[K].is_a_name &&
+             index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> && requires {
+                 typename item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>,
+                                           Path, K + 1>::type;
+             })
+struct item_at_the_path<Current, Path, K>
+    : item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path, K + 1> {
+    static constexpr std::size_t place =
+        offset_of_the_member<Current, index_of_the_member_at_the_segment<Current, Path, K>>() +
+        item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path, K + 1>::place;
+};
+template <class E, std::size_t N, path_expression Path, std::size_t K>
+    requires(K < Path.count && !Path.segments[K].is_a_name && !Path.segments[K].takes_an_argument &&
+             !typed_std_array<std::array<E, N>> && count_of_elements_before(Path.segments[K].index, N) < N &&
+             requires { typename item_at_the_path<E, Path, K + 1>::type; })
+struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
+    static constexpr std::size_t place =
+        offset_of_the_element<std::array<E, N>,
+                              static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, N))>() +
+        item_at_the_path<E, Path, K + 1>::place;
+};
+
+template <class T, auto Path>
+concept names_an_item_of_fixed_place = requires { typename item_at_the_path<T, Path, 0>::type; };
+
 }
 
 namespace schema
 {
+
+/// An object whose bytes are the CBOR data item of a `T` of fixed size, as `cbor::schema::encode` writes it.
+/// The write of the object is a copy of its bytes, and the read is one compare of the heads and a copy. A
+/// member is loaded from its place when the program asks for it: `archived.get<"$.engine.cc">()`. The object
+/// always holds the valid encoding of a `T`.
+template <detail::schema_struct_of_fixed_size T> class archived
+{
+    static constexpr std::size_t size = detail::encoded_size_of<T>();
+    std::array<std::byte, size> bytes;
+
+    template <range_of_bytes R, detail::schema_struct_of_fixed_size U>
+    friend constexpr decode_result decode(const R &encoded, archived<U> &destination) noexcept;
+
+  public:
+    /// Holds the encoding of `from`. It throws `std::invalid_argument` for a `std::chrono::year_month_day` in
+    /// `from` that is no date of the calendar.
+    constexpr explicit archived(const T &from) : bytes{detail::encoded(from)} {}
+
+    /// The member that `path` names, loaded from its place. A name selects a member of a struct, and an index
+    /// selects an element of a `std::array`. A path that names no such member does not compile.
+    template <path_expression path>
+        requires detail::names_an_item_of_fixed_place<T, path>
+    constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
+    {
+        using item = detail::item_at_the_path<T, path, 0>;
+        typename item::type loaded{};
+        detail::load<typename item::type, item::place>(std::span<const std::byte, size>{bytes}, loaded);
+        return loaded;
+    }
+
+    /// Stores `member` at the place of the member that `path` names. A `member` of another type than that
+    /// member does not compile. It throws `std::invalid_argument` for a `std::chrono::year_month_day` that is
+    /// no date of the calendar, and the object then holds what it held before.
+    template <path_expression path, class V>
+        requires detail::names_an_item_of_fixed_place<T, path> &&
+                 std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
+    constexpr void set(const V &member)
+    {
+        constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
+        const std::array<std::byte, detail::encoded_size_of<V>()> encoded_member = detail::encoded(member);
+        std::ranges::copy(encoded_member,
+                          std::span<std::byte, size>{bytes}.template subspan<place, detail::encoded_size_of<V>()>().begin());
+    }
+
+    /// Every member, loaded into a `T`.
+    constexpr T value() const noexcept
+    {
+        T loaded{};
+        detail::load<T, 0>(std::span<const std::byte, size>{bytes}, loaded);
+        return loaded;
+    }
+
+    /// The bytes of the object: one CBOR data item.
+    constexpr std::span<const std::byte, size> as_bytes() const noexcept
+    {
+        static_assert(sizeof(archived) == size && std::is_trivially_copyable_v<archived>);
+        return std::span<const std::byte, size>{bytes};
+    }
+};
 
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
 /// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar.
@@ -2243,6 +2341,44 @@ constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V 
     return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
+
+/// Reads the data item at the start of `encoded` into `destination`, and checks that each member has the type
+/// that `T` states: one compare of the heads and one copy of the bytes. `encoded` may be longer than the item.
+/// After an error, `destination` holds what it held before.
+template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
+constexpr decode_result decode(const R &encoded, archived<T> &destination) noexcept
+{
+    using B = std::ranges::range_value_t<R>;
+    constexpr std::size_t size = detail::encoded_size_of<T>();
+    const std::span<const B> all_bytes = detail::bytes_of(encoded);
+    detail::front_and_rest<B> item = detail::split_at(detail::start_at(all_bytes), size);
+    if (!item.rest) [[unlikely]]
+        return {all_bytes.size(), errc::unexpected_end};
+    const std::span<const B, size> all = item.front.template first<size>();
+    if (!detail::the_layout_is_the_one_of<T>(all)) [[unlikely]]
+        return detail::find_the_error_of_the_layout<T>(all);
+    std::ranges::transform(all, destination.bytes.begin(), [](B from) { return static_cast<std::byte>(from); });
+    return {size, errc{}};
+}
+
+/// Writes the bytes of `value` to the start of `destination`.
+template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
+constexpr encode_result encode(std::span<B, N> destination, const archived<T> &value)
+{
+    detail::fixed_sink<B> sink{destination};
+    sink.put(value.as_bytes());
+    if (sink.is_too_small) [[unlikely]]
+        return {0, errc::output_too_small};
+    return {sink.size, errc{}};
+}
+
+/// Appends the bytes of `value` to `destination`.
+template <byte B, class A, detail::schema_struct_of_fixed_size T>
+constexpr void encode(std::vector<B, A> &destination, const archived<T> &value)
+{
+    detail::growing_sink<B, A> sink{destination};
+    sink.put(value.as_bytes());
+}
 }
 }
 
