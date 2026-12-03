@@ -412,6 +412,18 @@ void read_last_member_by_argument(benchmark::State &state)
         state, [](const Player &player) { return static_cast<std::uint64_t>(player.recipe_book.is_smoker_gui_open); });
 }
 
+// The same three reads as read_first_member, given as three closures. A closure has a type of its own, so
+// the compiler can put each read into the loop; a pointer to a function, as the rows above give it, is one
+// type for all three.
+void read_first_member_as_closures(benchmark::State &state)
+{
+    read_one_member_of_three_players(
+        state, [](const std::vector<std::byte> &copy) { return the_member_at<"$.players[0].game_type", GameType>(copy); },
+        [](const std::vector<std::byte> &copy) { return the_member_at<"$.players[250].game_type", GameType>(copy); },
+        [](const std::vector<std::byte> &copy) { return the_member_at<"$.players[499].game_type", GameType>(copy); },
+        [](const Player &player) { return static_cast<std::uint64_t>(player.game_type); });
+}
+
 void read_first_member(benchmark::State &state)
 {
     read_one_member_of_three_players(
@@ -441,6 +453,7 @@ BENCHMARK(serialize);
 BENCHMARK(read_first_member);
 BENCHMARK(read_member_behind_the_arrays);
 BENCHMARK(read_last_member);
+BENCHMARK(read_first_member_as_closures);
 BENCHMARK(read_first_member_by_argument);
 BENCHMARK(read_member_behind_the_arrays_by_argument);
 BENCHMARK(read_last_member_by_argument);
