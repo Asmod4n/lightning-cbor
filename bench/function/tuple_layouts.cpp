@@ -96,7 +96,7 @@ const std::vector<std::byte> &messages_in_order()
 template <bool types_are_checked> cursor<std::byte> after_the_head_of_the_array(std::span<const std::byte> from)
 {
     cbor::detail::front_and_rest<std::byte> head =
-        cbor::detail::split_at(cbor::detail::start_at(from), cbor::rfc8949::size_of_initial_byte);
+        cbor::detail::split_at(cbor::detail::start_at(from), cbor::detail::rfc8949::size_of_initial_byte);
     if (!head.rest) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
