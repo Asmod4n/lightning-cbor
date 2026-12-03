@@ -127,16 +127,24 @@ inline constexpr bool is_a_schema_type<T> =
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
 
-// A std::pair or a std::tuple with an element of dynamic size: an array of its elements in the order of
-// their declaration, with no table. A bench showed this layout to be the faster one for a few elements.
+// The layout of a struct with a member of dynamic size. With a jump table: the fixed members, one offset for
+// each dynamic member, the dynamic members. With none: the members in the order of their declaration. Both
+// forms stand here until a measurement decides between them.
+inline constexpr bool a_struct_has_a_jump_table = true;
+
+// A type of dynamic size that is an array of its members in the order of their declaration, with no table:
+// a std::pair, a std::tuple, and a struct where structs have no jump table.
 template <class T>
-concept tuple_in_order = is_a_pair_or_a_tuple<T> && !has_a_fixed_size<T>;
+concept tuple_in_order = (is_a_pair_or_a_tuple<T> || (structure<T> && !a_struct_has_a_jump_table)) && !has_a_fixed_size<T>;
 
 template <class T>
 concept schema_struct_of_fixed_size = schema_struct<T> && has_a_fixed_size<T>;
 
 template <class T>
 concept schema_struct_of_dynamic_size = schema_struct<T> && !has_a_fixed_size<T>;
+
+template <class T>
+concept struct_with_a_jump_table = structure<T> && !has_a_fixed_size<T> && a_struct_has_a_jump_table;
 
 template <std::size_t Count> struct array_of {
 };
@@ -1022,30 +1030,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return next;
 }
 
-// The cursor after the item of a T, with a check of its bounds and of nothing else. It passes an item whose
-// size is fixed or stands in its head.
-template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcept
-{
-    if constexpr (has_a_fixed_size<T>) {
-        return split_at(std::move(at), encoded_size_of<T>()).rest;
-    } else {
-        static_assert(string<T> || typed_vector<T> || (is_a_vector<T> && has_a_fixed_size<std::ranges::range_value_t<T>>),
-                      "cbor: a path does not pass an element of this type in a std::pair or a std::tuple yet");
-        constexpr std::size_t place_of_the_count = typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : 0;
-        constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
-        constexpr std::size_t size_of_one =
-            string<T> || typed_vector<T> ? 1 : size_among_the_fixed_members<std::ranges::range_value_t<T>>();
-        front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads);
-        if (!heads.rest) [[unlikely]]
-            return {};
-        const std::uint32_t count =
-            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front.template first<size_of_the_heads>());
-        return split_at(std::move(heads.rest), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest;
-    }
-}
-
 // Both modes demand that each dynamic member starts where the bytes before it ended.
-template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
+template <bool types_are_checked, byte B, struct_with_a_jump_table T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = size_of_the_fixed_part<T>();
@@ -1281,6 +1267,118 @@ template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> ite
     return split_at(std::move(parts.rest), left).front;
 }
 
+template <byte B> constexpr std::span<const B> bytes_left_at(cursor<B> at) noexcept
+{
+    const std::size_t left = at.remaining();
+    return split_at(std::move(at), left).front;
+}
+
+// The cursor after the item of a T, with a check of its bounds and of nothing else. A path uses it to pass an
+// item that stands before the one it reads. It reads no element of a container: the size of an item is fixed,
+// or stands in its head, or follows from the last entry of its table.
+template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcept
+{
+    if constexpr (has_a_fixed_size<T>) {
+        return split_at(std::move(at), encoded_size_of<T>()).rest;
+    } else if constexpr (is_an_optional<T>) {
+        const std::span<const B> item = bytes_left_at(std::move(at));
+        front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
+        if (!initial.rest) [[unlikely]]
+            return {};
+        if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>())
+            return std::move(initial.rest);
+        return skip_schema<typename T::value_type>(start_at(item));
+    } else if constexpr (is_a_variant<T>) {
+        front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads_of_a_variant);
+        if (!heads.rest) [[unlikely]]
+            return {};
+        const std::size_t index = argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(
+            heads.front.template first<size_of_the_heads_of_a_variant>());
+        cursor<B> next = std::move(heads.rest);
+        bool is_an_alternative = false;
+        const auto pass_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (index == I) {
+                next = skip_schema<std::variant_alternative_t<I, T>>(std::move(next));
+                is_an_alternative = true;
+            }
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (pass_the_alternative(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<std::variant_size_v<T>>{});
+        if (!is_an_alternative) [[unlikely]]
+            return {};
+        return next;
+    } else if constexpr (tuple_in_order<T>) {
+        cursor<B> next = split_at(std::move(at), size_of_the_head_of_a_tuple<T>).rest;
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            ((next = skip_schema<type_of_member<I, T>>(std::move(next))), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+        return next;
+    } else if constexpr (structure<T>) {
+        constexpr std::size_t size = size_of_the_fixed_part<T>();
+        const std::span<const B> item = bytes_left_at(std::move(at));
+        front_and_rest<B> fixed = split_at(start_at(item), size);
+        if (!fixed.rest) [[unlikely]]
+            return {};
+        const std::span<const B, size> all = fixed.front.template first<size>();
+        cursor<B> end = std::move(fixed.rest);
+        const auto pass_the_last_dynamic_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            constexpr bool is_the_last = !has_a_fixed_size<type_of_member<I, T>> &&
+                                         size_of_the_jump_table<T>(std::make_index_sequence<I + 1>{}) ==
+                                             size_of_the_jump_table<T>(std::make_index_sequence<count_of_members<T>>{});
+            if constexpr (is_the_last)
+                end = skip_schema<type_of_member<I, T>>(start_at(
+                    bytes_from(item, argument_after_the_head_at<std::uint32_t, offset_of_the_member<T, I>()>(all))));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (pass_the_last_dynamic_member(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+        return end;
+    } else if constexpr (map_of_fixed_pairs<T> || string<T> || typed_vector<T> ||
+                         (is_a_vector<T> && has_a_fixed_size<std::ranges::range_value_t<T>>)) {
+        constexpr std::size_t place_of_the_count = typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : 0;
+        constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
+        constexpr std::size_t size_of_one = [] {
+            if constexpr (string<T> || typed_vector<T>)
+                return std::size_t{1};
+            else if constexpr (map<T>)
+                return encoded_size_of<typename T::key_type>() + encoded_size_of<typename T::mapped_type>();
+            else
+                return encoded_size_of<std::ranges::range_value_t<T>>();
+        }();
+        front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads);
+        if (!heads.rest) [[unlikely]]
+            return {};
+        const std::uint32_t count =
+            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front.template first<size_of_the_heads>());
+        return split_at(std::move(heads.rest), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest;
+    } else {
+        // A std::vector, a std::array or a map with a table of offsets: the last entry leads to the last
+        // element, and the end of that element is the end of the item.
+        const std::span<const B> item = bytes_left_at(std::move(at));
+        front_and_rest<B> heads = split_at(start_at(item), size_before_the_table_of_an_array);
+        if (!heads.rest) [[unlikely]]
+            return {};
+        const std::uint32_t count = argument_after_the_head_at<std::uint32_t, rfc8949::size_of_initial_byte>(
+            heads.front.template first<size_before_the_table_of_an_array>());
+        const std::uint64_t size_of_the_table = saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset});
+        if (count == 0)
+            return split_at(std::move(heads.rest), size_of_an_offset).rest;
+        front_and_rest<B> last_entry = split_at(
+            start_at(bytes_from(item, saturating_add(std::uint64_t{size_before_the_table_of_an_array},
+                                                     size_of_the_table - size_of_an_offset))),
+            size_of_an_offset);
+        if (!last_entry.rest) [[unlikely]]
+            return {};
+        cursor<B> at_the_last = start_at(bytes_from(
+            item, argument_after_the_head_at<std::uint32_t, 0>(last_entry.front.template first<size_of_an_offset>())));
+        if constexpr (map<T>)
+            return skip_schema<typename T::mapped_type>(skip_schema<typename T::key_type>(std::move(at_the_last)));
+        else
+            return skip_schema<std::ranges::range_value_t<T>>(std::move(at_the_last));
+    }
+}
+
 template <class T> constexpr std::size_t index_of_the_member(std::string_view name) noexcept
 {
     const std::array<std::string_view, count_of_members<T>> names = names_of_members<T>();
@@ -1318,15 +1416,19 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
             return failed(errc::path_not_found, place);
         return read_at_the_schema_path<types_are_checked, Path, K, typename Current::value_type>(item, encoded, value);
-    } else if constexpr (is_a_pair_or_a_tuple<Current>) {
-        static_assert(!Path.segments[K].is_a_name,
-                      "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
+    } else if constexpr (is_a_pair_or_a_tuple<Current> || tuple_in_order<Current>) {
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
-        constexpr std::uint64_t index_from_the_start =
-            count_of_elements_before(Path.segments[K].index, count_of_the_elements);
-        static_assert(index_from_the_start < count_of_the_elements,
-                      "cbor: the std::pair or the std::tuple has no element at the index of the path");
-        constexpr std::size_t I = static_cast<std::size_t>(index_from_the_start);
+        constexpr std::size_t I = [] {
+            if constexpr (structure<Current>)
+                return index_of_the_member<Current>(
+                    Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
+            else
+                return static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count_of_the_elements));
+        }();
+        static_assert(structure<Current> ? Path.segments[K].is_a_name : !Path.segments[K].is_a_name,
+                      "cbor: a name of the path selects a member of a struct, and an index an element of a std::pair or "
+                      "of a std::tuple");
+        static_assert(I < count_of_the_elements, "cbor: the type has no member or element that the path names");
         constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
         front_and_rest<B> head = split_at(start_at(item), size_of_the_head);
         if (!head.rest) [[unlikely]]

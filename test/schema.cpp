@@ -1168,3 +1168,48 @@ TEST_CASE("a pair where a tuple of three stands is refused by the checked mode")
     CHECK(r.offset == 1 + size_of_a_count);
     CHECK(value == holds_a_tuple_of_three{});
 }
+
+namespace
+{
+
+struct holds_a_tuple_with_every_kind {
+    std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
+               std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
+               std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>, std::uint16_t>
+        all;
+    std::uint8_t after;
+};
+
+}
+
+// A path into a std::tuple passes the elements before its index and reads none of their content. The last
+// element stands behind an element of each kind of dynamic size: an array of texts, a full and an empty
+// optional, a variant, a map with texts, a struct with texts, an array of arrays and a std::array of texts.
+// A std::map is no constant expression at C++23, so this runs as a test.
+TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
+{
+    std::vector<std::byte> encoded, with_empty_containers;
+    cbor::schema::encode(encoded,
+                         holds_a_tuple_with_every_kind{{{"a", "bc"}, "full", {}, std::string{"chosen"}, {{"k", 1}, {"l", 2}},
+                                                        {"x", "yz"}, {{1, 2}, {}, {3}}, {"p", "q"}, 4660},
+                                                       9});
+    cbor::schema::encode(with_empty_containers, holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
+    std::uint16_t last = 0, last_trusted = 0, last_behind_empty = 0;
+    auto r1 = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(encoded, last);
+    auto r2 = cbor::schema::path_at_trusted<holds_a_tuple_with_every_kind, "$.all[-1]">(encoded, last_trusted);
+    auto r3 = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(with_empty_containers, last_behind_empty);
+    CHECK(r1);
+    CHECK(r2);
+    CHECK(r3);
+    CHECK(last == 4660);
+    CHECK(last_trusted == 4660);
+    CHECK(last_behind_empty == 22136);
+
+    // Every cut of the bytes before the last element must end the read with no read outside of them.
+    for (std::size_t kept = 0; kept + 4 < encoded.size(); ++kept) {
+        std::uint16_t cut = 7;
+        auto r = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(std::span{encoded}.first(kept), cut);
+        CHECK_FALSE(r);
+        CHECK(cut == 0);
+    }
+}
