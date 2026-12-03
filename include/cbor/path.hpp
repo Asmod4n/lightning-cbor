@@ -187,6 +187,16 @@ constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64
     return counts_from_the_end ? count - distance : distance;
 }
 
+// The same for an index that a call gives. An index of an unsigned type counts from the start only, so one
+// compare with the count answers it.
+template <index_argument T> constexpr std::uint64_t count_of_elements_before_an_argument(T index, std::uint64_t count) noexcept
+{
+    if constexpr (std::is_unsigned_v<T>)
+        return index < count ? std::uint64_t{index} : count;
+    else
+        return count_of_elements_before(std::int64_t{index}, count);
+}
+
 // Follows the segments from the root to the one item that they name, and gives the cursor at that item.
 template <byte B, class Report>
 constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments,

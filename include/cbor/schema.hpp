@@ -1824,6 +1824,18 @@ template <class T> constexpr std::size_t index_of_the_member(std::string_view na
     return static_cast<std::size_t>(std::ranges::distance(names.begin(), std::ranges::find(names, name)));
 }
 
+// The place of an element from the start of its container: the size of the heads and the product of the
+// count of elements before it and the size of one. The count of elements before it is less than a count of
+// 32 bits, and both sizes are constants of less than 31 bits, so the sum has no overflow in 64 bits and
+// needs no check at run time.
+template <std::size_t SizeOfTheHeads, std::size_t SizeOfOne>
+constexpr std::uint64_t place_of_the_element(std::uint64_t count_before) noexcept
+{
+    constexpr std::size_t greatest_size = std::size_t{1} << 31U;
+    static_assert(SizeOfTheHeads < greatest_size && SizeOfOne < greatest_size);
+    return std::uint64_t{SizeOfTheHeads} + count_before * std::uint64_t{SizeOfOne};
+}
+
 template <class Named, class V>
 concept is_read_as =
     std::same_as<Named, V> ||
@@ -1833,10 +1845,9 @@ concept is_read_as =
 // Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
 // where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
 // dynamic size on the way costs one load from a jump table.
-template <bool types_are_checked, path_expression Path, std::size_t K, class Current, byte B, class V>
+template <bool types_are_checked, path_expression Path, std::size_t K, class Current, byte B, class V, class Arguments>
 constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
-                                                const std::array<path_argument, Path.count_of_arguments()> &arguments,
-                                                V &value)
+                                                const Arguments &arguments, V &value)
 {
     const std::size_t place = encoded.size() - item.size();
     const auto failed = [&](errc ec, std::size_t at) {
@@ -1923,17 +1934,20 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                       "cbor: an index of the path selects an element of a std::vector or of a std::array");
         using E = std::ranges::range_value_t<Current>;
         constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
-        const path_argument index = [&] {
+        // The count of elements before the one that the index names, or `count` where it names none. The
+        // type of an argument is known here, so an index of an unsigned type costs one compare.
+        const auto count_before_the_index = [&](std::uint64_t count) -> std::uint64_t {
             if constexpr (takes_an_argument)
-                return std::get<Path.count_of_arguments_before(K)>(arguments);
+                return count_of_elements_before_an_argument(std::get<Path.count_of_arguments_before(K)>(arguments), count);
             else
-                return path_argument{Path.segments[K].index, true};
-        }();
+                return count_of_elements_before(Path.segments[K].index, count);
+        };
         if constexpr (typed_array_element<E>) {
             static_assert(K + 1 == Path.count, "cbor: an element of a container of numbers is the end of a path");
             static_assert(std::same_as<E, V>, "cbor: the value has the type of the element that the path names");
             if constexpr (is_a_std_array<Current>) {
                 constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
+            static_assert(std::in_range<std::uint32_t>(count_of_the_array));
                 constexpr std::uint64_t written_index =
                     takes_an_argument ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
                 static_assert(takes_an_argument || written_index < count_of_the_array,
@@ -1949,13 +1963,12 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                         return failed(errc::incorrect_type, place);
                 }
                 const std::uint64_t index_from_the_start =
-                    index.is_in_range ? count_of_elements_before(index.index, count_of_the_array) : count_of_the_array;
+                    count_before_the_index(count_of_the_array);
                 if (index_from_the_start == count_of_the_array) [[unlikely]]
                     return failed(errc::path_not_found, place);
                 // The index lies below the count of the std::array, so the product lies inside its bytes.
                 const std::uint64_t offset =
-                    saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_std_array<Current>},
-                                   saturating_mul(index_from_the_start, std::uint64_t{sizeof(E)}));
+                    place_of_the_element<size_of_the_heads_of_a_typed_std_array<Current>, sizeof(E)>(index_from_the_start);
                 const std::span<const B> at_the_index = bytes_from(std::span<const B>{all}, offset);
                 front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
                 if (!of_the_element.rest) [[unlikely]]
@@ -1983,12 +1996,11 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                 const std::uint64_t count =
                     argument_after_the_head_at<std::uint32_t, size_of_the_tag_head_of_a_typed_array>(heads) >>
                     shift_of_a_typed_array<E>;
-                const std::uint64_t before = index.is_in_range ? count_of_elements_before(index.index, count) : count;
+                const std::uint64_t before = count_before_the_index(count);
                 if (before == count) [[unlikely]]
                     return failed(errc::path_not_found, place);
                 const std::span<const B> at_the_index =
-                    bytes_from(item, saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
-                                                    saturating_mul(before, std::uint64_t{sizeof(E)})));
+                    bytes_from(item, place_of_the_element<size_of_the_heads_of_a_typed_vector, sizeof(E)>(before));
                 front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
                 if (!of_the_element.rest) [[unlikely]]
                     return failed(errc::unexpected_end, encoded.size());
@@ -1997,6 +2009,7 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
             }
         } else if constexpr (has_a_fixed_size<Current>) {
             constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
+            static_assert(std::in_range<std::uint32_t>(count_of_the_array));
             constexpr std::uint64_t written_index =
                 takes_an_argument ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
             static_assert(takes_an_argument || written_index < count_of_the_array,
@@ -2012,13 +2025,11 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                     return failed(errc::incorrect_type, place);
             }
             const std::uint64_t index_from_the_start =
-                index.is_in_range ? count_of_elements_before(index.index, count_of_the_array) : count_of_the_array;
+                count_before_the_index(count_of_the_array);
             if (index_from_the_start == count_of_the_array) [[unlikely]]
                 return failed(errc::path_not_found, place);
             return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(
-                bytes_from(item, saturating_add(std::uint64_t{size_of_the_head},
-                                              saturating_mul(index_from_the_start,
-                                                                  std::uint64_t{encoded_size_of<E>()}))),
+                bytes_from(item, place_of_the_element<size_of_the_head, encoded_size_of<E>()>(index_from_the_start)),
                 encoded, arguments, value);
         }
         constexpr bool elements_are_fixed = has_a_fixed_size<E>;
@@ -2037,13 +2048,12 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
                 return failed(errc::incorrect_type, place);
         }
         const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
-        const std::uint64_t before = index.is_in_range ? count_of_elements_before(index.index, count) : count;
+        const std::uint64_t before = count_before_the_index(count);
         if (before == count) [[unlikely]]
             return failed(errc::path_not_found, place);
         constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
         const std::span<const B> at_the_index = bytes_from(
-            item, saturating_add(std::uint64_t{size_of_the_heads},
-                               saturating_mul(before, std::uint64_t{size_of_one})));
+            item, place_of_the_element<size_of_the_heads, size_of_one>(before));
         if constexpr (elements_are_fixed) {
             return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(at_the_index, encoded, arguments, value);
         } else {
@@ -2232,7 +2242,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read into a `value` that then points into `encoded`.
@@ -2241,7 +2251,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
@@ -2251,7 +2261,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
@@ -2262,7 +2272,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read into a `value` that then points into `encoded`.
@@ -2271,7 +2281,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
@@ -2281,7 +2291,7 @@ template <detail::schema_struct T, path_expression path, range_of_bytes R, class
 constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, {detail::as_a_path_argument(indices)...}, value);
+    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 }
