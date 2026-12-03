@@ -1796,8 +1796,8 @@ concept is_read_as =
 // where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
 // dynamic size on the way costs one load from a jump table.
 template <bool types_are_checked, path_expression Path, std::size_t K, class Current, byte B, class V, class Arguments>
-constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
-                                                const Arguments &arguments, V &value)
+CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
+                                                             const Arguments &arguments, V &value)
 {
     const std::size_t place = encoded.size() - item.size();
     const auto failed = [&](errc ec, std::size_t at) {
@@ -2095,7 +2095,7 @@ template <detail::schema_struct_of_fixed_size T> class archived
     /// selects an element of a `std::array`. A path that names no such member does not compile.
     template <path_expression path>
         requires detail::names_an_item_of_fixed_place<T, path>
-    constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
+    CBOR_FLATTEN constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
     {
         return detail::load_the_item_at_the_path<T, path>(std::span<const std::byte, size>{bytes});
     }
@@ -2115,7 +2115,7 @@ template <detail::schema_struct_of_fixed_size T> class archived
     }
 
     /// Every member, loaded into a `T`.
-    constexpr T value() const noexcept
+    CBOR_FLATTEN constexpr T value() const noexcept
     {
         T loaded{};
         detail::load<T, 0>(std::span<const std::byte, size>{bytes}, loaded);
@@ -2165,13 +2165,13 @@ template <detail::schema_struct_of_fixed_size T> class archived_view
     /// selects an element of a `std::array`. A path that names no such member does not compile.
     template <path_expression path>
         requires detail::names_an_item_of_fixed_place<T, path>
-    constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
+    CBOR_FLATTEN constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
     {
         return detail::load_the_item_at_the_path<T, path>(bytes);
     }
 
     /// Every member, loaded into a `T`.
-    constexpr T value() const noexcept
+    CBOR_FLATTEN constexpr T value() const noexcept
     {
         T loaded{};
         detail::load<T, 0>(bytes, loaded);
@@ -2245,7 +2245,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
 /// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-constexpr decode_result decode(const R &encoded, T &value) noexcept
+CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
 {
     using B = std::ranges::range_value_t<R>;
     constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -2268,7 +2268,7 @@ constexpr decode_result decode(const R &encoded, T &value) noexcept
 /// only that the item lies inside `encoded`. It does not check a type: where a head is not the one that `T`
 /// states, the member gets some value of its type. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-constexpr decode_result unverified_decode(const R &encoded, T &value) noexcept
+CBOR_FLATTEN constexpr decode_result unverified_decode(const R &encoded, T &value) noexcept
 {
     using B = std::ranges::range_value_t<R>;
     constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -2447,7 +2447,7 @@ constexpr void encode(std::vector<B, A> &destination, const archived<T> &value)
 namespace detail
 {
 template <class T>
-constexpr std::expected<schema::archived_view<T>, decode_result>
+CBOR_FLATTEN constexpr std::expected<schema::archived_view<T>, decode_result>
 view_the_item_at_the_start(std::span<const std::byte> all_bytes) noexcept
 {
     constexpr std::size_t size = encoded_size_of<T>();

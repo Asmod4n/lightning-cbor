@@ -39,6 +39,12 @@
 #endif
 #endif
 
+#if defined(__GNUC__) && !defined(__clang__)
+#define CBOR_FLATTEN [[gnu::flatten]]
+#else
+#define CBOR_FLATTEN
+#endif
+
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetimebound)
 #define CBOR_LIFETIMEBOUND [[clang::lifetimebound]]
 #else
