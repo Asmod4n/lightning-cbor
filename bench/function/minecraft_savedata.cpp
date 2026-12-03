@@ -424,6 +424,22 @@ void read_first_member_as_closures(benchmark::State &state)
         [](const Player &player) { return static_cast<std::uint64_t>(player.game_type); });
 }
 
+// One read of each copy, of player 250 only, so that no read can share work with another read of the same
+// message.
+void read_first_member_of_one_player(benchmark::State &state)
+{
+    const std::vector<std::vector<std::byte>> all(copies(), the_message());
+    const std::uint64_t expected = static_cast<std::uint64_t>(the_players().players.at(250).game_type);
+    for (auto _ : state) {
+        std::uint64_t sum = 0;
+        for (const std::vector<std::byte> &copy : all)
+            sum += the_member_at<"$.players[250].game_type", GameType>(copy);
+        benchmark::DoNotOptimize(sum);
+        if (sum != all.size() * expected) [[unlikely]]
+            throw std::logic_error("bench: a member is not the one that was written");
+    }
+}
+
 void read_first_member(benchmark::State &state)
 {
     read_one_member_of_three_players(
@@ -454,6 +470,7 @@ BENCHMARK(read_first_member);
 BENCHMARK(read_member_behind_the_arrays);
 BENCHMARK(read_last_member);
 BENCHMARK(read_first_member_as_closures);
+BENCHMARK(read_first_member_of_one_player);
 BENCHMARK(read_first_member_by_argument);
 BENCHMARK(read_member_behind_the_arrays_by_argument);
 BENCHMARK(read_last_member_by_argument);
