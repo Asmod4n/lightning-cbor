@@ -336,3 +336,56 @@ TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::sc
     CHECK(pressure == value.cars[0].wheels[1].air_pressure);
     CHECK(note == value.notes[2]);
 }
+
+// The declaration of decode says that encoded may be longer than the item. Two structs of dynamic size stand
+// in one buffer here, with one more byte behind them; each mode gives the place behind the item that it read.
+TEST_CASE("decode of a struct of dynamic size reads the first item of several and says where it ends")
+{
+    const lot first = a_lot();
+    const lot second{};
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, first);
+    const std::size_t size_of_the_first = encoded.size();
+    cbor::schema::encode(encoded, second);
+    const std::size_t size_of_both = encoded.size();
+    encoded.push_back(encoded.front());
+    lot checked{}, unverified{};
+    auto a = cbor::schema::decode(encoded, checked);
+    auto b = cbor::schema::unverified_decode(encoded, unverified);
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a.offset == size_of_the_first);
+    CHECK(b.offset == size_of_the_first);
+    CHECK(checked == first);
+    CHECK(unverified == first);
+    const std::span<const std::byte> rest = std::span<const std::byte>{encoded}.subspan(size_of_the_first);
+    auto c = cbor::schema::decode(rest, checked);
+    auto d = cbor::schema::unverified_decode(rest, unverified);
+    REQUIRE(c);
+    REQUIRE(d);
+    CHECK(size_of_the_first + c.offset == size_of_both);
+    CHECK(size_of_the_first + d.offset == size_of_both);
+    CHECK(checked == second);
+    CHECK(unverified == second);
+}
+
+// The declaration of encode into a span says that it gives output_too_small when the item does not fit. The
+// destination is a buffer of exactly each smaller size, so the sanitizer sees a write behind its end.
+TEST_CASE("encode of a struct of dynamic size into a span of each size that is too small writes nothing behind it")
+{
+    const lot value = a_lot();
+    std::vector<std::byte> whole;
+    cbor::schema::encode(whole, value);
+    for (std::size_t size = 0; size < whole.size(); ++size) {
+        std::vector<std::byte> destination(size);
+        auto refused = cbor::schema::encode(std::span{destination}, value);
+        CHECK_FALSE(refused);
+        CHECK(refused.ec == cbor::errc::output_too_small);
+    }
+    std::vector<std::byte> exact(whole.size());
+    auto written = cbor::schema::encode(std::span{exact}, value);
+    CHECK(written);
+    CHECK(written.size == whole.size());
+    CHECK(exact == whole);
+}
+

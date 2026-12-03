@@ -620,3 +620,149 @@ TEST_CASE("a count that claims more items than the bytes hold is an unexpected e
     }
 }
 
+namespace
+{
+
+// One item as the encode of cbor::structs writes it, appended to a message. A map is built here from its
+// head and from keys and values that are encoded one by one, so that one map holds keys of many types.
+template <class T> void append_the_item(std::vector<std::byte> &message, const T &item)
+{
+    cbor::structs::encode(message, item);
+}
+
+// The head of a map of `pairs` pairs, as the encode of a map of that many pairs starts. A map of up to 23
+// pairs has a head of one byte (RFC 8949, section 3).
+std::vector<std::byte> the_head_of_a_map_of(std::size_t pairs)
+{
+    std::map<std::string, std::uint8_t> of_that_size;
+    for (std::size_t i = 0; i < pairs; ++i)
+        of_that_size.emplace(std::to_string(i), std::uint8_t{0});
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, of_that_size);
+    const std::size_t size_of_the_head = pairs < 24 ? 1 : 5;
+    encoded.resize(size_of_the_head);
+    return encoded;
+}
+
+// A map with a key of each type that is no text, and then the key "b". The values are numbers of one byte.
+std::vector<std::byte> a_map_with_keys_of_every_type()
+{
+    std::vector<std::byte> message = the_head_of_a_map_of(9);
+    const auto pair_with_the_key = [&](const auto &key) {
+        append_the_item(message, key);
+        append_the_item(message, std::uint8_t{1});
+    };
+    pair_with_the_key(std::uint64_t{70000});
+    pair_with_the_key(std::int64_t{-5});
+    pair_with_the_key(std::vector<std::byte>{std::byte{1}, std::byte{2}});
+    pair_with_the_key(std::vector<std::string>{"a", "bc"});
+    pair_with_the_key(std::vector<std::vector<std::string>>{{"a"}, {}, {"b", "c"}});
+    pair_with_the_key(std::map<std::string, std::int32_t>{{"x", 1}, {"y", -2}});
+    pair_with_the_key(cbor::tagged_item<40000, std::string>{"tagged"});
+    pair_with_the_key(true);
+    append_the_item(message, std::string_view{"b"});
+    append_the_item(message, std::string_view{"c"});
+    return message;
+}
+
+}
+
+// The declaration of the read of a struct says that a key that no member has is passed. A peer may send a key
+// of any type. The read passes each of them and finds the member behind them; each cut of the bytes ends at
+// the cut, inside a key of any type too.
+TEST_CASE("a struct passes a key of every type that is no text, and every cut of such a map fails")
+{
+    const std::vector<std::byte> encoded = a_map_with_keys_of_every_type();
+    b_is_a_text value{};
+    auto r = cbor::structs::decode(encoded, value);
+    REQUIRE(r);
+    CHECK(r.offset == encoded.size());
+    CHECK(value.b == "c");
+
+    std::string_view by_path;
+    auto found = cbor::at_path<"$.b">(encoded, by_path);
+    CHECK(found);
+    CHECK(by_path == "c");
+
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        const std::span<const std::byte> the_cut_bytes = std::span<const std::byte>{encoded}.first(kept);
+        b_is_a_text cut{"kept"};
+        auto failed = cbor::structs::decode(the_cut_bytes, cut);
+        CHECK_FALSE(failed);
+        CHECK(failed.ec == cbor::errc::unexpected_end);
+        CHECK(failed.offset == kept);
+        CHECK(cut.b.empty());
+        std::string_view cut_by_path = "kept";
+        auto not_found = cbor::at_path<"$.b">(the_cut_bytes, cut_by_path);
+        CHECK_FALSE(not_found);
+        CHECK(not_found.ec == cbor::errc::unexpected_end);
+        CHECK(cut_by_path.empty());
+    }
+}
+
+// A key that is a map or an array states a count. This key claims 70000 pairs and 70000 elements, and the
+// message ends behind its head: the pass ends at the end of the bytes.
+TEST_CASE("a key that claims more items than the bytes hold is an unexpected end")
+{
+    for (const bool the_key_is_a_map : {true, false}) {
+        std::vector<std::byte> encoded = the_head_of_a_map_of(1);
+        if (the_key_is_a_map) {
+            encoded.append_range(the_head_of_a_map_of(70000));
+        } else {
+            std::vector<std::byte> an_array;
+            cbor::structs::encode(an_array, std::vector<std::string>(70000));
+            // The head of an array of 70000 elements has five bytes.
+            encoded.append_range(std::span{an_array}.first(5));
+        }
+        b_is_a_text value{"kept"};
+        auto r = cbor::structs::decode(encoded, value);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::unexpected_end);
+        CHECK(r.offset == encoded.size());
+        CHECK(value.b.empty());
+    }
+}
+
+// The declaration of encode into a span says that it gives output_too_small when the item does not fit. The
+// destination here is a buffer of exactly each smaller size, so the sanitizer sees a write behind its end.
+TEST_CASE("encode into a span of each size that is too small writes nothing behind it")
+{
+    const car value{"a car", {1600, "petrol", true}, "a note", {"red", "fast"}};
+    std::vector<std::byte> whole;
+    cbor::structs::encode(whole, value);
+    for (std::size_t size = 0; size < whole.size(); ++size) {
+        std::vector<std::byte> destination(size);
+        auto refused = cbor::structs::encode(std::span{destination}, value);
+        CHECK_FALSE(refused);
+        CHECK(refused.ec == cbor::errc::output_too_small);
+    }
+    std::vector<std::byte> exact(whole.size());
+    auto written = cbor::structs::encode(std::span{exact}, value);
+    CHECK(written);
+    CHECK(written.size == whole.size());
+    CHECK(exact == whole);
+}
+
+// The declaration of decode says that it reads the first item and gives the place behind it. Two items stand
+// in one buffer here, with one more byte behind them, and the second read starts where the first ended.
+TEST_CASE("decode reads the first item of several and says where it ends")
+{
+    const car first{"one", {1000, "petrol", false}, std::nullopt, {}};
+    const car second{"two", {2000, "diesel", true}, "note", {"x"}};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, first);
+    const std::size_t size_of_the_first = encoded.size();
+    cbor::structs::encode(encoded, second);
+    const std::size_t size_of_both = encoded.size();
+    cbor::structs::encode(encoded, std::uint8_t{0});
+    car value{};
+    auto a = cbor::structs::decode(encoded, value);
+    REQUIRE(a);
+    CHECK(a.offset == size_of_the_first);
+    CHECK(value == first);
+    auto b = cbor::structs::decode(std::span<const std::byte>{encoded}.subspan(a.offset), value);
+    REQUIRE(b);
+    CHECK(a.offset + b.offset == size_of_both);
+    CHECK(value == second);
+}
+
