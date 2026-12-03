@@ -1956,3 +1956,62 @@ TEST_CASE("an archived struct refuses a date that is no date of the calendar")
     CHECK(archived.value().day == a_date(1969, 12, 31));
 }
 
+namespace
+{
+
+// The declaration of cbor::schema::access says that it checks the item as decode does and copies nothing, and
+// the declaration of archived_view says that get loads a member from its place. The compiler runs both.
+constexpr bool a_view_gives_each_member_of_checked_bytes_where_they_stand()
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_car);
+    const std::size_t size_of_the_item = encoded.size();
+    encoded.push_back(std::byte{0});
+    const auto view = cbor::schema::access<car_of_fixed_size>(encoded);
+    if (!view || view->as_bytes().data() != encoded.data() || view->as_bytes().size() != size_of_the_item)
+        return false;
+    if (view->get<"$.motor.cc">() != 1600 || view->get<"$.spare[1].turbo">() != true || view->get<"$.stamp">() != -9 ||
+        view->get<"$.paint">() != color::green || view->value() != a_car)
+        return false;
+    cbor::schema::archived<car_of_fixed_size> archived{a_car};
+    archived.set<"$.id">(std::uint16_t{9});
+    const cbor::schema::archived_view<car_of_fixed_size> of_the_archived = archived;
+    return of_the_archived.get<"$.id">() == 9 && of_the_archived.as_bytes().data() == archived.as_bytes().data();
+}
+static_assert(a_view_gives_each_member_of_checked_bytes_where_they_stand());
+
+template <class R>
+concept is_accessed = requires(R encoded) { cbor::schema::access<car_of_fixed_size>(std::forward<R>(encoded)); };
+// A view of a temporary that owns its bytes would outlive them, so it does not compile; a named buffer and a
+// std::span do. A buffer of char is no buffer of std::byte, and the view copies and casts nothing.
+static_assert(is_accessed<std::vector<std::byte> &> && is_accessed<const std::vector<std::byte> &> &&
+              is_accessed<std::span<const std::byte>>);
+static_assert(!is_accessed<std::vector<std::byte>> && !is_accessed<std::vector<char> &>);
+static_assert(!std::constructible_from<cbor::schema::archived_view<car_of_fixed_size>,
+                                       cbor::schema::archived<car_of_fixed_size>>);
+static_assert(!std::default_initializable<cbor::schema::archived_view<car_of_fixed_size>>);
+
+}
+
+// access gives the error that decode gives for the same bytes: the end of the bytes for each cut, and the
+// place of the head for another type.
+TEST_CASE("access refuses a cut and another type with the error of decode")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_car);
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        const auto cut = cbor::schema::access<car_of_fixed_size>(std::span{encoded}.first(kept));
+        REQUIRE_FALSE(cut);
+        CHECK(cut.error().ec == cbor::errc::unexpected_end);
+        CHECK(cut.error().offset == kept);
+    }
+    std::vector<std::byte> of_another_type;
+    cbor::schema::encode(of_another_type, holds_a_float{1.5F, 7});
+    holds_a_uint32 into_the_struct{};
+    auto the_same_error = cbor::schema::decode(of_another_type, into_the_struct);
+    const auto wrong = cbor::schema::access<holds_a_uint32>(of_another_type);
+    REQUIRE_FALSE(wrong);
+    CHECK(wrong.error().ec == the_same_error.ec);
+    CHECK(wrong.error().offset == the_same_error.offset);
+}
+

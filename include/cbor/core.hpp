@@ -39,6 +39,12 @@
 #endif
 #endif
 
+#if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetimebound)
+#define CBOR_LIFETIMEBOUND [[clang::lifetimebound]]
+#else
+#define CBOR_LIFETIMEBOUND
+#endif
+
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetime_capture_by)
 #define CBOR_CAPTURED_BY(value) [[clang::lifetime_capture_by(value)]]
 #else
