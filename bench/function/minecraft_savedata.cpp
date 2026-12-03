@@ -5,9 +5,9 @@
 // numbers come from std::mt19937_64 and not from its generator, so the values differ from its values.
 // The rows, as that benchmark names them:
 //   deserialize: cbor::schema::decode of all players into native structs that keep their memory; it checks
-//     each head. deserialize_trusted: decode_trusted, which checks only the bounds.
+//     each head. deserialize_unverified: unverified_decode, which checks only the bounds.
 //   serialize: cbor::schema::encode into a std::vector that keeps its memory.
-//   read_*: cbor::schema::path_at of one member of the players 0, 250 and 499, with no decode of the rest:
+//   read_*: cbor::schema::at_path of one member of the players 0, 250 and 499, with no decode of the rest:
 //     read_first_member reads game_type, the first member of a player; read_member_behind_the_arrays reads
 //     seen_credits, which the declaration puts behind the inventory, the ender items and three optional
 //     entities; read_last_member reads the last bool of the recipe book, the last member of a player.
@@ -320,10 +320,10 @@ void deserialize(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
-void deserialize_trusted(benchmark::State &state)
+void deserialize_unverified(benchmark::State &state)
 {
     read_every_player(state, [](std::span<const std::byte> from, Players &to) {
-        auto r = cbor::schema::decode_trusted(from, to);
+        auto r = cbor::schema::unverified_decode(from, to);
         return static_cast<bool>(r);
     });
 }
@@ -361,7 +361,7 @@ void read_one_member_of_three_players(benchmark::State &state, First first, Midd
 template <cbor::path_expression path, class V> std::uint64_t the_member_at(const std::vector<std::byte> &copy)
 {
     V value{};
-    auto r = cbor::schema::path_at<Players, path>(copy, value);
+    auto r = cbor::schema::at_path<Players, path>(copy, value);
     if (!r) [[unlikely]]
         throw std::logic_error("bench: a message was refused");
     return static_cast<std::uint64_t>(value);
@@ -391,7 +391,7 @@ void read_last_member(benchmark::State &state)
 }
 
 BENCHMARK(deserialize);
-BENCHMARK(deserialize_trusted);
+BENCHMARK(deserialize_unverified);
 BENCHMARK(serialize);
 BENCHMARK(read_first_member);
 BENCHMARK(read_member_behind_the_arrays);

@@ -53,13 +53,13 @@ constexpr bool a_struct_comes_back_and_every_cut_fails_in_both_modes()
     cbor::schema::encode(encoded, one_value);
     outer checked{}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     if (!first || !second || checked != one_value || trusted != one_value || first.offset != encoded.size())
         return false;
     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
         outer a = one_value, b = one_value;
         auto cut = cbor::schema::decode(std::span{encoded}.first(kept), a);
-        auto cut_trusted = cbor::schema::decode_trusted(std::span{encoded}.first(kept), b);
+        auto cut_trusted = cbor::schema::unverified_decode(std::span{encoded}.first(kept), b);
         if (cut || cut.ec != cbor::errc::unexpected_end || cut.offset != kept || a != outer{} || cut_trusted ||
             cut_trusted.ec != cbor::errc::unexpected_end || b != outer{})
             return false;
@@ -78,7 +78,7 @@ template <class T> constexpr bool the_value_comes_back(T value)
     cbor::schema::encode(encoded, one_member<T>{value});
     one_member<T> checked{}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     const auto bits = [](T of) { return std::bit_cast<std::array<std::byte, sizeof(T)>>(of); };
     return first && second && bits(checked.value) == bits(value) && bits(trusted.value) == bits(value) &&
            encoded.size() == 2 + sizeof(T) - (std::same_as<T, bool> ? 1 : 0);
@@ -179,7 +179,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         CHECK(checked.offset == 1);
         CHECK(value.value == 0);
         CHECK(value.after == 0);
-        auto trusted = cbor::schema::decode_trusted(encoded, value);
+        auto trusted = cbor::schema::unverified_decode(encoded, value);
         CHECK(trusted);
         CHECK(value.value == std::bit_cast<std::uint32_t>(1.5F));
         CHECK(value.after == 7);
@@ -194,7 +194,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         CHECK(checked.ec == cbor::errc::value_out_of_range);
         CHECK(checked.offset == 1);
         CHECK(value.value == 0);
-        auto trusted = cbor::schema::decode_trusted(encoded, value);
+        auto trusted = cbor::schema::unverified_decode(encoded, value);
         CHECK(trusted);
     }
     SUBCASE("a struct with another count of members")
@@ -255,11 +255,11 @@ TEST_CASE("a path reads each member of what cbor::schema wrote")
     bool c = false;
     double price = 0;
     std::int64_t big = 0;
-    auto first = cbor::path_at<"$[0]">(encoded, id);
-    auto nested = cbor::path_at<"$[1][1]">(encoded, b);
-    auto flag = cbor::path_at<"$[1][2]">(encoded, c);
-    auto number = cbor::path_at<"$[2]">(encoded, price);
-    auto least = cbor::path_at<"$[3]">(encoded, big);
+    auto first = cbor::at_path<"$[0]">(encoded, id);
+    auto nested = cbor::at_path<"$[1][1]">(encoded, b);
+    auto flag = cbor::at_path<"$[1][2]">(encoded, c);
+    auto number = cbor::at_path<"$[2]">(encoded, price);
+    auto least = cbor::at_path<"$[3]">(encoded, big);
     CHECK(first);
     CHECK(nested);
     CHECK(flag);
@@ -325,13 +325,13 @@ template <class T> constexpr bool the_struct_comes_back_and_every_cut_fails_in_b
     cbor::schema::encode(encoded, value);
     T checked{}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     if (!first || !second || checked != value || trusted != value ||
         first.offset != encoded.size() || second.offset != encoded.size())
         return false;
     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
         auto cut = cbor::schema::decode(std::span{encoded}.first(kept), checked);
-        auto cut_trusted = cbor::schema::decode_trusted(std::span{encoded}.first(kept), trusted);
+        auto cut_trusted = cbor::schema::unverified_decode(std::span{encoded}.first(kept), trusted);
         if (cut || cut.ec != cbor::errc::unexpected_end || cut.offset != kept || checked != T{} || cut_trusted ||
             cut_trusted.ec != cbor::errc::unexpected_end || trusted != T{})
             return false;
@@ -388,18 +388,18 @@ constexpr bool a_path_reads_what_the_decode_reads()
     float pressure = 0;
     car second{};
     std::vector<wheel> wheels;
-    auto r1 = cbor::schema::path_at<lot, "$.id">(encoded, id);
-    auto r2 = cbor::schema::path_at<lot, "$.is_open">(encoded, is_open);
-    auto r3 = cbor::schema::path_at<lot, "$.cars[2].motor.cc">(encoded, cc);
-    auto r4 = cbor::schema::path_at<lot, "$.cars[1].model">(encoded, model);
-    auto r5 = cbor::schema::path_at<lot, "$.cars[0].make">(encoded, make);
-    auto r6 = cbor::schema::path_at<lot, "$.notes[-1]">(encoded, note);
-    auto r7 = cbor::schema::path_at<lot, "$.numbers[1]">(encoded, number);
-    auto r8 = cbor::schema::path_at<lot, "$.cars[0].wheels[1].air_pressure">(encoded, pressure);
-    auto r9 = cbor::schema::path_at<lot, "$.cars[1]">(encoded, second);
-    auto r10 = cbor::schema::path_at<lot, "$.cars[0].wheels">(encoded, wheels);
-    auto r11 = cbor::schema::path_at_trusted<lot, "$.cars[0].motor.cc">(encoded, cc_trusted);
-    auto r12 = cbor::schema::path_at<lot, "$['cars'][0]['wheels'][-1].snow_tires">(encoded, snow);
+    auto r1 = cbor::schema::at_path<lot, "$.id">(encoded, id);
+    auto r2 = cbor::schema::at_path<lot, "$.is_open">(encoded, is_open);
+    auto r3 = cbor::schema::at_path<lot, "$.cars[2].motor.cc">(encoded, cc);
+    auto r4 = cbor::schema::at_path<lot, "$.cars[1].model">(encoded, model);
+    auto r5 = cbor::schema::at_path<lot, "$.cars[0].make">(encoded, make);
+    auto r6 = cbor::schema::at_path<lot, "$.notes[-1]">(encoded, note);
+    auto r7 = cbor::schema::at_path<lot, "$.numbers[1]">(encoded, number);
+    auto r8 = cbor::schema::at_path<lot, "$.cars[0].wheels[1].air_pressure">(encoded, pressure);
+    auto r9 = cbor::schema::at_path<lot, "$.cars[1]">(encoded, second);
+    auto r10 = cbor::schema::at_path<lot, "$.cars[0].wheels">(encoded, wheels);
+    auto r11 = cbor::schema::unverified_at_path<lot, "$.cars[0].motor.cc">(encoded, cc_trusted);
+    auto r12 = cbor::schema::at_path<lot, "$['cars'][0]['wheels'][-1].snow_tires">(encoded, snow);
     return r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && r10 && r11 && r12 && id == value.id &&
            is_open && cc == value.cars[2].motor.cc && model == value.cars[1].model && make == value.cars[0].make &&
            note == value.notes[2] && number == value.numbers[1] && pressure == value.cars[0].wheels[1].air_pressure &&
@@ -435,14 +435,14 @@ TEST_CASE("an empty text, an empty array and an empty array of texts come back")
     cbor::schema::encode(encoded, value);
     lot checked = a_lot(), trusted = a_lot();
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK(first);
     CHECK(second);
     CHECK(checked == value);
     CHECK(trusted == value);
 
     std::string_view note = "kept";
-    auto outside = cbor::schema::path_at<lot, "$.notes[0]">(encoded, note);
+    auto outside = cbor::schema::at_path<lot, "$.notes[0]">(encoded, note);
     CHECK_FALSE(outside);
     CHECK(outside.ec == cbor::errc::path_not_found);
     CHECK(note.empty());
@@ -461,7 +461,7 @@ TEST_CASE("a member that does not start where the member before it ended is refu
 
     two_texts checked{"kept", "kept"}, trusted{"kept", "kept"};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK_FALSE(second);
     CHECK(first.ec == cbor::errc::incorrect_type);
@@ -474,8 +474,8 @@ TEST_CASE("a member that does not start where the member before it ended is refu
     // A read of the one member follows the wrong entry. It must stay inside the bytes: the checked mode finds
     // no head of a text there, and the trusted mode finds a length that the message does not hold.
     std::string_view text = "kept";
-    auto by_path = cbor::schema::path_at<two_texts, "$.second">(encoded, text);
-    auto by_path_trusted = cbor::schema::path_at_trusted<two_texts, "$.second">(encoded, text);
+    auto by_path = cbor::schema::at_path<two_texts, "$.second">(encoded, text);
+    auto by_path_trusted = cbor::schema::unverified_at_path<two_texts, "$.second">(encoded, text);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::incorrect_type);
     CHECK_FALSE(by_path_trusted);
@@ -497,7 +497,7 @@ TEST_CASE("a count that claims more elements than the message holds is refused i
 
     holds_numbers checked{{9}}, trusted{{9}};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK_FALSE(second);
     CHECK(first.ec == cbor::errc::unexpected_end);
@@ -506,7 +506,7 @@ TEST_CASE("a count that claims more elements than the message holds is refused i
     CHECK(trusted.numbers.empty());
 
     std::uint16_t number = 9;
-    auto by_path = cbor::schema::path_at<holds_numbers, "$.numbers[59999]">(encoded, number);
+    auto by_path = cbor::schema::at_path<holds_numbers, "$.numbers[59999]">(encoded, number);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::unexpected_end);
     CHECK(number == 0);
@@ -528,7 +528,7 @@ TEST_CASE("two counts of an array that differ are refused by the checked mode, a
 
     holds_texts checked{}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(first.offset == place_of_the_second_count);
@@ -545,7 +545,7 @@ TEST_CASE("a byte string where a text stands is refused by the checked mode, and
     cbor::schema::encode(encoded, holds_bytes{{std::byte{1}, std::byte{2}}});
     holds_a_text checked{"kept"}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(first.offset == 1 + size_of_a_count);
@@ -585,12 +585,12 @@ TEST_CASE("a path of the plain reader reads the dynamic members of what cbor::sc
     bool is_open = false;
     std::string make, note;
     float pressure = 0;
-    auto r1 = cbor::path_at<"$[0]">(encoded, id);
-    auto r2 = cbor::path_at<"$[1]">(encoded, is_open);
-    auto r3 = cbor::path_at<"$[5][1][0][6]">(encoded, make);
-    auto r4 = cbor::path_at<"$[5][1][2][1][1]">(encoded, cc);
-    auto r5 = cbor::path_at<"$[5][1][0][7][1][1]">(encoded, pressure);
-    auto r6 = cbor::path_at<"$[6][1][2]">(encoded, note);
+    auto r1 = cbor::at_path<"$[0]">(encoded, id);
+    auto r2 = cbor::at_path<"$[1]">(encoded, is_open);
+    auto r3 = cbor::at_path<"$[5][1][0][6]">(encoded, make);
+    auto r4 = cbor::at_path<"$[5][1][2][1][1]">(encoded, cc);
+    auto r5 = cbor::at_path<"$[5][1][0][7][1][1]">(encoded, pressure);
+    auto r6 = cbor::at_path<"$[6][1][2]">(encoded, note);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -674,11 +674,11 @@ constexpr bool a_path_reads_an_element_of_a_std_array()
     std::int16_t y = 0;
     float corner = 0, corner_trusted = 0;
     std::int8_t after = 0;
-    auto r1 = cbor::schema::path_at<holds_fixed_arrays, "$.small[-1]">(encoded, last);
-    auto r2 = cbor::schema::path_at<holds_fixed_arrays, "$.points[1].y">(encoded, y);
-    auto r3 = cbor::schema::path_at<holds_fixed_arrays, "$.grid[0][1]">(encoded, corner);
-    auto r4 = cbor::schema::path_at_trusted<holds_fixed_arrays, "$.grid[1][1]">(encoded, corner_trusted);
-    auto r5 = cbor::schema::path_at<holds_fixed_arrays, "$.after">(encoded, after);
+    auto r1 = cbor::schema::at_path<holds_fixed_arrays, "$.small[-1]">(encoded, last);
+    auto r2 = cbor::schema::at_path<holds_fixed_arrays, "$.points[1].y">(encoded, y);
+    auto r3 = cbor::schema::at_path<holds_fixed_arrays, "$.grid[0][1]">(encoded, corner);
+    auto r4 = cbor::schema::unverified_at_path<holds_fixed_arrays, "$.grid[1][1]">(encoded, corner_trusted);
+    auto r5 = cbor::schema::at_path<holds_fixed_arrays, "$.after">(encoded, after);
     return r1 && r2 && r3 && r4 && r5 && last == 255 && y == -32768 && corner == -2.5F && corner_trusted == 4.0F && after == -3;
 }
 static_assert(a_path_reads_an_element_of_a_std_array());
@@ -691,9 +691,9 @@ constexpr bool a_path_reads_an_element_of_nested_containers()
     std::string_view name;
     std::uint16_t number = 0;
     std::uint8_t of_a_pair = 0;
-    auto r1 = cbor::schema::path_at<holds_nested_containers, "$.names[1]">(encoded, name);
-    auto r2 = cbor::schema::path_at<holds_nested_containers, "$.rows[2][0]">(encoded, number);
-    auto r3 = cbor::schema::path_at<holds_nested_containers, "$.pairs[1][0]">(encoded, of_a_pair);
+    auto r1 = cbor::schema::at_path<holds_nested_containers, "$.names[1]">(encoded, name);
+    auto r2 = cbor::schema::at_path<holds_nested_containers, "$.rows[2][0]">(encoded, number);
+    auto r3 = cbor::schema::at_path<holds_nested_containers, "$.pairs[1][0]">(encoded, of_a_pair);
     return r1 && r2 && r3 && name == "bc" && number == 65535 && of_a_pair == 3;
 }
 static_assert(a_path_reads_an_element_of_nested_containers());
@@ -723,7 +723,7 @@ TEST_CASE("a view of bytes as a member points into the bytes of the input")
     CHECK(std::to_address(value.viewed.end()) <= std::to_address(encoded.end()));
 
     std::span<const std::byte> by_path;
-    auto p = cbor::schema::path_at<holds_byte_strings, "$.copied">(encoded, by_path);
+    auto p = cbor::schema::at_path<holds_byte_strings, "$.copied">(encoded, by_path);
     CHECK(p);
     CHECK(std::ranges::equal(by_path, bytes));
 }
@@ -736,7 +736,7 @@ TEST_CASE("a std::array of texts refuses another count of elements in both modes
     cbor::schema::encode(encoded, holds_texts_in_a_vector{{"a", "b", "c"}});
     holds_two_texts_in_an_array checked{{"kept", "kept"}}, trusted{{"kept", "kept"}};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK_FALSE(second);
     CHECK(first.ec == cbor::errc::incorrect_type);
@@ -755,7 +755,7 @@ TEST_CASE("a text where a byte string stands is refused by the checked mode, and
     cbor::schema::encode(encoded, holds_a_text{"abc"});
     holds_copied_bytes checked{some_bytes()}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(first.offset == 1 + size_of_a_count);
@@ -806,7 +806,7 @@ TEST_CASE("an enumeration takes every value of its underlying type, and refuses 
     CHECK(value.paints == std::vector<color>{color::green, static_cast<color>(200)});
 
     color paint{};
-    auto by_path = cbor::schema::path_at<holds_enumerations, "$.paints[0]">(encoded, paint);
+    auto by_path = cbor::schema::at_path<holds_enumerations, "$.paints[0]">(encoded, paint);
     CHECK(by_path);
     CHECK(paint == color::green);
 
@@ -857,10 +857,10 @@ constexpr bool a_path_reads_an_element_of_a_typed_array()
     std::vector<std::byte> encoded;
     cbor::schema::encode(encoded, value);
     std::int32_t of_the_vector = 0, last_of_the_vector = 0, of_the_array = 0, outside = 7;
-    auto r1 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.many[1]">(encoded, of_the_vector);
-    auto r2 = cbor::schema::path_at_trusted<holds_typed_arrays<std::int32_t>, "$.many[-1]">(encoded, last_of_the_vector);
-    auto r3 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.two[1]">(encoded, of_the_array);
-    auto r4 = cbor::schema::path_at<holds_typed_arrays<std::int32_t>, "$.many[3]">(encoded, outside);
+    auto r1 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.many[1]">(encoded, of_the_vector);
+    auto r2 = cbor::schema::unverified_at_path<holds_typed_arrays<std::int32_t>, "$.many[-1]">(encoded, last_of_the_vector);
+    auto r3 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.two[1]">(encoded, of_the_array);
+    auto r4 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.many[3]">(encoded, outside);
     return r1 && r2 && r3 && of_the_vector == 70000 && last_of_the_vector == 3 && of_the_array == -5 && !r4 &&
            r4.ec == cbor::errc::path_not_found && outside == 0;
 }
@@ -922,7 +922,7 @@ TEST_CASE("the checked mode refuses another tag and a length that holds no whole
     CHECK(another_tag.offset == 1 + size_of_a_count);
     CHECK(as_doubles.values.empty());
     // The trusted mode checks only the bounds: eight bytes are one double.
-    auto trusted = cbor::schema::decode_trusted(floats, as_doubles);
+    auto trusted = cbor::schema::unverified_decode(floats, as_doubles);
     CHECK(trusted);
     CHECK(as_doubles.values.size() == 1);
 
@@ -939,7 +939,7 @@ TEST_CASE("the checked mode refuses another tag and a length that holds no whole
     CHECK_FALSE(refused);
     CHECK(refused.ec == cbor::errc::incorrect_type);
     CHECK(checked.values.empty());
-    auto read = cbor::schema::decode_trusted(spliced, bounds_only);
+    auto read = cbor::schema::unverified_decode(spliced, bounds_only);
     CHECK(read);
     CHECK(read.offset == spliced.size());
     CHECK(bounds_only.values.size() == 1);
@@ -974,12 +974,12 @@ constexpr bool a_path_goes_through_an_optional()
     std::optional<std::uint32_t> number, no_number = 3;
     std::string_view text;
     std::optional<std::int16_t> second = std::int16_t{1};
-    auto r1 = cbor::schema::path_at<holds_optionals, "$.place.y">(full, y);
-    auto r2 = cbor::schema::path_at<holds_optionals, "$.number">(full, number);
-    auto r3 = cbor::schema::path_at<holds_optionals, "$.text">(full, text);
-    auto r4 = cbor::schema::path_at<holds_optionals, "$.list[1]">(full, second);
-    auto r5 = cbor::schema::path_at<holds_optionals, "$.place.y">(empty, no_y);
-    auto r6 = cbor::schema::path_at<holds_optionals, "$.number">(empty, no_number);
+    auto r1 = cbor::schema::at_path<holds_optionals, "$.place.y">(full, y);
+    auto r2 = cbor::schema::at_path<holds_optionals, "$.number">(full, number);
+    auto r3 = cbor::schema::at_path<holds_optionals, "$.text">(full, text);
+    auto r4 = cbor::schema::at_path<holds_optionals, "$.list[1]">(full, second);
+    auto r5 = cbor::schema::at_path<holds_optionals, "$.place.y">(empty, no_y);
+    auto r6 = cbor::schema::at_path<holds_optionals, "$.number">(empty, no_number);
     return r1 && r2 && r3 && r4 && y == 2 && number == 7U && text == "ab" && !second && !r5 &&
            r5.ec == cbor::errc::path_not_found && no_y == 0 && r6 && !no_number;
 }
@@ -1029,7 +1029,7 @@ TEST_CASE("an index of a variant that the type does not have is refused in both 
     cbor::schema::encode(encoded, holds_variants{point{-1, 2}, {}});
     holds_a_variant_of_two checked{std::string{"kept"}, {true}}, trusted{std::string{"kept"}, {true}};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK_FALSE(second);
     CHECK(first.ec == cbor::errc::value_out_of_range);
@@ -1067,7 +1067,7 @@ TEST_CASE("a repeated key of a map is refused in both modes")
                           std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
         holds_a_fixed_map checked{{{9, 9}}}, trusted{{{9, 9}}};
         auto first = cbor::schema::decode(encoded, checked);
-        auto second = cbor::schema::decode_trusted(encoded, trusted);
+        auto second = cbor::schema::unverified_decode(encoded, trusted);
         CHECK_FALSE(first);
         CHECK_FALSE(second);
         CHECK(first.ec == cbor::errc::duplicate_key);
@@ -1088,7 +1088,7 @@ TEST_CASE("a repeated key of a map is refused in both modes")
                           std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
         holds_a_dynamic_map checked{{{"kept", 9}}}, trusted{{{"kept", 9}}};
         auto first = cbor::schema::decode(encoded, checked);
-        auto second = cbor::schema::decode_trusted(encoded, trusted);
+        auto second = cbor::schema::unverified_decode(encoded, trusted);
         CHECK_FALSE(first);
         CHECK_FALSE(second);
         CHECK(first.ec == cbor::errc::duplicate_key);
@@ -1137,13 +1137,13 @@ constexpr bool a_path_reads_an_element_of_a_tuple()
     std::uint16_t first_of_the_pair = 0, number = 0;
     double last = 0;
     bool flag = false;
-    auto r1 = cbor::schema::path_at<holds_tuples, "$.named[0]">(encoded, first_of_the_pair);
-    auto r2 = cbor::schema::path_at<holds_tuples, "$.named[1]">(encoded, second_of_the_pair);
-    auto r3 = cbor::schema::path_at<holds_tuples, "$.mixed[3]">(encoded, fourth);
-    auto r4 = cbor::schema::path_at_trusted<holds_tuples, "$.mixed[-1]">(encoded, last);
-    auto r5 = cbor::schema::path_at<holds_tuples, "$.mixed[2][1]">(encoded, number);
-    auto r6 = cbor::schema::path_at<holds_tuples, "$.fixed[1]">(encoded, flag);
-    auto r7 = cbor::schema::path_at<holds_tuples, "$.list[0][0]">(encoded, of_the_list);
+    auto r1 = cbor::schema::at_path<holds_tuples, "$.named[0]">(encoded, first_of_the_pair);
+    auto r2 = cbor::schema::at_path<holds_tuples, "$.named[1]">(encoded, second_of_the_pair);
+    auto r3 = cbor::schema::at_path<holds_tuples, "$.mixed[3]">(encoded, fourth);
+    auto r4 = cbor::schema::unverified_at_path<holds_tuples, "$.mixed[-1]">(encoded, last);
+    auto r5 = cbor::schema::at_path<holds_tuples, "$.mixed[2][1]">(encoded, number);
+    auto r6 = cbor::schema::at_path<holds_tuples, "$.fixed[1]">(encoded, flag);
+    auto r7 = cbor::schema::at_path<holds_tuples, "$.list[0][0]">(encoded, of_the_list);
     return r1 && r2 && r3 && r4 && r5 && r6 && r7 && first_of_the_pair == 7 && second_of_the_pair == "ab" &&
            fourth == "de" && last == 1.5 && number == 65535 && flag && of_the_list == "x";
 }
@@ -1196,9 +1196,9 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
                                                        9});
     cbor::schema::encode(with_empty_containers, holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
     std::uint16_t last = 0, last_trusted = 0, last_behind_empty = 0;
-    auto r1 = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(encoded, last);
-    auto r2 = cbor::schema::path_at_trusted<holds_a_tuple_with_every_kind, "$.all[-1]">(encoded, last_trusted);
-    auto r3 = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(with_empty_containers, last_behind_empty);
+    auto r1 = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(encoded, last);
+    auto r2 = cbor::schema::unverified_at_path<holds_a_tuple_with_every_kind, "$.all[-1]">(encoded, last_trusted);
+    auto r3 = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(with_empty_containers, last_behind_empty);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -1209,7 +1209,7 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
     // Every cut of the bytes before the last element must end the read with no read outside of them.
     for (std::size_t kept = 0; kept + 4 < encoded.size(); ++kept) {
         std::uint16_t cut = 7;
-        auto r = cbor::schema::path_at<holds_a_tuple_with_every_kind, "$.all[8]">(std::span{encoded}.first(kept), cut);
+        auto r = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(std::span{encoded}.first(kept), cut);
         CHECK_FALSE(r);
         CHECK(cut == 0);
     }
@@ -1308,11 +1308,11 @@ constexpr bool a_path_reads_a_member_of_a_tagged_struct()
     std::string_view name;
     std::chrono::sys_seconds when{};
     std::chrono::year_month_day day{};
-    auto r1 = cbor::schema::path_at<holds_tagged_structs, "$.point.y">(encoded, y);
-    auto r2 = cbor::schema::path_at<holds_tagged_structs, "$.named.name">(encoded, name);
-    auto r3 = cbor::schema::path_at<holds_tagged_structs, "$.points[1].x">(encoded, x);
-    auto r4 = cbor::schema::path_at<holds_a_time_and_a_date, "$.when">(times, when);
-    auto r5 = cbor::schema::path_at_trusted<holds_a_time_and_a_date, "$.day">(times, day);
+    auto r1 = cbor::schema::at_path<holds_tagged_structs, "$.point.y">(encoded, y);
+    auto r2 = cbor::schema::at_path<holds_tagged_structs, "$.named.name">(encoded, name);
+    auto r3 = cbor::schema::at_path<holds_tagged_structs, "$.points[1].x">(encoded, x);
+    auto r4 = cbor::schema::at_path<holds_a_time_and_a_date, "$.when">(times, when);
+    auto r5 = cbor::schema::unverified_at_path<holds_a_time_and_a_date, "$.day">(times, day);
     return r1 && r2 && r3 && r4 && r5 && y == 2 && name == "name" && x == 6 && when == seconds_since_the_epoch(86400) &&
            day == a_date(2026, 12, 3);
 }
@@ -1339,7 +1339,7 @@ TEST_CASE("another tag is refused by the checked mode and passed by the trusted 
     cbor::schema::encode(encoded, holds_tagged_items{{70000}, {"text"}, 6});
     holds_another_tagged_item checked{{9}, {"kept"}, 9}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(first.offset == 1);
@@ -1363,7 +1363,7 @@ TEST_CASE("a count of days outside of the calendar is refused by the checked mod
                       std::span{encoded}.subspan(place_of_the_days).begin());
     holds_a_date checked{a_date(1999, 9, 9)}, trusted{};
     auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::value_out_of_range);
     CHECK(first.offset == place_of_the_days);

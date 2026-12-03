@@ -24,7 +24,7 @@ std::size_t use()
     car value{};
     text name;
     auto r = cbor::schema::decode(make_bytes(), value);
-    auto t = cbor::schema::decode_trusted(make_bytes(), value);
-    auto p = cbor::schema::path_at<car, "$.names[0]">(make_bytes(), name);
+    auto t = cbor::schema::unverified_decode(make_bytes(), value);
+    auto p = cbor::schema::at_path<car, "$.names[0]">(make_bytes(), name);
     return r && t && p ? value.names.size() + name.size() : 0;
 }

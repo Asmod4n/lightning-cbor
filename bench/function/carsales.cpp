@@ -5,14 +5,14 @@
 // header into bench/generated/. Each row reads as many copies of the one message as fill COLD_BYTES in
 // cbor::schema, each copy in a block of its own.
 // Rows that read the one member $.cars[500].engine.cc:
-//   schema_one_member: cbor::schema::path_at, which checks the type of each item on the way.
-//   schema_one_member_trusted: cbor::schema::path_at_trusted, which checks only the bounds.
+//   schema_one_member: cbor::schema::at_path, which checks the type of each item on the way.
+//   schema_one_member_unverified: cbor::schema::unverified_at_path, which checks only the bounds.
 //   flatbuffers_one_member_verified: the accessors of FlatBuffers after its Verifier accepted the message.
 //   flatbuffers_one_member: the accessors with no Verifier, which make no bounds check.
-//   structs_one_member: cbor::path_at over the message of cbor::structs, a map with a name for each member.
+//   structs_one_member: cbor::at_path over the message of cbor::structs, a map with a name for each member.
 // Rows that read every member of every car into the same native struct, whose texts and arrays keep their
 // memory from one read to the next:
-//   schema_every_member and schema_every_member_trusted: cbor::schema::decode and decode_trusted.
+//   schema_every_member and schema_every_member_unverified: cbor::schema::decode and unverified_decode.
 //   flatbuffers_every_member_verified and flatbuffers_every_member: each accessor, with and with no Verifier.
 //   structs_every_member: cbor::structs::decode.
 // Before the measurement, each arm must give back the lot that the JSON holds, or the bench ends.
@@ -263,14 +263,14 @@ void read_every_member_of_each_copy(benchmark::State &state, const std::vector<B
 void schema_one_member(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::schema::path_at<ParkingLot, "$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::schema::at_path<ParkingLot, "$.cars[500].engine.cc">(from, cc);
         return static_cast<bool>(r);
     });
 }
-void schema_one_member_trusted(benchmark::State &state)
+void schema_one_member_unverified(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::schema::path_at_trusted<ParkingLot, "$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::schema::unverified_at_path<ParkingLot, "$.cars[500].engine.cc">(from, cc);
         return static_cast<bool>(r);
     });
 }
@@ -293,7 +293,7 @@ void flatbuffers_one_member(benchmark::State &state)
 void structs_one_member(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, structs_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::path_at<"$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::at_path<"$.cars[500].engine.cc">(from, cc);
         return static_cast<bool>(r);
     });
 }
@@ -305,10 +305,10 @@ void schema_every_member(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
-void schema_every_member_trusted(benchmark::State &state)
+void schema_every_member_unverified(benchmark::State &state)
 {
     read_every_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, ParkingLot &lot) {
-        auto r = cbor::schema::decode_trusted(from, lot);
+        auto r = cbor::schema::unverified_decode(from, lot);
         return static_cast<bool>(r);
     });
 }
@@ -337,12 +337,12 @@ void structs_every_member(benchmark::State &state)
 }
 
 BENCHMARK(schema_one_member);
-BENCHMARK(schema_one_member_trusted);
+BENCHMARK(schema_one_member_unverified);
 BENCHMARK(flatbuffers_one_member_verified);
 BENCHMARK(flatbuffers_one_member);
 BENCHMARK(structs_one_member);
 BENCHMARK(schema_every_member);
-BENCHMARK(schema_every_member_trusted);
+BENCHMARK(schema_every_member_unverified);
 BENCHMARK(flatbuffers_every_member_verified);
 BENCHMARK(flatbuffers_every_member);
 BENCHMARK(structs_every_member);

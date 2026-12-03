@@ -2,8 +2,8 @@
 // CBOR item for each element) to a typed array of RFC 8746 (one byte string). Commit a writes the plain array
 // and commit b the typed array; each binary reads what its own commit wrote. Each row handles as many copies
 // of the message as fill COLD_BYTES with the floats themselves, each copy in a block of its own.
-// decode: cbor::schema::decode, which checks each head. decode_trusted: only the bounds.
-// one_element: cbor::schema::path_at of $.values[500]. encode: cbor::schema::encode into a std::vector that
+// decode: cbor::schema::decode, which checks each head. unverified_decode: only the bounds.
+// one_element: cbor::schema::at_path of $.values[500]. encode: cbor::schema::encode into a std::vector that
 // keeps its memory.
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
@@ -79,10 +79,10 @@ void decode(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
-void decode_trusted(benchmark::State &state)
+void unverified_decode(benchmark::State &state)
 {
     read_each_copy(state, [](std::span<const std::byte> from, record &to) {
-        auto r = cbor::schema::decode_trusted(from, to);
+        auto r = cbor::schema::unverified_decode(from, to);
         return static_cast<bool>(r);
     });
 }
@@ -93,7 +93,7 @@ void one_element(benchmark::State &state)
         float sum = 0;
         for (const std::vector<std::byte> &copy : all) {
             float value = 0;
-            auto r = cbor::schema::path_at<record, "$.values[500]">(copy, value);
+            auto r = cbor::schema::at_path<record, "$.values[500]">(copy, value);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a message was refused");
             sum += value;
@@ -116,7 +116,7 @@ void encode(benchmark::State &state)
 }
 
 BENCHMARK(decode);
-BENCHMARK(decode_trusted);
+BENCHMARK(unverified_decode);
 BENCHMARK(one_element);
 BENCHMARK(encode);
 

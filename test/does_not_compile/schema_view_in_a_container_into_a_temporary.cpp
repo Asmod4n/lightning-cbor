@@ -39,7 +39,7 @@ bool use()
 #if !defined(WRONG_USE) || WRONG_USE == 1
     auto a = cbor::schema::decode(make_bytes(), first);
 #else
-    auto a = cbor::schema::decode_trusted(make_bytes(), first);
+    auto a = cbor::schema::unverified_decode(make_bytes(), first);
 #endif
     auto b = cbor::schema::decode(make_bytes(), second);
     auto c = cbor::schema::decode(make_bytes(), third);

@@ -6,7 +6,7 @@
 // in_order: the five elements as five items in the order of their declaration, with no table. The rows read
 //   them one after the other with the reads of the library for each kind of item, which is what a build of
 //   this layout would do.
-// _decode reads every element and checks each head; _decode_trusted checks only the bounds. _last_text reads
+// _decode reads every element and checks each head; _unverified_decode checks only the bounds. _last_text reads
 // only the note: as_a_struct through its entry in the table, in_order past the items before it.
 // Each row reads the same count of messages, which lie one after the other in one buffer of about COLD_BYTES
 // bytes. The rows of one binary
@@ -170,10 +170,10 @@ void as_a_struct_decode(benchmark::State &state)
         return r.offset;
     });
 }
-void as_a_struct_decode_trusted(benchmark::State &state)
+void as_a_struct_unverified_decode(benchmark::State &state)
 {
     read_each_message(state, messages_as_a_struct(), [](std::span<const std::byte> from, record &to) {
-        auto r = cbor::schema::decode_trusted(from, to);
+        auto r = cbor::schema::unverified_decode(from, to);
         if (!r) [[unlikely]]
             throw std::logic_error("bench: a message was refused");
         return r.offset;
@@ -184,7 +184,7 @@ void in_order_decode(benchmark::State &state)
     read_each_message(state, messages_in_order(),
                       [](std::span<const std::byte> from, record &to) { return read_in_order<true>(from, to); });
 }
-void in_order_decode_trusted(benchmark::State &state)
+void in_order_unverified_decode(benchmark::State &state)
 {
     read_each_message(state, messages_in_order(),
                       [](std::span<const std::byte> from, record &to) { return read_in_order<false>(from, to); });
@@ -200,7 +200,7 @@ void as_a_struct_last_text(benchmark::State &state)
         std::span<const std::byte> rest{all};
         while (!rest.empty()) {
             std::string_view note;
-            auto r = cbor::schema::path_at<record, "$.note">(rest, note);
+            auto r = cbor::schema::at_path<record, "$.note">(rest, note);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a message was refused");
             sum += note.size();
@@ -226,8 +226,8 @@ void in_order_last_text(benchmark::State &state)
 
 BENCHMARK(as_a_struct_decode);
 BENCHMARK(in_order_decode);
-BENCHMARK(as_a_struct_decode_trusted);
-BENCHMARK(in_order_decode_trusted);
+BENCHMARK(as_a_struct_unverified_decode);
+BENCHMARK(in_order_unverified_decode);
 BENCHMARK(as_a_struct_last_text);
 BENCHMARK(in_order_last_text);
 

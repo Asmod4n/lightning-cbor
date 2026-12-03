@@ -24,14 +24,14 @@ constexpr bool a_path_reads_its_item_from_every_cut()
     std::vector<char> encoded;
     cbor::structs::encode(encoded, rows);
     std::string_view whole;
-    auto r = cbor::path_at<"$[1][0]">(encoded, whole);
+    auto r = cbor::at_path<"$[1][0]">(encoded, whole);
     if (!r || whole != "the item")
         return false;
     const std::size_t size_of_the_head_of_the_item = 1;
     const std::size_t end_of_the_item = r.offset + size_of_the_head_of_the_item + whole.size();
     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
         std::string_view item = "set before the call";
-        auto cut = cbor::path_at<"$[1][0]">(std::span{encoded}.first(kept), item);
+        auto cut = cbor::at_path<"$[1][0]">(std::span{encoded}.first(kept), item);
         const bool reaches_the_item = kept >= end_of_the_item;
         if (reaches_the_item ? !cut || item != "the item" : cut || cut.ec != cbor::errc::unexpected_end || !item.empty())
             return false;
@@ -60,39 +60,39 @@ TEST_CASE("a path reads one item of the nested examples of RFC 8949 Appendix A")
     std::string_view text;
 
     const example &nested_arrays = the_example("[1, [2, 3], [4, 5]]");
-    auto first = cbor::path_at<"$[0]">(nested_arrays.encoded, number);
+    auto first = cbor::at_path<"$[0]">(nested_arrays.encoded, number);
     CHECK(first);
     CHECK(number == 1);
-    auto inner = cbor::path_at<"$[2][0]">(nested_arrays.encoded, number);
+    auto inner = cbor::at_path<"$[2][0]">(nested_arrays.encoded, number);
     CHECK(inner);
     CHECK(number == 4);
-    auto from_the_end = cbor::path_at<"$[-1][-1]">(nested_arrays.encoded, number);
+    auto from_the_end = cbor::at_path<"$[-1][-1]">(nested_arrays.encoded, number);
     CHECK(from_the_end);
     CHECK(number == 5);
 
     const example &map_with_an_array = the_example("{\"a\": 1, \"b\": [2, 3]}");
-    auto by_name = cbor::path_at<"$.a">(map_with_an_array.encoded, number);
+    auto by_name = cbor::at_path<"$.a">(map_with_an_array.encoded, number);
     CHECK(by_name);
     CHECK(number == 1);
-    auto name_then_index = cbor::path_at<"$.b[1]">(map_with_an_array.encoded, number);
+    auto name_then_index = cbor::at_path<"$.b[1]">(map_with_an_array.encoded, number);
     CHECK(name_then_index);
     CHECK(number == 3);
-    auto in_brackets = cbor::path_at<"$['b'][ 0 ]">(map_with_an_array.encoded, number);
+    auto in_brackets = cbor::at_path<"$['b'][ 0 ]">(map_with_an_array.encoded, number);
     CHECK(in_brackets);
     CHECK(number == 2);
 
     const example &array_with_a_map = the_example("[\"a\", {\"b\": \"c\"}]");
-    auto index_then_name = cbor::path_at<"$[1].b">(array_with_a_map.encoded, text);
+    auto index_then_name = cbor::at_path<"$[1].b">(array_with_a_map.encoded, text);
     CHECK(index_then_name);
     CHECK(text == "c");
 
     const example &integer_keys = the_example("{1: 2, 3: 4}");
-    auto by_an_integer_key = cbor::path_at<"$[3]">(integer_keys.encoded, number);
+    auto by_an_integer_key = cbor::at_path<"$[3]">(integer_keys.encoded, number);
     CHECK(by_an_integer_key);
     CHECK(number == 4);
 
     const example &five_texts = the_example("{\"a\": \"A\", \"b\": \"B\", \"c\": \"C\", \"d\": \"D\", \"e\": \"E\"}");
-    auto last_key = cbor::path_at<"$[\"e\"]">(five_texts.encoded, text);
+    auto last_key = cbor::at_path<"$[\"e\"]">(five_texts.encoded, text);
     CHECK(last_key);
     CHECK(text == "E");
     // The offset of a success is the place of the item: the last byte but one, before the text of one byte.
@@ -107,7 +107,7 @@ TEST_CASE("a path that does not reach an item gives the kind and the place of th
 
     SUBCASE("a name that the map does not hold")
     {
-        auto r = cbor::path_at<"$.c">(map_with_an_array.encoded, number);
+        auto r = cbor::at_path<"$.c">(map_with_an_array.encoded, number);
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::path_not_found);
         CHECK(r.offset == 0);
@@ -115,10 +115,10 @@ TEST_CASE("a path that does not reach an item gives the kind and the place of th
     }
     SUBCASE("an index past the end of the array, from both sides")
     {
-        auto past = cbor::path_at<"$.b[2]">(map_with_an_array.encoded, number);
+        auto past = cbor::at_path<"$.b[2]">(map_with_an_array.encoded, number);
         CHECK_FALSE(past);
         CHECK(past.ec == cbor::errc::path_not_found);
-        auto before = cbor::path_at<"$.b[-3]">(map_with_an_array.encoded, number);
+        auto before = cbor::at_path<"$.b[-3]">(map_with_an_array.encoded, number);
         CHECK_FALSE(before);
         CHECK(before.ec == cbor::errc::path_not_found);
         // The array is the last item: its head and two integers of one byte.
@@ -126,14 +126,14 @@ TEST_CASE("a path that does not reach an item gives the kind and the place of th
     }
     SUBCASE("a segment that steps into an item that holds nothing")
     {
-        auto r = cbor::path_at<"$.a.x">(map_with_an_array.encoded, number);
+        auto r = cbor::at_path<"$.a.x">(map_with_an_array.encoded, number);
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::incorrect_type);
     }
     SUBCASE("an item of another type than the value takes")
     {
         std::string_view text = "set before the call";
-        auto r = cbor::path_at<"$.a">(map_with_an_array.encoded, text);
+        auto r = cbor::at_path<"$.a">(map_with_an_array.encoded, text);
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::incorrect_type);
         CHECK(text.empty());
@@ -147,13 +147,13 @@ TEST_CASE("a path reads a negative integer key and no byte after its item")
     std::vector<std::byte> encoded;
     cbor::structs::encode(encoded, std::map<std::int32_t, std::string>{{-3, "minus three"}, {5, "five"}});
     std::string text;
-    auto negative = cbor::path_at<"$[-3]">(encoded, text);
+    auto negative = cbor::at_path<"$[-3]">(encoded, text);
     CHECK(negative);
     CHECK(text == "minus three");
 
     // The first value ends before the second pair, so a cut of the second pair does not reach the read.
     const std::size_t size_of_the_second_text = 1 + std::string_view{"five"}.size();
-    auto cut = cbor::path_at<"$[-3]">(std::span{encoded}.first(encoded.size() - size_of_the_second_text), text);
+    auto cut = cbor::at_path<"$[-3]">(std::span{encoded}.first(encoded.size() - size_of_the_second_text), text);
     CHECK(cut);
     CHECK(text == "minus three");
 }

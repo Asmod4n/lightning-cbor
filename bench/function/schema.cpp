@@ -1,7 +1,7 @@
 // The bench of cbor::schema against cbor::structs for the same records: uint32 id, double price, bool ok,
 // uint32 count, uint16 kind, int64 stamp.
 // schema_decode: cbor::schema::decode, which checks the head of each member and the range of each signed number.
-// schema_decode_trusted: cbor::schema::decode_trusted, which checks only that the record lies inside the input.
+// schema_unverified_decode: cbor::schema::unverified_decode, which checks only that the record lies inside the input.
 // structs_decode: cbor::structs::decode of the same record as a map of six text keys, which checks every head,
 //   finds each member by its name and refuses a repeated and a missing key.
 // Each iteration reads every record of a buffer of COLD_BYTES bytes, one after the other, into one value.
@@ -92,10 +92,10 @@ void schema_decode(benchmark::State &state)
     read_each_record(state, schema_input(),
                      [](std::span<const std::byte> from, record &to) { return cbor::schema::decode(from, to); });
 }
-void schema_decode_trusted(benchmark::State &state)
+void schema_unverified_decode(benchmark::State &state)
 {
     read_each_record(state, schema_input(),
-                     [](std::span<const std::byte> from, record &to) { return cbor::schema::decode_trusted(from, to); });
+                     [](std::span<const std::byte> from, record &to) { return cbor::schema::unverified_decode(from, to); });
 }
 void structs_decode(benchmark::State &state)
 {
@@ -104,7 +104,7 @@ void structs_decode(benchmark::State &state)
 }
 
 BENCHMARK(schema_decode);
-BENCHMARK(schema_decode_trusted);
+BENCHMARK(schema_unverified_decode);
 BENCHMARK(structs_decode);
 
 }

@@ -2,7 +2,7 @@
 // uint32 count, uint16 kind, int64 stamp. Each record is a message of its own, and each row reads the same count
 // of records, one after the other, into one native struct.
 // schema_decode: cbor::schema::decode, which checks the head of each member and the range of each signed number.
-// schema_decode_trusted: cbor::schema::decode_trusted, which checks only that the record lies inside the input.
+// schema_unverified_decode: cbor::schema::unverified_decode, which checks only that the record lies inside the input.
 // flatbuffers_table_verified: the record as a table, read after its Verifier accepted the message.
 // flatbuffers_table: the same with no Verifier, which FlatBuffers allows only for input that is trusted; it
 //   makes no bounds check at all.
@@ -209,7 +209,7 @@ void schema_trusted_one_field_of_each(benchmark::State &state)
         std::span<const std::byte> rest{in.bytes};
         while (!rest.empty()) {
             record value{};
-            auto r = cbor::schema::decode_trusted(rest, value);
+            auto r = cbor::schema::unverified_decode(rest, value);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a record was refused");
             sum += value.count;
@@ -226,10 +226,10 @@ void schema_decode(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
-void schema_decode_trusted(benchmark::State &state)
+void schema_unverified_decode(benchmark::State &state)
 {
     read_each_record(state, schema_input(), [](std::span<const std::byte> from, record &to) {
-        auto r = cbor::schema::decode_trusted(from, to);
+        auto r = cbor::schema::unverified_decode(from, to);
         return static_cast<bool>(r);
     });
 }
@@ -272,7 +272,7 @@ BENCHMARK(flatbuffers_vector_of_structs);
 BENCHMARK(flatbuffers_vector_one_field);
 BENCHMARK(schema_trusted_one_field_of_each);
 BENCHMARK(schema_decode);
-BENCHMARK(schema_decode_trusted);
+BENCHMARK(schema_unverified_decode);
 BENCHMARK(flatbuffers_table_verified);
 BENCHMARK(flatbuffers_table);
 BENCHMARK(flatbuffers_struct_verified);

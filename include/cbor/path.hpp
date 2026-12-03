@@ -1,4 +1,4 @@
-// cbor::path_at: one value of a data item, named by a JSONPath query that selects one place (RFC 9535).
+// cbor::at_path: one value of a data item, named by a JSONPath query that selects one place (RFC 9535).
 // This version reads the name segments and the index segments of a query; it refuses every other selector.
 // https://www.rfc-editor.org/rfc/rfc9535
 #ifndef CBOR_PATH_HPP
@@ -257,7 +257,7 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
 
 }
 
-/// A JSONPath query as a template argument: `cbor::path_at<"$.cars[500].engine.cc">`. A query that this
+/// A JSONPath query as a template argument: `cbor::at_path<"$.cars[500].engine.cc">`. A query that this
 /// version does not read does not compile.
 template <std::size_t N> struct path_expression {
     char text[N]{};
@@ -284,7 +284,7 @@ template <std::size_t N> struct path_expression {
 /// of the result is the place of the item. Bytes after the item are not read.
 template <path_expression path, range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
-constexpr decode_result path_at(const R &encoded, T &value)
+constexpr decode_result at_path(const R &encoded, T &value)
 {
     return detail::read_at_the_path(path.view(), path.steps(), detail::bytes_of(encoded), value);
 }
@@ -293,7 +293,7 @@ constexpr decode_result path_at(const R &encoded, T &value)
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<R>)
-constexpr decode_result path_at(R &encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::read_at_the_path(path.view(), path.steps(), detail::bytes_of(encoded), value);
 }
@@ -301,7 +301,7 @@ constexpr decode_result path_at(R &encoded CBOR_CAPTURED_BY(value), T &value)
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression path, range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result path_at(R encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::read_at_the_path(path.view(), path.steps(), detail::bytes_of(encoded), value);
 }

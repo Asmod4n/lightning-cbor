@@ -183,18 +183,18 @@ TEST_CASE("a path reads a struct and reaches a member of a written struct")
 {
     const example &row = the_example("[\"a\", {\"b\": \"c\"}]");
     b_is_a_text inner{};
-    auto whole = cbor::path_at<"$[1]">(row.encoded, inner);
+    auto whole = cbor::at_path<"$[1]">(row.encoded, inner);
     CHECK(whole);
     CHECK(inner.b == "c");
 
     std::vector<std::byte> encoded;
     cbor::structs::encode(encoded, car{"a car", {1600, "petrol", true}, std::nullopt, {"red", "fast"}});
     std::uint32_t cc = 0;
-    auto member = cbor::path_at<"$.motor.cc">(encoded, cc);
+    auto member = cbor::at_path<"$.motor.cc">(encoded, cc);
     CHECK(member);
     CHECK(cc == 1600);
     engine motor{};
-    auto nested = cbor::path_at<"$.motor">(encoded, motor);
+    auto nested = cbor::at_path<"$.motor">(encoded, motor);
     CHECK(nested);
     CHECK(motor == engine{1600, "petrol", true});
 }

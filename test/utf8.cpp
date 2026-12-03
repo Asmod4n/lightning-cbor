@@ -51,7 +51,7 @@ constexpr bool a_text_of_utf8_comes_back_and_another_text_is_refused()
     checked from_the_map{}, from_the_schema{}, trusted{};
     auto c = cbor::structs::decode(as_a_map, from_the_map);
     auto d = cbor::schema::decode(as_a_schema, from_the_schema);
-    auto e = cbor::schema::decode_trusted(as_a_schema, trusted);
+    auto e = cbor::schema::unverified_decode(as_a_schema, trusted);
     if (!c || !d || !e || from_the_map != value || from_the_schema != value || trusted != value)
         return false;
     std::vector<std::byte> wrong;
@@ -86,7 +86,7 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         checked from_the_map{9, u8"kept"}, from_the_schema{9, u8"kept"}, trusted{9, u8"kept"};
         auto a = cbor::structs::decode(as_a_map, from_the_map);
         auto b = cbor::schema::decode(as_a_schema, from_the_schema);
-        auto c = cbor::schema::decode_trusted(as_a_schema, trusted);
+        auto c = cbor::schema::unverified_decode(as_a_schema, trusted);
         CHECK_FALSE(a);
         CHECK_FALSE(b);
         CHECK(a.ec == cbor::errc::invalid_utf8);
@@ -99,13 +99,13 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         CHECK(c);
         CHECK(trusted == checked{7, with_the_bytes_of(wrong)});
         std::u8string trusted_by_path;
-        auto f = cbor::schema::path_at_trusted<checked, "$.name">(as_a_schema, trusted_by_path);
+        auto f = cbor::schema::unverified_at_path<checked, "$.name">(as_a_schema, trusted_by_path);
         CHECK(f);
         CHECK(trusted_by_path == with_the_bytes_of(wrong));
 
         std::u8string by_path = u8"kept";
-        auto d = cbor::path_at<"$.name">(as_a_map, by_path);
-        auto e = cbor::schema::path_at<checked, "$.name">(as_a_schema, by_path);
+        auto d = cbor::at_path<"$.name">(as_a_map, by_path);
+        auto e = cbor::schema::at_path<checked, "$.name">(as_a_schema, by_path);
         CHECK_FALSE(d);
         CHECK_FALSE(e);
         CHECK(d.ec == cbor::errc::invalid_utf8);

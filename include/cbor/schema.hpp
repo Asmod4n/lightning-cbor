@@ -1945,7 +1945,7 @@ constexpr decode_result decode(const R &encoded, T &value) noexcept
 /// only that the item lies inside `encoded`. It does not check a type: where a head is not the one that `T`
 /// states, the member gets some value of its type. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-constexpr decode_result decode_trusted(const R &encoded, T &value) noexcept
+constexpr decode_result unverified_decode(const R &encoded, T &value) noexcept
 {
     using B = std::ranges::range_value_t<R>;
     constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -1991,7 +1991,7 @@ constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 /// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
-constexpr decode_result decode_trusted(const R &encoded, T &value)
+constexpr decode_result unverified_decode(const R &encoded, T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
@@ -1999,7 +1999,7 @@ constexpr decode_result decode_trusted(const R &encoded, T &value)
 /// The same read into a `value` that then points into `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<R>)
-constexpr decode_result decode_trusted(R &encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr decode_result unverified_decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
@@ -2007,19 +2007,19 @@ constexpr decode_result decode_trusted(R &encoded CBOR_CAPTURED_BY(value), T &va
 /// The same read from the bytes that the view `encoded` points at.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result decode_trusted(R encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr decode_result unverified_decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
 
 /// Reads the one member that `path` names in a `T` at the start of `encoded` into `value`, with no read of
-/// the other members: `cbor::schema::path_at<lot, "$.cars[500].engine.cc">(encoded, cc)`. A name that `T`
+/// the other members: `cbor::schema::at_path<lot, "$.cars[500].engine.cc">(encoded, cc)`. A name that `T`
 /// does not have does not compile. An index is checked against the count of its array. It checks the type
 /// of each item that it reads. After an error, `value` holds `V{}`. After a success, the offset of the
 /// result is the place of the member.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires(!detail::holds_a_view<V>)
-constexpr decode_result path_at(const R &encoded, V &value)
+constexpr decode_result at_path(const R &encoded, V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
@@ -2028,7 +2028,7 @@ constexpr decode_result path_at(const R &encoded, V &value)
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires detail::holds_a_view<V> && (!std::ranges::view<R>)
-constexpr decode_result path_at(R &encoded CBOR_CAPTURED_BY(value), V &value)
+constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
@@ -2037,7 +2037,7 @@ constexpr decode_result path_at(R &encoded CBOR_CAPTURED_BY(value), V &value)
 /// The same read from the bytes that the view `encoded` points at.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result path_at(R encoded CBOR_CAPTURED_BY(value), V &value)
+constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, value);
@@ -2047,7 +2047,7 @@ constexpr decode_result path_at(R encoded CBOR_CAPTURED_BY(value), V &value)
 /// `encoded`, and it does not check a type or that a `std::u8string` is UTF-8.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires(!detail::holds_a_view<V>)
-constexpr decode_result path_at_trusted(const R &encoded, V &value)
+constexpr decode_result unverified_at_path(const R &encoded, V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
@@ -2056,7 +2056,7 @@ constexpr decode_result path_at_trusted(const R &encoded, V &value)
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires detail::holds_a_view<V> && (!std::ranges::view<R>)
-constexpr decode_result path_at_trusted(R &encoded CBOR_CAPTURED_BY(value), V &value)
+constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
@@ -2065,7 +2065,7 @@ constexpr decode_result path_at_trusted(R &encoded CBOR_CAPTURED_BY(value), V &v
 /// The same read from the bytes that the view `encoded` points at.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result path_at_trusted(R encoded CBOR_CAPTURED_BY(value), V &value)
+constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V &value)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, value);
