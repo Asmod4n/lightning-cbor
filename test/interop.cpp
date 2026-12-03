@@ -9,6 +9,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <variant>
+#include <optional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +56,13 @@ struct holds_more_types {
     std::nullptr_t nothing;
     std::vector<std::byte> bytes;
     std::array<std::string, 2> names;
+};
+
+struct holds_optional_variant_and_map {
+    std::optional<std::string> absent;
+    std::optional<std::string> present;
+    std::variant<std::uint8_t, std::string> choice;
+    std::map<std::string, std::uint16_t> named;
 };
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
@@ -176,4 +186,21 @@ TEST_CASE("another library reads the tag of RFC 8746 for each element type of a 
     CHECK(the_tag_that_the_other_library_reads<std::int64_t>() == 79);
     CHECK(the_tag_that_the_other_library_reads<float>() == 85);
     CHECK(the_tag_that_the_other_library_reads<double>() == 86);
+}
+
+// An empty optional is null and a full one is its value; a variant is an array of its index and its value; a
+// map with texts as keys is a pair of a table and a CBOR map. The four members stand after their four entries.
+TEST_CASE("another library reads an optional, a variant and a map of what cbor::schema wrote")
+{
+    std::vector<std::uint8_t> encoded;
+    cbor::schema::encode(encoded, holds_optional_variant_and_map{{}, "here", std::string{"chosen"}, {{"a", 5}, {"bc", 6}}});
+    const nlohmann::json read = read_by_the_other_library(encoded);
+    REQUIRE(read.size() == 8);
+    CHECK(read[4].is_null());
+    CHECK(read[5] == "here");
+    CHECK(read[6] == nlohmann::json::array({1, "chosen"}));
+    REQUIRE(read[7].size() == 2);
+    REQUIRE(read[7][1].is_object());
+    CHECK(read[7][1]["a"] == 5);
+    CHECK(read[7][1]["bc"] == 6);
 }

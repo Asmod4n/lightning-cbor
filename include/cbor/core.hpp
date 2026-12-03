@@ -25,6 +25,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(WITH_UTF8CHECKS)
@@ -136,6 +137,11 @@ template <array T> struct views_in<T> : views_in<std::ranges::range_value_t<T>> 
 };
 template <map T>
 struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
+};
+
+template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {
+};
+template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
 };
 
 template <class T> inline constexpr bool holds_a_view = views_in<T>::value;
@@ -264,6 +270,7 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 }
 
 inline constexpr const char *text_is_not_utf8 = "cbor: a std::u8string holds a text that is not UTF-8";
+inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
 inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
 
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
@@ -794,6 +801,7 @@ constexpr auto data_item_of(double value) noexcept
 template <byte B, class A> struct growing_sink {
     std::vector<B, A> &destination;
     bool has_invalid_utf8 = false;
+    bool has_a_variant_with_no_value = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
         destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
@@ -805,6 +813,7 @@ template <byte B> struct fixed_sink {
     std::size_t size = 0;
     bool is_too_small = false;
     bool has_invalid_utf8 = false;
+    bool has_a_variant_with_no_value = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
         if (is_too_small || destination.size() - size < std::ranges::size(bytes)) [[unlikely]] {

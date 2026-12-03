@@ -86,6 +86,26 @@ inline constexpr bool is_a_schema_type<std::vector<E, A>> =
     std::same_as<E, std::byte> || (!std::same_as<E, bool> && is_a_schema_type<E>);
 template <class E, std::size_t N> inline constexpr bool is_a_schema_type<std::array<E, N>> = is_a_schema_type<E>;
 
+template <class T> inline constexpr bool is_a_variant = false;
+template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
+
+// An optional is null or its value, so the value itself must not be null or an optional.
+template <class T>
+inline constexpr bool is_a_schema_type<std::optional<T>> = is_a_schema_type<T> && !is_an_optional<T> && !schema_null<T>;
+// The index of the alternative stands on the wire as a uint8.
+template <class... Ts>
+inline constexpr bool is_a_schema_type<std::variant<Ts...>> =
+    (is_a_schema_type<Ts> && ...) && std::in_range<std::uint8_t>(sizeof...(Ts));
+// A NaN breaks the order that a sorted map requires, and 0.0 and -0.0 are two keys on the wire and one in
+// C++, so a key is no floating-point number.
+template <map T>
+inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_type> &&
+                                            is_a_schema_type<typename T::mapped_type> &&
+                                            !floating_point<typename T::key_type>;
+
+template <class T>
+concept map_of_fixed_pairs = map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
+
 // A std::vector or a std::array whose elements have a dynamic size: a pair of a table of offsets and the
 // elements.
 template <class T>
@@ -788,6 +808,178 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return next;
 }
 
+// An optional is null or the item of its value. Which of the two stands there is data, so both modes compare
+// the first byte with null.
+template <bool types_are_checked, byte B, class T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span<const B> encoded, Report &report)
+{
+    const std::size_t left = at.remaining();
+    const std::span<const B> rest = split_at(std::move(at), left).front;
+    front_and_rest<B> initial = split_at(start_at(rest), rfc8949::size_of_initial_byte);
+    if (!initial.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) {
+        value.reset();
+        return std::move(initial.rest);
+    }
+    return read_schema<types_are_checked>(start_at(rest), value.emplace(), encoded, report);
+}
+
+inline constexpr std::size_t size_of_the_heads_of_a_variant =
+    rfc8949::size_of_initial_byte + rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
+inline constexpr std::size_t place_of_the_index_of_a_variant = rfc8949::size_of_initial_byte;
+
+// A variant is an array of two: the index of its alternative as a uint8, and the item of the alternative.
+// The index selects the read that runs, so both modes refuse an index that the type does not have.
+template <bool types_are_checked, byte B, class... Ts, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded, Report &report)
+{
+    const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads_of_a_variant);
+    if (!heads.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    const std::span<const B, size_of_the_heads_of_a_variant> all =
+        heads.front.template first<size_of_the_heads_of_a_variant>();
+    if constexpr (types_are_checked) {
+        if (byte_at<0>(all) != initial_byte_of_an_array_of_dynamic_elements ||
+            byte_at<place_of_the_index_of_a_variant>(all) != head_of<std::uint8_t>()) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    const std::size_t index = argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(all);
+    if (index >= sizeof...(Ts)) [[unlikely]] {
+        report(errc::value_out_of_range, place + place_of_the_index_of_a_variant);
+        return {};
+    }
+    cursor<B> next = std::move(heads.rest);
+    const auto the_alternative_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        if (index != I)
+            return false;
+        next = read_schema<types_are_checked>(std::move(next), value.template emplace<I>(), encoded, report);
+        return true;
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        static_cast<void>((the_alternative_is_read(std::in_place_index<I>) || ...));
+    }(std::index_sequence_for<Ts...>{});
+    return next;
+}
+
+// A map of pairs of fixed size is a CBOR map whose pair i stands at a product. Any other map is a pair of a
+// table of offsets and the CBOR map, as an array of dynamic elements is; both modes demand that each key
+// starts where the pair before it ended. A key that the map already holds is refused in both modes.
+template <bool types_are_checked, byte B, map T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    using key_type = typename T::key_type;
+    using mapped_type = typename T::mapped_type;
+    value.clear();
+    if constexpr (map_of_fixed_pairs<T>) {
+        constexpr std::size_t size_of_the_key = encoded_size_of<key_type>();
+        constexpr std::size_t size_of_the_mapped = encoded_size_of<mapped_type>();
+        constexpr std::size_t size_of_a_pair = size_of_the_key + size_of_the_mapped;
+        std::uint32_t count = 0;
+        cursor<B> after_the_head =
+            read_a_count_of_four_bytes<types_are_checked, major_type::map>(std::move(at), count, encoded, report);
+        if (!after_the_head) [[unlikely]]
+            return {};
+        const std::size_t place = encoded.size() - after_the_head.remaining();
+        front_and_rest<B> content = split_at(std::move(after_the_head),
+                                             saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_a_pair}));
+        if (!content.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        for (const auto bytes : content.front | std::views::chunk(size_of_a_pair)) {
+            const std::span<const B> of_the_pair{bytes};
+            const std::span<const B, size_of_a_pair> pair = of_the_pair.template first<size_of_a_pair>();
+            const std::size_t place_of_the_pair =
+                place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_pair.begin()));
+            key_type key{};
+            if (!load_the_fixed_part<types_are_checked>(pair.template first<size_of_the_key>(), key, place_of_the_pair,
+                                                        report)) [[unlikely]]
+                return {};
+            const auto [position, is_new] = value.try_emplace(std::move(key));
+            if (!is_new) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_pair);
+                return {};
+            }
+            if (!load_the_fixed_part<types_are_checked>(pair.template last<size_of_the_mapped>(), position->second,
+                                                        place_of_the_pair + size_of_the_key, report)) [[unlikely]]
+                return {};
+        }
+        return std::move(content.rest);
+    } else {
+        const std::size_t remaining_at_the_start = at.remaining();
+        [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+        front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
+        if (!initial.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        if constexpr (types_are_checked) {
+            if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
+                report(errc::incorrect_type, place);
+                return {};
+            }
+        }
+        std::uint32_t count = 0;
+        cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+            std::move(initial.rest), count, encoded, report);
+        if (!after_the_count) [[unlikely]]
+            return {};
+        const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
+        front_and_rest<B> table = split_at(std::move(after_the_count),
+                                           saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset}));
+        if (!table.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
+        std::uint32_t count_of_pairs = 0;
+        cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::map>(
+            std::move(table.rest), count_of_pairs, encoded, report);
+        if (!next) [[unlikely]]
+            return {};
+        if constexpr (types_are_checked) {
+            if (count_of_pairs != count) [[unlikely]] {
+                report(errc::incorrect_type, place_of_the_second_count);
+                return {};
+            }
+        }
+        for (const auto bytes : table.front | std::views::chunk(size_of_an_offset)) {
+            const std::span<const B> of_the_entry{bytes};
+            const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
+            const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
+            const std::size_t start_of_the_key = remaining_at_the_start - next.remaining();
+            if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_key) [[unlikely]] {
+                report(errc::incorrect_type,
+                       place_of_the_table +
+                           static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
+                return {};
+            }
+            const std::size_t place_of_the_key = encoded.size() - next.remaining();
+            key_type key{};
+            next = read_schema<types_are_checked>(std::move(next), key, encoded, report);
+            if (!next) [[unlikely]]
+                return {};
+            const auto [position, is_new] = value.try_emplace(std::move(key));
+            if (!is_new) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_key);
+                return {};
+            }
+            next = read_schema<types_are_checked>(std::move(next), position->second, encoded, report);
+            if (!next) [[unlikely]]
+                return {};
+        }
+        return next;
+    }
+}
+
 // Both modes demand that each dynamic member starts where the bytes before it ended.
 template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
@@ -857,6 +1049,30 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
             (add_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
         return sum;
+    } else if constexpr (is_an_optional<T>) {
+        return value ? size_of_the_encoding(*value) : std::uint64_t{rfc8949::size_of_initial_byte};
+    } else if constexpr (is_a_variant<T>) {
+        std::uint64_t of_the_alternative = 0;
+        const auto take_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (value.index() == I)
+                of_the_alternative = size_of_the_encoding(*std::get_if<I>(&value));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (take_the_alternative(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<std::variant_size_v<T>>{});
+        return saturating_add(std::uint64_t{size_of_the_heads_of_a_variant}, of_the_alternative);
+    } else if constexpr (map_of_fixed_pairs<T>) {
+        return saturating_add(std::uint64_t{size_of_an_offset},
+                              saturating_mul(std::uint64_t{value.size()},
+                                             std::uint64_t{encoded_size_of<typename T::key_type>() +
+                                                           encoded_size_of<typename T::mapped_type>()}));
+    } else if constexpr (map<T>) {
+        const std::uint64_t heads_and_table =
+            saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                           saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+        return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &pair) {
+            return saturating_add(sum, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
+        });
     } else if constexpr (typed_vector<T>) {
         return saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
                               saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(typename T::value_type)}));
@@ -910,6 +1126,47 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.put(fixed);
             (put_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
+    } else if constexpr (is_an_optional<T>) {
+        if (value)
+            put_schema(sink, *value);
+        else
+            sink.put(data_item_of(nullptr));
+    } else if constexpr (is_a_variant<T>) {
+        if (value.valueless_by_exception()) [[unlikely]] {
+            sink.has_a_variant_with_no_value = true;
+            return;
+        }
+        sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+        sink.put(data_item_of(saturating_cast<std::uint8_t>(value.index())));
+        const auto put_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (value.index() == I)
+                put_schema(sink, *std::get_if<I>(&value));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (put_the_alternative(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<std::variant_size_v<T>>{});
+    } else if constexpr (map_of_fixed_pairs<T>) {
+        sink.put(head_in_native_width(major_type::map, saturating_cast<std::uint32_t>(value.size())));
+        for (const auto &pair : value) {
+            sink.put(encoded(pair.first));
+            sink.put(encoded(pair.second));
+        }
+    } else if constexpr (map<T>) {
+        const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
+        sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+        sink.put(head_in_native_width(major_type::array, count));
+        std::uint64_t offset =
+            saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
+                           saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+        for (const auto &pair : value) {
+            sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+            offset = saturating_add(offset, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
+        }
+        sink.put(head_in_native_width(major_type::map, count));
+        for (const auto &pair : value) {
+            put_schema(sink, pair.first);
+            put_schema(sink, pair.second);
+        }
     } else if constexpr (typed_vector<T>) {
         using E = typename T::value_type;
         sink.put(tag_head_of_a_typed_array<E>);
@@ -972,13 +1229,20 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         value = V{};
         return decode_result{at, ec};
     };
-    if constexpr (K == Path.count) {
+    if constexpr (K == Path.count && !(is_an_optional<Current> && !is_an_optional<V>)) {
         static_assert(is_read_as<Current, V>, "cbor: the value has the type of the member that the path names");
         report_of_the_error report;
         const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
         if (!end) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
         return {place, errc{}};
+    } else if constexpr (is_an_optional<Current>) {
+        front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
+        if (!initial.rest) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
+            return failed(errc::path_not_found, place);
+        return read_at_the_schema_path<types_are_checked, Path, K, typename Current::value_type>(item, encoded, value);
     } else if constexpr (Path.segments[K].is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
         constexpr std::size_t I = index_of_the_member<Current>(
@@ -1153,7 +1417,8 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
-/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8.
+/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that
+/// holds no value.
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
@@ -1163,6 +1428,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
     detail::put_schema(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);
+    if (sink.has_a_variant_with_no_value) [[unlikely]]
+        detail::throw_invalid_argument(detail::variant_holds_no_value);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
     return {sink.size, errc{}};
@@ -1170,7 +1437,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 
 /// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
 /// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
-/// for a `std::u8string` whose content is not UTF-8; `destination` then holds what it held before.
+/// for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that holds no value;
+/// `destination` then holds what it held before.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
@@ -1182,6 +1450,10 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
     if (sink.has_invalid_utf8) [[unlikely]] {
         destination.resize(size_before);
         detail::throw_invalid_argument(detail::text_is_not_utf8);
+    }
+    if (sink.has_a_variant_with_no_value) [[unlikely]] {
+        destination.resize(size_before);
+        detail::throw_invalid_argument(detail::variant_holds_no_value);
     }
 }
 

@@ -6,6 +6,12 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <new>
+#include <stdexcept>
+#include <flat_map>
+#include <unordered_map>
+#include <optional>
+#include <map>
 #include <memory>
 #include <algorithm>
 #include <span>
@@ -934,4 +940,158 @@ TEST_CASE("the checked mode refuses another tag and a length that holds no whole
     CHECK(read);
     CHECK(read.offset == spliced.size());
     CHECK(bounds_only.values.size() == 1);
+}
+
+namespace
+{
+
+struct holds_optionals {
+    std::optional<std::uint32_t> number;
+    std::optional<std::string> text;
+    std::optional<point> place;
+    std::uint8_t after;
+    std::vector<std::optional<std::int16_t>> list;
+    constexpr bool operator==(const holds_optionals &) const = default;
+};
+
+// An optional is null or its value. The compiler runs the round trip and every cut for a struct with each
+// optional full and for one with each optional empty.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_optionals{7, "ab", point{-1, 2}, 9, {std::int16_t{-3}, std::nullopt}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_optionals{{}, {}, {}, 9, {}}));
+
+// A path goes through an optional that holds a value, also where the optional is its last member and the
+// value is no optional, and finds nothing behind an optional that is empty.
+constexpr bool a_path_goes_through_an_optional()
+{
+    std::vector<char> full, empty;
+    cbor::schema::encode(full, holds_optionals{7, "ab", point{-1, 2}, 9, {std::int16_t{-3}, std::nullopt}});
+    cbor::schema::encode(empty, holds_optionals{{}, {}, {}, 9, {}});
+    std::int16_t y = 0, no_y = 5;
+    std::optional<std::uint32_t> number, no_number = 3;
+    std::string_view text;
+    std::optional<std::int16_t> second = std::int16_t{1};
+    auto r1 = cbor::schema::path_at<holds_optionals, "$.place.y">(full, y);
+    auto r2 = cbor::schema::path_at<holds_optionals, "$.number">(full, number);
+    auto r3 = cbor::schema::path_at<holds_optionals, "$.text">(full, text);
+    auto r4 = cbor::schema::path_at<holds_optionals, "$.list[1]">(full, second);
+    auto r5 = cbor::schema::path_at<holds_optionals, "$.place.y">(empty, no_y);
+    auto r6 = cbor::schema::path_at<holds_optionals, "$.number">(empty, no_number);
+    return r1 && r2 && r3 && r4 && y == 2 && number == 7U && text == "ab" && !second && !r5 &&
+           r5.ec == cbor::errc::path_not_found && no_y == 0 && r6 && !no_number;
+}
+static_assert(a_path_goes_through_an_optional());
+
+struct holds_variants {
+    std::variant<std::uint8_t, std::string, point, std::monostate> one;
+    std::vector<std::variant<bool, double>> many;
+    constexpr bool operator==(const holds_variants &) const = default;
+};
+struct holds_a_variant_of_two {
+    std::variant<std::uint8_t, std::string> one;
+    std::vector<std::variant<bool, double>> many;
+    constexpr bool operator==(const holds_a_variant_of_two &) const = default;
+};
+
+// A variant is its index and the item of its alternative. The compiler runs the round trip and every cut for
+// each alternative.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::uint8_t{200}, {true, 1.5}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::string{"ab"}, {}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{point{-1, 2}, {false}}));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::monostate{}, {}}));
+
+struct holds_maps {
+    std::map<std::uint16_t, point> fixed;
+    std::map<std::string, std::vector<std::string>> dynamic;
+    std::unordered_map<std::uint32_t, std::string> hashed;
+    std::flat_map<std::int8_t, std::uint8_t> flat;
+    bool operator==(const holds_maps &) const = default;
+};
+struct holds_a_fixed_map {
+    std::map<std::uint16_t, std::uint16_t> pairs;
+    bool operator==(const holds_a_fixed_map &) const = default;
+};
+struct holds_a_dynamic_map {
+    std::map<std::string, std::uint16_t> pairs;
+    bool operator==(const holds_a_dynamic_map &) const = default;
+};
+
+}
+
+// The declaration says that both modes refuse an index that the type does not have, because the index
+// selects the read that runs. The message comes from a variant of four alternatives.
+TEST_CASE("an index of a variant that the type does not have is refused in both modes")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_variants{point{-1, 2}, {}});
+    holds_a_variant_of_two checked{std::string{"kept"}, {true}}, trusted{std::string{"kept"}, {true}};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::decode_trusted(encoded, trusted);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::value_out_of_range);
+    CHECK(second.ec == cbor::errc::value_out_of_range);
+    // The variant stands after the head of the struct and its two entries, and its index after its own head.
+    CHECK(first.offset == 1 + 2 * size_of_a_count + 1);
+    CHECK(checked == holds_a_variant_of_two{});
+    CHECK(trusted == holds_a_variant_of_two{});
+}
+
+// A map of the standard library is no constant expression at C++23, so the maps run as a test: a map of
+// fixed pairs, a map with texts, a hashed map and a flat map, each full and each empty.
+TEST_CASE("each kind of map comes back, and every cut of its bytes fails in both modes")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_maps{
+        {{1, {2, -3}}, {65535, {0, 0}}},
+        {{"a", {"x", ""}}, {"", {}}, {"longer key", {"y"}}},
+        {{7, "seven"}, {70000, ""}},
+        {{std::int8_t{-1}, std::uint8_t{1}}, {std::int8_t{2}, std::uint8_t{0}}}}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_maps{}));
+}
+
+// The declaration says that a key that the map already holds is refused in both modes. The second pair of
+// each message gets the bytes of the first pair, so the test holds no byte.
+TEST_CASE("a repeated key of a map is refused in both modes")
+{
+    SUBCASE("in a map of pairs of fixed size")
+    {
+        std::vector<std::byte> encoded;
+        cbor::schema::encode(encoded, holds_a_fixed_map{{{1, 10}, {2, 20}}});
+        // The head of the struct, its entry and the head of the map; a pair is two numbers of three bytes.
+        const std::size_t place_of_the_pairs = 1 + size_of_a_count + size_of_a_count;
+        const std::size_t size_of_a_pair = 3 + 3;
+        std::ranges::copy(std::span{encoded}.subspan(place_of_the_pairs, size_of_a_pair),
+                          std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
+        holds_a_fixed_map checked{{{9, 9}}}, trusted{{{9, 9}}};
+        auto first = cbor::schema::decode(encoded, checked);
+        auto second = cbor::schema::decode_trusted(encoded, trusted);
+        CHECK_FALSE(first);
+        CHECK_FALSE(second);
+        CHECK(first.ec == cbor::errc::duplicate_key);
+        CHECK(second.ec == cbor::errc::duplicate_key);
+        CHECK(first.offset == place_of_the_pairs + size_of_a_pair);
+        CHECK(checked.pairs.empty());
+        CHECK(trusted.pairs.empty());
+    }
+    SUBCASE("in a map with texts as keys")
+    {
+        std::vector<std::byte> encoded;
+        cbor::schema::encode(encoded, holds_a_dynamic_map{{{"a", 10}, {"b", 20}}});
+        // The head of the struct, its entry, the head of the pair, a count, two entries, a count; a pair is a
+        // text of one byte and a number of three bytes.
+        const std::size_t place_of_the_pairs = 1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_a_count;
+        const std::size_t size_of_a_pair = size_of_a_count + 1 + 3;
+        std::ranges::copy(std::span{encoded}.subspan(place_of_the_pairs, size_of_a_pair),
+                          std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
+        holds_a_dynamic_map checked{{{"kept", 9}}}, trusted{{{"kept", 9}}};
+        auto first = cbor::schema::decode(encoded, checked);
+        auto second = cbor::schema::decode_trusted(encoded, trusted);
+        CHECK_FALSE(first);
+        CHECK_FALSE(second);
+        CHECK(first.ec == cbor::errc::duplicate_key);
+        CHECK(second.ec == cbor::errc::duplicate_key);
+        CHECK(first.offset == place_of_the_pairs + size_of_a_pair);
+        CHECK(checked.pairs.empty());
+        CHECK(trusted.pairs.empty());
+    }
 }
