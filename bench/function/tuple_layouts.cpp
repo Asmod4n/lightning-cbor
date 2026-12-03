@@ -8,7 +8,8 @@
 //   this layout would do.
 // _decode reads every element and checks each head; _decode_trusted checks only the bounds. _last_text reads
 // only the note: as_a_struct through its entry in the table, in_order past the items before it.
-// Each row reads the messages of one buffer of COLD_BYTES bytes, one after the other. The rows of one binary
+// Each row reads the same count of messages, which lie one after the other in one buffer of about COLD_BYTES
+// bytes. The rows of one binary
 // are compared with each other; commit a and commit b are the same commit.
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
@@ -53,12 +54,15 @@ record the_record(std::uint32_t i)
             "a note of some length", 1.5 + i};
 }
 
-std::size_t size_of_the_buffer()
+// The count of messages that fills COLD_BYTES in the layout in order; both layouts hold this count, so every
+// row reads the same records.
+constexpr std::size_t bytes_of_a_message_in_order = 60;
+std::size_t count_of_messages()
 {
     char const *const given = std::getenv("COLD_BYTES");
     if (given == nullptr)
         throw std::logic_error("bench: COLD_BYTES is not set");
-    return static_cast<std::size_t>(std::stoull(std::string{given}));
+    return static_cast<std::size_t>(std::stoull(std::string{given})) / bytes_of_a_message_in_order;
 }
 
 void append_in_order(std::vector<std::byte> &to, const record &value)
@@ -75,7 +79,8 @@ void append_in_order(std::vector<std::byte> &to, const record &value)
 template <class Append> std::vector<std::byte> a_buffer_of_messages(Append append)
 {
     std::vector<std::byte> all;
-    for (std::uint32_t i = 0; all.size() < size_of_the_buffer(); ++i)
+    const std::size_t count = count_of_messages();
+    for (std::uint32_t i = 0; i < count; ++i)
         append(all, the_record(i));
     return all;
 }
