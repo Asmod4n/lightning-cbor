@@ -14,6 +14,8 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -63,6 +65,11 @@ struct holds_optional_variant_and_map {
     std::optional<std::string> present;
     std::variant<std::uint8_t, std::string> choice;
     std::map<std::string, std::uint16_t> named;
+};
+
+struct holds_a_pair_and_a_tuple {
+    std::pair<std::uint16_t, std::string> named;
+    std::tuple<std::string, bool, std::string> mixed;
 };
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
@@ -203,4 +210,16 @@ TEST_CASE("another library reads an optional, a variant and a map of what cbor::
     REQUIRE(read[7][1].is_object());
     CHECK(read[7][1]["a"] == 5);
     CHECK(read[7][1]["bc"] == 6);
+}
+
+// A std::pair and a std::tuple are arrays of their elements in the order of the declaration, so the other
+// library gives the elements back at the index that std::get takes.
+TEST_CASE("another library reads the elements of a pair and of a tuple in their order")
+{
+    std::vector<std::uint8_t> encoded;
+    cbor::schema::encode(encoded, holds_a_pair_and_a_tuple{{7, "a"}, {"b", true, "c"}});
+    const nlohmann::json read = read_by_the_other_library(encoded);
+    REQUIRE(read.size() == 4);
+    CHECK(read[2] == nlohmann::json::array({7, "a"}));
+    CHECK(read[3] == nlohmann::json::array({"b", true, "c"}));
 }

@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -142,6 +143,11 @@ struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value ||
 template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {
 };
 template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
+};
+template <class First, class Second>
+struct views_in<std::pair<First, Second>> : std::bool_constant<views_in<First>::value || views_in<Second>::value> {
+};
+template <class... Ts> struct views_in<std::tuple<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
 };
 
 template <class T> inline constexpr bool holds_a_view = views_in<T>::value;

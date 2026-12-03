@@ -17,6 +17,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -1094,4 +1096,75 @@ TEST_CASE("a repeated key of a map is refused in both modes")
         CHECK(checked.pairs.empty());
         CHECK(trusted.pairs.empty());
     }
+}
+
+namespace
+{
+
+struct holds_tuples {
+    std::pair<std::uint16_t, std::string> named;
+    std::tuple<std::string, std::int8_t, std::vector<std::uint16_t>, std::string, double> mixed;
+    std::pair<std::uint8_t, bool> fixed;
+    std::tuple<> none;
+    std::vector<std::pair<std::string, std::uint8_t>> list;
+    constexpr bool operator==(const holds_tuples &) const = default;
+};
+struct holds_a_pair {
+    std::pair<std::uint16_t, std::string> named;
+};
+struct holds_a_tuple_of_three {
+    std::tuple<std::uint16_t, std::string, std::uint8_t> named;
+    constexpr bool operator==(const holds_a_tuple_of_three &) const = default;
+};
+
+constexpr holds_tuples some_tuples()
+{
+    return {{7, "ab"}, {"c", std::int8_t{-2}, {1, 65535}, "de", 1.5}, {200, true}, {}, {{"x", 1}, {"", 2}}};
+}
+
+// A std::pair and a std::tuple are an array of their elements in the order of the declaration. The compiler
+// runs the round trip and every cut; it has a limit of steps, so the value is small.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_a_tuple_of_three{{7, "a", 200}}));
+
+// An index of a path selects the element that std::get selects, also behind a text and a container of numbers,
+// and from the end when it is negative.
+constexpr bool a_path_reads_an_element_of_a_tuple()
+{
+    std::vector<char> encoded;
+    cbor::schema::encode(encoded, some_tuples());
+    std::string_view second_of_the_pair, fourth, of_the_list;
+    std::uint16_t first_of_the_pair = 0, number = 0;
+    double last = 0;
+    bool flag = false;
+    auto r1 = cbor::schema::path_at<holds_tuples, "$.named[0]">(encoded, first_of_the_pair);
+    auto r2 = cbor::schema::path_at<holds_tuples, "$.named[1]">(encoded, second_of_the_pair);
+    auto r3 = cbor::schema::path_at<holds_tuples, "$.mixed[3]">(encoded, fourth);
+    auto r4 = cbor::schema::path_at_trusted<holds_tuples, "$.mixed[-1]">(encoded, last);
+    auto r5 = cbor::schema::path_at<holds_tuples, "$.mixed[2][1]">(encoded, number);
+    auto r6 = cbor::schema::path_at<holds_tuples, "$.fixed[1]">(encoded, flag);
+    auto r7 = cbor::schema::path_at<holds_tuples, "$.list[0][0]">(encoded, of_the_list);
+    return r1 && r2 && r3 && r4 && r5 && r6 && r7 && first_of_the_pair == 7 && second_of_the_pair == "ab" &&
+           fourth == "de" && last == 1.5 && number == 65535 && flag && of_the_list == "x";
+}
+static_assert(a_path_reads_an_element_of_a_tuple());
+
+}
+
+TEST_CASE("a pair and a tuple come back, and every cut of their bytes fails in both modes")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(some_tuples()));
+    CHECK(a_path_reads_an_element_of_a_tuple());
+}
+
+// The declaration of the checked mode says that it compares each head. A pair of two is no tuple of three.
+TEST_CASE("a pair where a tuple of three stands is refused by the checked mode")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_a_pair{{7, "ab"}});
+    holds_a_tuple_of_three value{{9, "kept", 9}};
+    auto r = cbor::schema::decode(encoded, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == 1 + size_of_a_count);
+    CHECK(value == holds_a_tuple_of_three{});
 }

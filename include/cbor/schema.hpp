@@ -74,7 +74,11 @@ constexpr bool every_member_has_a_fixed_size(std::index_sequence<I...>) noexcept
 {
     return (has_a_fixed_size<type_of_member<I, T>> && ...);
 }
-template <structure T>
+// A struct of the user, a std::pair or a std::tuple: a type with members that have a count and types.
+template <class T>
+concept record = structure<T> || is_a_pair_or_a_tuple<T>;
+
+template <record T>
 inline constexpr bool has_a_fixed_size<T> =
     every_member_has_a_fixed_size<T>(std::make_index_sequence<count_of_members<T>>{});
 
@@ -116,12 +120,17 @@ constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 {
     return (is_a_schema_type<type_of_member<I, T>> && ...);
 }
-template <structure T>
+template <record T>
 inline constexpr bool is_a_schema_type<T> =
     every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
+
+// A std::pair or a std::tuple with an element of dynamic size: an array of its elements in the order of
+// their declaration, with no table. A bench showed this layout to be the faster one for a few elements.
+template <class T>
+concept tuple_in_order = is_a_pair_or_a_tuple<T> && !has_a_fixed_size<T>;
 
 template <class T>
 concept schema_struct_of_fixed_size = schema_struct<T> && has_a_fixed_size<T>;
@@ -291,7 +300,7 @@ template <class T> constexpr std::size_t size_of_the_head_of_the_array() noexcep
 
 // The head of the array, the fixed members and the jump table of a struct: the bytes whose places the
 // compiler knows.
-template <structure T> constexpr std::size_t size_of_the_fixed_part() noexcept
+template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
 {
     const auto every_member = std::make_index_sequence<count_of_members<T>>{};
     return size_of_the_head_of_the_array<T>() + sum_of_the_sizes_of_fixed_members<T>(every_member) +
@@ -980,6 +989,61 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     }
 }
 
+template <class T>
+inline constexpr std::size_t size_of_the_head_of_a_tuple = head_in_shortest_form(major_type::array, count_of_members<T>).size;
+
+template <bool types_are_checked, byte B, tuple_in_order T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::size_t size = size_of_the_head_of_a_tuple<T>;
+    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> head = split_at(std::move(at), size);
+    if (!head.rest) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    if constexpr (types_are_checked) {
+        const heads_are_compared<B, size> heads{head.front.template first<size>()};
+        if (!heads(array_of<count_of_members<T>>{}, place_at<0>{})) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    cursor<B> next = std::move(head.rest);
+    const auto the_element_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        next = read_schema<types_are_checked>(std::move(next), member<I>(value), encoded, report);
+        return static_cast<bool>(next);
+    };
+    const bool every_element_is_read = [&]<std::size_t... I>(std::index_sequence<I...>) {
+        return (the_element_is_read(std::in_place_index<I>) && ...);
+    }(std::make_index_sequence<count_of_members<T>>{});
+    if (!every_element_is_read) [[unlikely]]
+        return {};
+    return next;
+}
+
+// The cursor after the item of a T, with a check of its bounds and of nothing else. It passes an item whose
+// size is fixed or stands in its head.
+template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcept
+{
+    if constexpr (has_a_fixed_size<T>) {
+        return split_at(std::move(at), encoded_size_of<T>()).rest;
+    } else {
+        static_assert(string<T> || typed_vector<T> || (is_a_vector<T> && has_a_fixed_size<std::ranges::range_value_t<T>>),
+                      "cbor: a path does not pass an element of this type in a std::pair or a std::tuple yet");
+        constexpr std::size_t place_of_the_count = typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : 0;
+        constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
+        constexpr std::size_t size_of_one =
+            string<T> || typed_vector<T> ? 1 : size_among_the_fixed_members<std::ranges::range_value_t<T>>();
+        front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads);
+        if (!heads.rest) [[unlikely]]
+            return {};
+        const std::uint32_t count =
+            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front.template first<size_of_the_heads>());
+        return split_at(std::move(heads.rest), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest;
+    }
+}
+
 // Both modes demand that each dynamic member starts where the bytes before it ended.
 template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
@@ -1039,6 +1103,12 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
         return encoded_size_of<T>();
     } else if constexpr (string<T>) {
         return saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
+    } else if constexpr (tuple_in_order<T>) {
+        std::uint64_t sum = size_of_the_head_of_a_tuple<T>;
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            ((sum = saturating_add(sum, size_of_the_encoding(member<I>(value)))), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+        return sum;
     } else if constexpr (structure<T>) {
         std::uint64_t sum = size_of_the_fixed_part<T>();
         const auto add_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
@@ -1105,6 +1175,11 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 #endif
         sink.put(head_in_native_width(major_type_of<T>, saturating_cast<std::uint32_t>(value.size())));
         sink.put(value);
+    } else if constexpr (tuple_in_order<T>) {
+        sink.put(head_in_shortest_form(major_type::array, count_of_members<T>).used());
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (put_schema(sink, member<I>(value)), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
     } else if constexpr (structure<T>) {
         std::array<std::byte, size_of_the_fixed_part<T>()> fixed{};
         store<T, 0>(std::span{fixed}, value);
@@ -1243,6 +1318,33 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
             return failed(errc::path_not_found, place);
         return read_at_the_schema_path<types_are_checked, Path, K, typename Current::value_type>(item, encoded, value);
+    } else if constexpr (is_a_pair_or_a_tuple<Current>) {
+        static_assert(!Path.segments[K].is_a_name,
+                      "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
+        constexpr std::size_t count_of_the_elements = count_of_members<Current>;
+        constexpr std::uint64_t index_from_the_start =
+            count_of_elements_before(Path.segments[K].index, count_of_the_elements);
+        static_assert(index_from_the_start < count_of_the_elements,
+                      "cbor: the std::pair or the std::tuple has no element at the index of the path");
+        constexpr std::size_t I = static_cast<std::size_t>(index_from_the_start);
+        constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
+        front_and_rest<B> head = split_at(start_at(item), size_of_the_head);
+        if (!head.rest) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        if constexpr (types_are_checked) {
+            const heads_are_compared<B, size_of_the_head> heads{head.front.template first<size_of_the_head>()};
+            if (!heads(array_of<count_of_the_elements>{}, place_at<0>{})) [[unlikely]]
+                return failed(errc::incorrect_type, place);
+        }
+        cursor<B> next = std::move(head.rest);
+        [&]<std::size_t... J>(std::index_sequence<J...>) {
+            ((next = skip_schema<type_of_member<J, Current>>(std::move(next))), ...);
+        }(std::make_index_sequence<I>{});
+        if (!next) [[unlikely]]
+            return failed(errc::unexpected_end, encoded.size());
+        const std::size_t left = next.remaining();
+        return read_at_the_schema_path<types_are_checked, Path, K + 1, type_of_member<I, Current>>(
+            split_at(std::move(next), left).front, encoded, value);
     } else if constexpr (Path.segments[K].is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
         constexpr std::size_t I = index_of_the_member<Current>(
