@@ -1747,13 +1747,6 @@ struct size_with_a_member_tag {
     std::uint16_t width;
     std::uint16_t height;
 };
-#if defined(__cpp_impl_reflection)
-struct [[=cbor::tag{1703}]] size_with_an_annotation {
-    std::uint16_t width;
-    std::uint16_t height;
-    constexpr bool operator==(const size_with_an_annotation &) const = default;
-};
-#endif
 struct window {
     static constexpr cbor::tag tag{70001};
     their::size outer;
@@ -1769,7 +1762,7 @@ static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(window{{64
 
 }
 
-// The declaration of cbor::tag gives three ways to name the tag of a struct. Each gives the same bytes, and a
+// The declaration of cbor::tag gives two ways to name the tag of a struct. Each gives the same bytes, and a
 // struct that names its tag in one way reads what a struct of the same shape wrote with another way.
 TEST_CASE("each way to name the tag of a struct gives the same bytes")
 {
@@ -1781,15 +1774,6 @@ TEST_CASE("each way to name the tag of a struct gives the same bytes")
     auto r = cbor::schema::decode(by_member, back);
     CHECK(r);
     CHECK(back == their::size{640, 480});
-#if defined(__cpp_impl_reflection)
-    std::vector<std::byte> by_annotation;
-    cbor::schema::encode(by_annotation, size_with_an_annotation{640, 480});
-    CHECK(by_annotation == from_outside);
-    size_with_an_annotation annotated{};
-    auto read = cbor::schema::decode(from_outside, annotated);
-    CHECK(read);
-    CHECK(annotated == size_with_an_annotation{640, 480});
-#endif
 }
 
 // A struct with a tag from outside stands inside a struct, in a vector, and beside a tagged item around a

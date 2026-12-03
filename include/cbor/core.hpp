@@ -60,9 +60,9 @@ concept byte = std::same_as<B, std::byte> || std::same_as<B, unsigned char> || s
 template <class R>
 concept range_of_bytes = std::ranges::contiguous_range<R> && byte<std::ranges::range_value_t<R>>;
 
-/// The number of a tag (RFC 8949, section 3.4). A struct or a class names its own tag in one of three ways. A
-/// static member: `static constexpr cbor::tag tag{1703};`. An annotation, where the compiler has reflection:
-/// `struct [[=cbor::tag{1703}]] point { ... };`. From outside the type: a specialisation of `cbor::tag_of`.
+/// The number of a tag (RFC 8949, section 3.4). A struct or a class names its own tag in one of two ways. A
+/// static member: `static constexpr cbor::tag tag{1703};`. From outside the type: a specialisation of
+/// `cbor::tag_of`.
 struct tag {
     std::uint64_t number;
     constexpr bool operator==(const tag &) const = default;
