@@ -152,6 +152,20 @@ TEST_CASE("a path reads a negative integer key and no byte after its item")
     CHECK(negative);
     CHECK(text == "minus three");
 
+    // The key zero is an unsigned integer, and the key minus one is the first negative one.
+    std::vector<std::byte> around_zero;
+    cbor::structs::encode(around_zero, std::map<std::int32_t, std::string>{{-1, "minus one"}, {0, "zero"}, {1, "one"}});
+    auto zero = cbor::at_path<"$[0]">(around_zero, text);
+    CHECK(zero);
+    CHECK(text == "zero");
+    auto minus_one = cbor::at_path<"$[-1]">(around_zero, text);
+    CHECK(minus_one);
+    CHECK(text == "minus one");
+    auto no_such_key = cbor::at_path<"$[2]">(around_zero, text);
+    CHECK_FALSE(no_such_key);
+    CHECK(no_such_key.ec == cbor::errc::path_not_found);
+    text = "minus three";
+
     // The first value ends before the second pair, so a cut of the second pair does not reach the read.
     const std::size_t size_of_the_second_text = 1 + std::string_view{"five"}.size();
     auto cut = cbor::at_path<"$[-3]">(std::span{encoded}.first(encoded.size() - size_of_the_second_text), text);

@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -162,7 +163,22 @@ TEST_CASE("a float takes a double only with no loss")
     CHECK(good);
     CHECK(std::bit_cast<std::uint32_t>(value) == std::bit_cast<std::uint32_t>(1.5F));
 
-    for (const double lossy : {1.1, 1.0e300, -1.0e300}) {
+    // An infinity and the greatest float have a float of the same value, with either sign.
+    const double greatest = std::numeric_limits<float>::max();
+    for (const double kept : {std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
+                              greatest, -greatest}) {
+        CAPTURE(kept);
+        std::vector<std::byte> encoded;
+        cbor::structs::encode(encoded, kept);
+        float narrow = 7;
+        auto r = cbor::structs::decode(encoded, narrow);
+        CHECK(r);
+        CHECK(static_cast<double>(narrow) == kept);
+    }
+
+    // The next double above the greatest float has no float.
+    const double above = std::nextafter(greatest, std::numeric_limits<double>::infinity());
+    for (const double lossy : {1.1, 1.0e300, -1.0e300, above, -above}) {
         CAPTURE(lossy);
         std::vector<std::byte> encoded;
         cbor::structs::encode(encoded, lossy);

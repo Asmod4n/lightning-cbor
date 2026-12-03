@@ -112,24 +112,39 @@ TEST_CASE("another tag is refused by the checked mode and passed by the trusted 
 // the encode of an int32, whose item replaces the item of the date.
 TEST_CASE("a count of days outside of the calendar is refused by the checked mode, and the trusted mode gives a date")
 {
-    std::vector<std::byte> encoded, number;
-    cbor::schema::encode(encoded, holds_a_date{a_date(2000, 1, 1)});
-    cbor::schema::encode(number, holds_an_int32{{std::numeric_limits<std::int32_t>::min()}});
-    // The head of the struct; the tag of a date has two bytes and the tag 1705 has three; an int32 has five.
-    const std::size_t place_of_the_days = size_of_the_tag_head + 1 + 2;
-    const std::size_t place_of_the_number = size_of_the_tag_head + 1 + 3;
-    const std::size_t size_of_an_int32 = 5;
-    std::ranges::copy(std::span{number}.subspan(place_of_the_number, size_of_an_int32),
-                      std::span{encoded}.subspan(place_of_the_days).begin());
-    holds_a_date checked{a_date(1999, 9, 9)}, trusted{};
-    auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::unverified_decode(encoded, trusted);
-    CHECK_FALSE(first);
-    CHECK(first.ec == cbor::errc::value_out_of_range);
-    CHECK(first.offset == place_of_the_days);
-    CHECK(second);
-    CHECK(trusted.day.ok());
-    CHECK(trusted.day == std::chrono::year::min() / std::chrono::January / 1);
+    // The first and the last date that the type holds, as counts of days (the calendar of the C++ standard).
+    const std::chrono::year_month_day first_date = std::chrono::year::min() / std::chrono::January / 1;
+    const std::chrono::year_month_day last_date = std::chrono::year::max() / std::chrono::December / 31;
+    const auto days_of = [](std::chrono::year_month_day date) {
+        return static_cast<std::int32_t>(std::chrono::sys_days{date}.time_since_epoch().count());
+    };
+    struct outside {
+        std::int32_t days;
+        std::chrono::year_month_day nearest;
+    };
+    // The least int32, and the one day before the first date and after the last one.
+    for (const outside &one : {outside{std::numeric_limits<std::int32_t>::min(), first_date},
+                               outside{days_of(first_date) - 1, first_date}, outside{days_of(last_date) + 1, last_date}}) {
+        CAPTURE(one.days);
+        std::vector<std::byte> encoded, number;
+        cbor::schema::encode(encoded, holds_a_date{a_date(2000, 1, 1)});
+        cbor::schema::encode(number, holds_an_int32{{one.days}});
+        // The head of the struct; the tag of a date has two bytes and the tag 1705 has three; an int32 has five.
+        const std::size_t place_of_the_days = size_of_the_tag_head + 1 + 2;
+        const std::size_t place_of_the_number = size_of_the_tag_head + 1 + 3;
+        const std::size_t size_of_an_int32 = 5;
+        std::ranges::copy(std::span{number}.subspan(place_of_the_number, size_of_an_int32),
+                          std::span{encoded}.subspan(place_of_the_days).begin());
+        holds_a_date checked{a_date(1999, 9, 9)}, trusted{};
+        auto first = cbor::schema::decode(encoded, checked);
+        auto second = cbor::schema::unverified_decode(encoded, trusted);
+        CHECK_FALSE(first);
+        CHECK(first.ec == cbor::errc::value_out_of_range);
+        CHECK(first.offset == place_of_the_days);
+        CHECK(second);
+        CHECK(trusted.day.ok());
+        CHECK(trusted.day == one.nearest);
+    }
 }
 
 // The declaration of encode says that a date that is no date of the calendar throws std::invalid_argument, and
