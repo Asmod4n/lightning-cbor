@@ -18,6 +18,7 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <exception>
 #include <span>
 #include <stdexcept>
@@ -25,6 +26,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -143,6 +145,10 @@ struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value ||
 template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {
 };
 template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
+};
+template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {
+};
+template <class K, class H, class E, class A> struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {
 };
 template <class First, class Second>
 struct views_in<std::pair<First, Second>> : std::bool_constant<views_in<First>::value || views_in<Second>::value> {

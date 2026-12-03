@@ -16,7 +16,12 @@
 #include <memory>
 #include <algorithm>
 #include <span>
+#if __has_include(<stdfloat>)
+#include <stdfloat>
+#endif
+#include <set>
 #include <string>
+#include <unordered_set>
 #include <string_view>
 #include <utility>
 #include <tuple>
@@ -1513,3 +1518,142 @@ TEST_CASE("an index of the run time outside of its container is path_not_found i
     CHECK(first);
     CHECK(number == 10);
 }
+
+namespace
+{
+
+struct holds_sets {
+    std::set<std::uint16_t> numbers;
+    std::set<std::string> texts;
+    std::unordered_set<std::int32_t> hashed;
+    std::vector<std::set<std::uint8_t>> many;
+    std::uint8_t after;
+    bool operator==(const holds_sets &) const = default;
+};
+struct holds_a_set_of_numbers {
+    std::set<std::uint16_t> numbers;
+    bool operator==(const holds_a_set_of_numbers &) const = default;
+};
+struct holds_a_set_of_texts {
+    std::set<std::string> texts;
+    bool operator==(const holds_a_set_of_texts &) const = default;
+};
+struct holds_an_array_of_items {
+    std::vector<color> numbers;
+};
+
+}
+
+// A set of the standard library is no constant expression at C++23, so the sets run as a test: a set of
+// numbers, a set of texts, a hashed set and sets in an array, each full and each empty.
+TEST_CASE("each kind of set comes back, and every cut of its bytes fails in both modes")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+        holds_sets{{1, 2, 65535}, {"a", "", "longer text"}, {-1, 0, 70000}, {{1, 2}, {}, {3}}, 9}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_sets{}));
+}
+
+// The specification of sets says that a set with an element twice is not valid. The second element of each
+// message gets the bytes of the first, so the test holds no byte.
+TEST_CASE("an element that a set already holds is refused in both modes")
+{
+    SUBCASE("in a set of numbers")
+    {
+        std::vector<std::byte> encoded;
+        cbor::schema::encode(encoded, holds_a_set_of_numbers{{1, 2}});
+        // The head of the struct, its entry, the tag of a set and the head of the array; a number has three bytes.
+        const std::size_t size_of_the_tag = 3;
+        const std::size_t place_of_the_elements = 1 + size_of_a_count + size_of_the_tag + size_of_a_count;
+        const std::size_t size_of_an_element = 3;
+        std::ranges::copy(std::span{encoded}.subspan(place_of_the_elements, size_of_an_element),
+                          std::span{encoded}.subspan(place_of_the_elements + size_of_an_element).begin());
+        holds_a_set_of_numbers checked{{9}}, unverified{{9}};
+        auto first = cbor::schema::decode(encoded, checked);
+        auto second = cbor::schema::unverified_decode(encoded, unverified);
+        CHECK_FALSE(first);
+        CHECK_FALSE(second);
+        CHECK(first.ec == cbor::errc::duplicate_key);
+        CHECK(second.ec == cbor::errc::duplicate_key);
+        CHECK(first.offset == place_of_the_elements + size_of_an_element);
+        CHECK(checked.numbers.empty());
+        CHECK(unverified.numbers.empty());
+    }
+    SUBCASE("in a set of texts")
+    {
+        std::vector<std::byte> encoded;
+        cbor::schema::encode(encoded, holds_a_set_of_texts{{"a", "b"}});
+        // The head of the struct, its entry, the head of the pair, a count, two entries, the tag of a set and
+        // a count; a text of one byte has six bytes.
+        const std::size_t size_of_the_tag = 3;
+        const std::size_t place_of_the_elements =
+            1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_the_tag + size_of_a_count;
+        const std::size_t size_of_an_element = size_of_a_count + 1;
+        std::ranges::copy(std::span{encoded}.subspan(place_of_the_elements, size_of_an_element),
+                          std::span{encoded}.subspan(place_of_the_elements + size_of_an_element).begin());
+        holds_a_set_of_texts checked{{"kept"}}, unverified{{"kept"}};
+        auto first = cbor::schema::decode(encoded, checked);
+        auto second = cbor::schema::unverified_decode(encoded, unverified);
+        CHECK_FALSE(first);
+        CHECK_FALSE(second);
+        CHECK(first.ec == cbor::errc::duplicate_key);
+        CHECK(second.ec == cbor::errc::duplicate_key);
+        CHECK(first.offset == place_of_the_elements + size_of_an_element);
+        CHECK(checked.texts.empty());
+        CHECK(unverified.texts.empty());
+    }
+}
+
+// The declaration of the checked mode says that it compares each head, and the tag of a set is one. An array
+// of items with no tag is no set.
+TEST_CASE("an array with no tag of a set is refused by the checked mode")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_an_array_of_items{{color::red, color::green}});
+    struct holds_a_set_of_colors {
+        std::set<color> numbers;
+    } value{{color::green}};
+    auto r = cbor::schema::decode(encoded, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == 1 + size_of_a_count);
+    CHECK(value.numbers.empty());
+}
+
+#if defined(__STDCPP_FLOAT16_T__)
+namespace
+{
+
+struct holds_half_precision {
+    std::float16_t one;
+    std::vector<std::float16_t> many;
+    std::array<std::float16_t, 2> two;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_half_precision &) const = default;
+};
+
+// A std::float16_t is a half-precision number of CBOR: three bytes as a member, two bytes as an element of a
+// typed array.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+    holds_half_precision{1.5F16, {-0.25F16, 65504.0F16}, {0.0F16, -65504.0F16}, 9}));
+
+}
+
+// A NaN of half precision keeps its sign and its payload, because the read and the write take its bits.
+TEST_CASE("a half-precision number comes back with its bits")
+{
+    const std::uint16_t nan_with_a_payload = 0xfe05;
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_half_precision{std::bit_cast<std::float16_t>(nan_with_a_payload), {}, {}, 1});
+    holds_half_precision back{};
+    auto r = cbor::schema::decode(encoded, back);
+    REQUIRE(r);
+    CHECK(std::bit_cast<std::uint16_t>(back.one) == nan_with_a_payload);
+    // The head of the struct, then a half-precision number of three bytes, two as a typed array (a tag of two
+    // bytes, a head of one byte and four bytes), a uint8 of two bytes, the entry and an empty typed array.
+    CHECK(encoded.size() == 1 + 3 + (2 + 1 + 4) + 2 + size_of_a_count + (2 + size_of_a_count));
+    std::float16_t second{};
+    auto by_path = cbor::schema::at_path<holds_half_precision, "$.two[{}]">(encoded, second, 1);
+    CHECK(by_path);
+    CHECK(second == 0.0F16);
+}
+#endif

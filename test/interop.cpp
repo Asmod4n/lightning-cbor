@@ -7,11 +7,13 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <variant>
 #include <optional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -70,6 +72,17 @@ struct holds_optional_variant_and_map {
 struct holds_a_pair_and_a_tuple {
     std::pair<std::uint16_t, std::string> named;
     std::tuple<std::string, bool, std::string> mixed;
+};
+
+struct tagged_point {
+    static constexpr cbor::tag tag{1703};
+    std::uint16_t x;
+    std::uint16_t y;
+};
+struct holds_tags {
+    tagged_point point;
+    std::chrono::year_month_day day;
+    std::set<std::uint16_t> numbers;
 };
 
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
@@ -222,4 +235,20 @@ TEST_CASE("another library reads the elements of a pair and of a tuple in their 
     REQUIRE(read.size() == 4);
     CHECK(read[2] == nlohmann::json::array({7, "a"}));
     CHECK(read[3] == nlohmann::json::array({"b", true, "c"}));
+}
+
+// A tag changes nothing of its content for a plain decoder: with its tag handler set to ignore, the other
+// library gives the content of each tagged item back: the struct as its array, the date as its days since
+// 1970-01-01 and the set as its array. The other library refuses the tags 0 to 5 with any handler, so it does
+// not read a std::chrono::sys_seconds, which is tag 1; that tag has no check by another library here.
+TEST_CASE("another library reads the content of each tagged item of what cbor::schema wrote")
+{
+    std::vector<std::uint8_t> encoded;
+    cbor::schema::encode(encoded, holds_tags{{3, 4}, std::chrono::year{1970} / std::chrono::January / 11, {7, 65535}});
+    const nlohmann::json read =
+        nlohmann::json::from_cbor(encoded, true, true, nlohmann::json::cbor_tag_handler_t::ignore);
+    REQUIRE(read.size() == 4);
+    CHECK(read[0] == nlohmann::json::array({3, 4}));
+    CHECK(read[1] == 10);
+    CHECK(read[3] == nlohmann::json::array({7, 65535}));
 }

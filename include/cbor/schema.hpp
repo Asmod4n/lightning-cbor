@@ -243,6 +243,27 @@ inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_typ
                                             is_a_schema_type<typename T::mapped_type> &&
                                             !schema_floating<typename T::key_type>;
 
+// A set of the standard library whose insert says whether the element is new. A set over a sorted
+// container is not taken: a fill of one element at a time takes quadratic time for an input in descending
+// order.
+template <class T>
+concept schema_set = requires(T &value, typename T::key_type key) {
+    requires std::same_as<typename T::key_type, typename T::value_type>;
+    { value.insert(std::move(key)).second } -> std::convertible_to<bool>;
+    value.clear();
+    value.size();
+} && !requires { typename T::container_type; } && !map<T>;
+
+template <schema_set T>
+inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_type> && !schema_floating<typename T::key_type>;
+
+template <class T>
+concept set_of_fixed_elements = schema_set<T> && has_a_fixed_size<typename T::key_type>;
+
+// Tag 258 marks an array as a mathematical finite set (the CBOR sets specification, refs/cbor-sets.txt).
+inline constexpr std::uint64_t tag_of_a_set = 258;
+inline constexpr std::size_t size_of_the_tag_head_of_a_set = head_in_shortest_form(major_type::tag, tag_of_a_set).size;
+
 template <class T>
 concept map_of_fixed_pairs = map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
 
@@ -1126,6 +1147,129 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
     return next;
 }
 
+// A set is tag 258 on an array. With elements of fixed size the tag stands first; with elements of dynamic
+// size the set is a pair of a table of offsets and the tagged array, as an array of dynamic elements is. An
+// element that the set already holds is refused in both modes.
+template <bool types_are_checked, byte B, schema_set T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    using element_type = typename T::key_type;
+    const std::size_t remaining_at_the_start = at.remaining();
+    [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+    value.clear();
+    const auto after_the_tag_of_a_set = [&](cursor<B> from) -> cursor<B> {
+        [[maybe_unused]] const std::size_t place_of_the_tag = encoded.size() - from.remaining();
+        front_and_rest<B> tag = split_at(std::move(from), size_of_the_tag_head_of_a_set);
+        if (!tag.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        if constexpr (types_are_checked) {
+            const heads_are_compared<B, size_of_the_tag_head_of_a_set> heads{
+                tag.front.template first<size_of_the_tag_head_of_a_set>()};
+            if (!heads(tag_head_with<tag_of_a_set>{}, place_at<0>{})) [[unlikely]] {
+                report(errc::incorrect_type, place_of_the_tag);
+                return {};
+            }
+        }
+        return std::move(tag.rest);
+    };
+    if constexpr (set_of_fixed_elements<T>) {
+        constexpr std::size_t size = encoded_size_of<element_type>();
+        cursor<B> after_the_tag = after_the_tag_of_a_set(std::move(at));
+        if (!after_the_tag) [[unlikely]]
+            return {};
+        std::uint32_t count = 0;
+        cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+            std::move(after_the_tag), count, encoded, report);
+        if (!after_the_head) [[unlikely]]
+            return {};
+        const std::size_t place_of_the_elements = encoded.size() - after_the_head.remaining();
+        front_and_rest<B> content =
+            split_at(std::move(after_the_head), saturating_mul(std::uint64_t{count}, std::uint64_t{size}));
+        if (!content.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        for (const auto bytes : content.front | std::views::chunk(size)) {
+            const std::span<const B> of_the_element{bytes};
+            const std::size_t place_of_the_element =
+                place_of_the_elements +
+                static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
+            element_type element{};
+            if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
+                                                        place_of_the_element, report)) [[unlikely]]
+                return {};
+            if (!value.insert(std::move(element)).second) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_element);
+                return {};
+            }
+        }
+        return std::move(content.rest);
+    } else {
+        front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
+        if (!initial.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        if constexpr (types_are_checked) {
+            if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
+                report(errc::incorrect_type, place);
+                return {};
+            }
+        }
+        std::uint32_t count = 0;
+        cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+            std::move(initial.rest), count, encoded, report);
+        if (!after_the_count) [[unlikely]]
+            return {};
+        const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
+        front_and_rest<B> table = split_at(std::move(after_the_count),
+                                           saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset}));
+        if (!table.rest) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
+        cursor<B> at_the_second_count = after_the_tag_of_a_set(std::move(table.rest));
+        if (!at_the_second_count) [[unlikely]]
+            return {};
+        [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - at_the_second_count.remaining();
+        std::uint32_t count_of_elements = 0;
+        cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+            std::move(at_the_second_count), count_of_elements, encoded, report);
+        if (!next) [[unlikely]]
+            return {};
+        if constexpr (types_are_checked) {
+            if (count_of_elements != count) [[unlikely]] {
+                report(errc::incorrect_type, place_of_the_second_count);
+                return {};
+            }
+        }
+        for (const auto bytes : table.front | std::views::chunk(size_of_an_offset)) {
+            const std::span<const B> of_the_entry{bytes};
+            const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
+            const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
+            const std::size_t start_of_the_element = remaining_at_the_start - next.remaining();
+            if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_element) [[unlikely]] {
+                report(errc::incorrect_type,
+                       place_of_the_table +
+                           static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
+                return {};
+            }
+            const std::size_t place_of_the_element = encoded.size() - next.remaining();
+            element_type element{};
+            next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
+            if (!next) [[unlikely]]
+                return {};
+            if (!value.insert(std::move(element)).second) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_element);
+                return {};
+            }
+        }
+        return next;
+    }
+}
+
 // A map of pairs of fixed size is a CBOR map whose pair i stands at a product. Any other map is a pair of a
 // table of offsets and the CBOR map, as an array of dynamic elements is; both modes demand that each key
 // starts where the pair before it ended. A key that the map already holds is refused in both modes.
@@ -1371,6 +1515,17 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
         return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &pair) {
             return saturating_add(sum, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
         });
+    } else if constexpr (set_of_fixed_elements<T>) {
+        return saturating_add(std::uint64_t{size_of_the_tag_head_of_a_set + size_of_an_offset},
+                              saturating_mul(std::uint64_t{value.size()},
+                                             std::uint64_t{encoded_size_of<typename T::key_type>()}));
+    } else if constexpr (schema_set<T>) {
+        const std::uint64_t heads_and_table =
+            saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
+                           saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+        return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &element) {
+            return saturating_add(sum, size_of_the_encoding(element));
+        });
     } else if constexpr (typed_vector<T>) {
         return saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
                               saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(typename T::value_type)}));
@@ -1472,6 +1627,28 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         for (const auto &pair : value) {
             put_schema(sink, pair.first);
             put_schema(sink, pair.second);
+        }
+    } else if constexpr (schema_set<T>) {
+        const auto count = head_in_native_width(major_type::array, saturating_cast<std::uint32_t>(value.size()));
+        if constexpr (set_of_fixed_elements<T>) {
+            sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
+            sink.put(count);
+            for (const auto &element : value)
+                sink.put(encoded(element));
+        } else {
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+            sink.put(count);
+            std::uint64_t offset = saturating_add(
+                std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
+                saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+            for (const auto &element : value) {
+                sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+                offset = saturating_add(offset, size_of_the_encoding(element));
+            }
+            sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
+            sink.put(count);
+            for (const auto &element : value)
+                put_schema(sink, element);
         }
     } else if constexpr (typed_vector<T>) {
         using E = typename T::value_type;
@@ -1593,9 +1770,10 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
             (pass_the_last_dynamic_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
         return end;
-    } else if constexpr (map_of_fixed_pairs<T> || string<T> || typed_vector<T> ||
+    } else if constexpr (map_of_fixed_pairs<T> || set_of_fixed_elements<T> || string<T> || typed_vector<T> ||
                          (is_a_vector<T> && has_a_fixed_size<std::ranges::range_value_t<T>>)) {
-        constexpr std::size_t place_of_the_count = typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : 0;
+        constexpr std::size_t place_of_the_count =
+            typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : (schema_set<T> ? size_of_the_tag_head_of_a_set : 0);
         constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
         constexpr std::size_t size_of_one = [] {
             if constexpr (string<T> || typed_vector<T>)
@@ -1622,7 +1800,9 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
             heads.front.template first<size_before_the_table_of_an_array>());
         const std::uint64_t size_of_the_table = saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset});
         if (count == 0)
-            return split_at(std::move(heads.rest), size_of_an_offset).rest;
+            return split_at(std::move(heads.rest),
+                            size_of_an_offset + (schema_set<T> ? size_of_the_tag_head_of_a_set : 0))
+                .rest;
         front_and_rest<B> last_entry = split_at(
             start_at(bytes_from(item, saturating_add(std::uint64_t{size_before_the_table_of_an_array},
                                                      size_of_the_table - size_of_an_offset))),
