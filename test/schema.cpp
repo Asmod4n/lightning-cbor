@@ -1384,3 +1384,132 @@ TEST_CASE("a write of a date that the calendar does not have throws")
     CHECK(fixed.size() == 1);
     CHECK(dynamic.size() == 1);
 }
+
+namespace
+{
+
+struct holds_containers_for_an_index {
+    std::vector<car> cars;
+    std::vector<std::uint16_t> numbers;
+    std::array<std::int32_t, 3> three;
+    std::array<point, 2> points;
+    std::vector<std::vector<std::string>> rows;
+    constexpr bool operator==(const holds_containers_for_an_index &) const = default;
+};
+
+constexpr holds_containers_for_an_index some_containers()
+{
+    return {{{"A", 1, {}, {1, 2, true}, "a", 1}, {"B", 2, {{17, 2.5F, true}}, {3, 4, false}, "b", 2}, {"C", 3, {}, {5, 6, true}, "c", 3}},
+            {10, 20, 30, 40},
+            {-1, 0, 1},
+            {{{1, 2}, {3, 4}}},
+            {{"x"}, {}, {"y", "z"}}};
+}
+
+// A pair of braces in the brackets of a path takes its index from an argument of the call. For each element
+// of each kind of container, the read with the index as an argument gives what the full value holds, with an
+// index from the start and with an index from the end.
+constexpr bool an_index_of_the_run_time_reads_each_element()
+{
+    const holds_containers_for_an_index value = some_containers();
+    std::vector<char> encoded;
+    cbor::schema::encode(encoded, value);
+    using root = holds_containers_for_an_index;
+    for (std::size_t i = 0; i < value.cars.size(); ++i) {
+        std::uint32_t cc = 0;
+        std::string_view make;
+        const std::int64_t from_the_end = static_cast<std::int64_t>(i) - static_cast<std::int64_t>(value.cars.size());
+        auto r1 = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(encoded, cc, i);
+        auto r2 = cbor::schema::unverified_at_path<root, "$.cars[{}].make">(encoded, make, from_the_end);
+        if (!r1 || !r2 || cc != value.cars[i].motor.cc || make != value.cars[i].make)
+            return false;
+    }
+    for (std::size_t i = 0; i < value.numbers.size(); ++i) {
+        std::uint16_t number = 0;
+        auto r = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, i);
+        if (!r || number != value.numbers[i])
+            return false;
+    }
+    for (std::uint8_t i = 0; i < value.three.size(); ++i) {
+        std::int32_t number = 7;
+        auto r = cbor::schema::at_path<root, "$.three[{}]">(encoded, number, i);
+        if (!r || number != value.three[i])
+            return false;
+    }
+    for (int i = 0; i < 2; ++i) {
+        std::int16_t y = 0;
+        auto r = cbor::schema::at_path<root, "$.points[{}].y">(encoded, y, i);
+        if (!r || y != value.points[static_cast<std::size_t>(i)].y)
+            return false;
+    }
+    std::string_view last;
+    auto two = cbor::schema::at_path<root, "$.rows[{}][{}]">(encoded, last, 2U, -1);
+    auto mixed = cbor::schema::at_path<root, "$.rows[2][{}]">(encoded, last, 1);
+    return two && mixed && last == "z";
+}
+static_assert(an_index_of_the_run_time_reads_each_element());
+
+template <class Root, class Index> concept takes_one_index = requires(const std::vector<std::byte> &encoded, std::uint16_t &value, Index index) {
+    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value, index);
+};
+template <class Root> concept takes_no_index = requires(const std::vector<std::byte> &encoded, std::uint16_t &value) {
+    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value);
+};
+template <class Root> concept takes_two_indices = requires(const std::vector<std::byte> &encoded, std::uint16_t &value) {
+    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value, 1, 2);
+};
+// The declaration says that a count of indices that is not the count of pairs of braces does not compile, and
+// an index is an integer: no bool, no character and no floating-point number.
+static_assert(takes_one_index<holds_containers_for_an_index, std::size_t> &&
+              takes_one_index<holds_containers_for_an_index, std::int8_t>);
+static_assert(!takes_no_index<holds_containers_for_an_index> && !takes_two_indices<holds_containers_for_an_index>);
+static_assert(!takes_one_index<holds_containers_for_an_index, bool> &&
+              !takes_one_index<holds_containers_for_an_index, char> &&
+              !takes_one_index<holds_containers_for_an_index, double>);
+
+}
+
+// An index of the caller meets a count of the message. The first index outside, from the start and from the
+// end, the least and the greatest integer and an index into an empty container name no element.
+TEST_CASE("an index of the run time outside of its container is path_not_found in both modes")
+{
+    std::vector<std::byte> encoded, empty;
+    cbor::schema::encode(encoded, some_containers());
+    cbor::schema::encode(empty, holds_containers_for_an_index{});
+    using root = holds_containers_for_an_index;
+    CHECK(an_index_of_the_run_time_reads_each_element());
+    for (const std::int64_t outside : {std::int64_t{4}, std::int64_t{-5}, std::numeric_limits<std::int64_t>::min(),
+                                       std::numeric_limits<std::int64_t>::max()}) {
+        CAPTURE(outside);
+        std::uint16_t number = 7;
+        std::int32_t of_the_array = 7;
+        auto r1 = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, outside);
+        auto r2 = cbor::schema::unverified_at_path<root, "$.numbers[{}]">(encoded, number, outside);
+        auto r3 = cbor::schema::at_path<root, "$.three[{}]">(encoded, of_the_array, outside);
+        CHECK_FALSE(r1);
+        CHECK_FALSE(r2);
+        CHECK_FALSE(r3);
+        CHECK(r1.ec == cbor::errc::path_not_found);
+        CHECK(r2.ec == cbor::errc::path_not_found);
+        CHECK(r3.ec == cbor::errc::path_not_found);
+        CHECK(number == 0);
+        CHECK(of_the_array == 0);
+    }
+    std::uint32_t cc = 7;
+    auto greatest = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(encoded, cc, std::numeric_limits<std::uint64_t>::max());
+    CHECK_FALSE(greatest);
+    CHECK(greatest.ec == cbor::errc::path_not_found);
+    for (const int index : {0, -1}) {
+        auto of_nothing = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(empty, cc, index);
+        CHECK_FALSE(of_nothing);
+        CHECK(of_nothing.ec == cbor::errc::path_not_found);
+    }
+    // The last and the first element, counted from the end.
+    std::uint16_t number = 0;
+    auto last = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, -1);
+    CHECK(last);
+    CHECK(number == 40);
+    auto first = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, -4);
+    CHECK(first);
+    CHECK(number == 10);
+}

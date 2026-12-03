@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <limits>
 #include <vector>
 
 namespace
@@ -156,4 +157,39 @@ TEST_CASE("a path reads a negative integer key and no byte after its item")
     auto cut = cbor::at_path<"$[-3]">(std::span{encoded}.first(encoded.size() - size_of_the_second_text), text);
     CHECK(cut);
     CHECK(text == "minus three");
+}
+
+// The reader of any CBOR takes an index from an argument of the call too, where the query holds a pair of
+// braces: for an element of an array, from the start and from the end, and the read fails for an index
+// that names no element.
+TEST_CASE("a pair of braces in a path takes its index from an argument of the call")
+{
+    const std::vector<std::vector<std::string>> rows{{"a", "b", "c"}, {}, {"d", "e"}};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, rows);
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        for (std::size_t column = 0; column < rows[row].size(); ++column) {
+            std::string value;
+            auto r = cbor::at_path<"$[{}][{}]">(encoded, value, row, column);
+            CHECK(r);
+            CHECK(value == rows[row][column]);
+        }
+    }
+    std::string value;
+    auto last = cbor::at_path<"$[{}][{}]">(encoded, value, -1, -1);
+    CHECK(last);
+    CHECK(value == "e");
+    auto with_a_written_index = cbor::at_path<"$[0][{}]">(encoded, value, 2);
+    CHECK(with_a_written_index);
+    CHECK(value == "c");
+    for (const std::int64_t outside : {std::int64_t{3}, std::int64_t{-4}, std::numeric_limits<std::int64_t>::min()}) {
+        value = "kept";
+        auto r = cbor::at_path<"$[0][{}]">(encoded, value, outside);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::path_not_found);
+        CHECK(value.empty());
+    }
+    auto greatest = cbor::at_path<"$[{}]">(encoded, value, std::numeric_limits<std::uint64_t>::max());
+    CHECK_FALSE(greatest);
+    CHECK(greatest.ec == cbor::errc::path_not_found);
 }
