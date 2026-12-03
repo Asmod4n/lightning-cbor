@@ -127,24 +127,17 @@ inline constexpr bool is_a_schema_type<T> =
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
 
-// The layout of a struct with a member of dynamic size. With a jump table: the fixed members, one offset for
-// each dynamic member, the dynamic members. With none: the members in the order of their declaration. Both
-// forms stand here until a measurement decides between them.
-inline constexpr bool a_struct_has_a_jump_table = true;
-
-// A type of dynamic size that is an array of its members in the order of their declaration, with no table:
-// a std::pair, a std::tuple, and a struct where structs have no jump table.
+// A std::pair or a std::tuple with an element of dynamic size: an array of its elements in the order of
+// their declaration, with no table. A bench showed this layout to be the faster one for a few elements, and
+// the layout with a jump table to be the faster one for a struct of many members.
 template <class T>
-concept tuple_in_order = (is_a_pair_or_a_tuple<T> || (structure<T> && !a_struct_has_a_jump_table)) && !has_a_fixed_size<T>;
+concept tuple_in_order = is_a_pair_or_a_tuple<T> && !has_a_fixed_size<T>;
 
 template <class T>
 concept schema_struct_of_fixed_size = schema_struct<T> && has_a_fixed_size<T>;
 
 template <class T>
 concept schema_struct_of_dynamic_size = schema_struct<T> && !has_a_fixed_size<T>;
-
-template <class T>
-concept struct_with_a_jump_table = structure<T> && !has_a_fixed_size<T> && a_struct_has_a_jump_table;
 
 template <std::size_t Count> struct array_of {
 };
@@ -1031,7 +1024,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 }
 
 // Both modes demand that each dynamic member starts where the bytes before it ended.
-template <bool types_are_checked, byte B, struct_with_a_jump_table T, class Report>
+template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = size_of_the_fixed_part<T>();
@@ -1416,19 +1409,14 @@ constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::sp
         if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
             return failed(errc::path_not_found, place);
         return read_at_the_schema_path<types_are_checked, Path, K, typename Current::value_type>(item, encoded, value);
-    } else if constexpr (is_a_pair_or_a_tuple<Current> || tuple_in_order<Current>) {
+    } else if constexpr (is_a_pair_or_a_tuple<Current>) {
+        static_assert(!Path.segments[K].is_a_name,
+                      "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
-        constexpr std::size_t I = [] {
-            if constexpr (structure<Current>)
-                return index_of_the_member<Current>(
-                    Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
-            else
-                return static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count_of_the_elements));
-        }();
-        static_assert(structure<Current> ? Path.segments[K].is_a_name : !Path.segments[K].is_a_name,
-                      "cbor: a name of the path selects a member of a struct, and an index an element of a std::pair or "
-                      "of a std::tuple");
-        static_assert(I < count_of_the_elements, "cbor: the type has no member or element that the path names");
+        constexpr std::size_t I =
+            static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count_of_the_elements));
+        static_assert(I < count_of_the_elements,
+                      "cbor: the std::pair or the std::tuple has no element at the index of the path");
         constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
         front_and_rest<B> head = split_at(start_at(item), size_of_the_head);
         if (!head.rest) [[unlikely]]

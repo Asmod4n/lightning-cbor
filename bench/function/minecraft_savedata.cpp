@@ -12,7 +12,7 @@
 //     seen_credits, which the declaration puts behind the inventory, the ender items and three optional
 //     entities; read_last_member reads the last bool of the recipe book, the last member of a player.
 // Each row handles as many copies of the one message as fill COLD_BYTES, each copy in a block of its own.
-// Commit a and commit b differ in the layout of a struct; each binary reads what its own commit wrote.
+// Each binary reads what its own commit wrote.
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
