@@ -350,7 +350,7 @@ constexpr decode_result decode(const R &encoded, T &value)
 /// Reads the first data item of `encoded` into `value`, which then points into `encoded`. A temporary that
 /// owns its bytes does not compile as `encoded`: the view would outlive it.
 template <range_of_bytes R, detail::data_item T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<R>)
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);

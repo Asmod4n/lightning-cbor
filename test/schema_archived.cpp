@@ -41,7 +41,8 @@ TEST_CASE("a struct with tagged structs and a tag around a tag comes back, and a
 }
 
 // clang ends a constant expression after a fixed count of steps, and the tag of each struct adds steps. So
-// g++ proves these three values at compile time, and every compiler runs them here.
+// g++ proves these three values at compile time, and clang runs them here.
+#if defined(__clang__)
 TEST_CASE("the values that one compiler does not prove at compile time come back, and every cut fails")
 {
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
@@ -49,6 +50,7 @@ TEST_CASE("the values that one compiler does not prove at compile time come back
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_tagged_structs{{-1, 2}, {"n", 3}, {{4, -5}}, 6}));
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(window{{640, 480}, {{1, 2}, {3, 4}}, "t", {{8}}}));
 }
+#endif
 
 static_assert(an_archived_struct_holds_the_bytes_of_the_encode_and_gives_each_member());
 

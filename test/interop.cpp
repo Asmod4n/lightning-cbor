@@ -1,17 +1,21 @@
-// A second CBOR library reads what this library wrote. nlohmann/json is a plain decoder: it knows nothing of
-// the types of this library, so what it gives back is what any decoder gets.
+// A second CBOR library reads what this library wrote, and this library reads what the second one wrote.
+// nlohmann/json is a plain decoder and encoder: it knows nothing of the types of this library.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <variant>
 #include <optional>
+#include <limits>
 #include <map>
 #include <set>
 #include <span>
@@ -289,5 +293,144 @@ TEST_CASE("another library reads the bytes of an archived struct")
     CHECK(read[0] == 70000);
     CHECK(read[1][1] == -128);
     CHECK(read[3] == -9000000000);
+}
+
+namespace
+{
+
+struct read_from_the_other_library {
+    std::uint64_t in_the_head;
+    std::uint64_t of_one_byte;
+    std::uint64_t of_two_bytes;
+    std::uint64_t of_four_bytes;
+    std::uint64_t of_eight_bytes;
+    std::int64_t negative;
+    double of_single_precision;
+    double of_double_precision;
+    bool yes;
+    bool no;
+    std::nullptr_t nothing;
+    std::string text;
+    std::vector<std::string> texts;
+    std::map<std::string, std::int64_t> nested;
+    std::optional<std::uint32_t> absent;
+};
+
+// The read passes the value of a key that the struct does not have. Arrays inside arrays show that the pass
+// does not use the stack once for each level.
+nlohmann::json arrays_inside_arrays(std::size_t depth)
+{
+    nlohmann::json value = nlohmann::json::array();
+    for (std::size_t level = 0; level < depth; ++level)
+        value = nlohmann::json::array({std::move(value)});
+    return value;
+}
+
+struct three_numbers {
+    double not_a_number;
+    double greatest;
+    double least;
+};
+
+std::vector<std::byte> written_by_the_other_library(const nlohmann::json &value)
+{
+    const std::vector<std::uint8_t> written = nlohmann::json::to_cbor(value);
+    std::vector<std::byte> bytes(written.size());
+    std::ranges::transform(written, bytes.begin(), [](std::uint8_t from) { return std::byte{from}; });
+    return bytes;
+}
+
+}
+
+// The other library writes each integer in its shortest form, a float in 32 bits where that keeps the value,
+// and the keys in its own order. cbor::structs::decode reads all of it into the widest types, finds each
+// member by its name, passes a key that the struct does not have, and leaves an optional empty for a key that
+// the message does not have.
+TEST_CASE("cbor::structs reads a map that another library wrote")
+{
+    const nlohmann::json value{{"in_the_head", 23},
+                               {"of_one_byte", 255},
+                               {"of_two_bytes", 65535},
+                               {"of_four_bytes", 4294967295U},
+                               {"of_eight_bytes", 18446744073709551615U},
+                               {"negative", -9000000000},
+                               {"of_single_precision", 1.5},
+                               {"of_double_precision", 1.1},
+                               {"yes", true},
+                               {"no", false},
+                               {"nothing", nullptr},
+                               {"text", "a text"},
+                               {"texts", {"a", "bc"}},
+                               {"nested", {{"x", 1}, {"y", -2}}},
+                               {"a key that the struct does not have", {1, {2, 3}, "x"}},
+                               {"a value of 1000 arrays, one inside the other", arrays_inside_arrays(1000)}};
+    const std::vector<std::byte> encoded = written_by_the_other_library(value);
+    read_from_the_other_library read{};
+    read.absent = 7;
+    auto r = cbor::structs::decode(encoded, read);
+    REQUIRE(r);
+    CHECK(r.offset == encoded.size());
+    CHECK(read.in_the_head == 23);
+    CHECK(read.of_one_byte == 255);
+    CHECK(read.of_two_bytes == 65535);
+    CHECK(read.of_four_bytes == 4294967295U);
+    CHECK(read.of_eight_bytes == 18446744073709551615U);
+    CHECK(read.negative == -9000000000);
+    CHECK(read.of_single_precision == 1.5);
+    CHECK(read.of_double_precision == 1.1);
+    CHECK(read.yes);
+    CHECK_FALSE(read.no);
+    CHECK(read.text == "a text");
+    CHECK(read.texts == std::vector<std::string>{"a", "bc"});
+    CHECK(read.nested == std::map<std::string, std::int64_t>{{"x", 1}, {"y", -2}});
+    CHECK_FALSE(read.absent.has_value());
+
+    std::int64_t y = 0;
+    auto by_path = cbor::at_path<"$.nested.y">(encoded, y);
+    CHECK(by_path);
+    CHECK(y == -2);
+    std::string second;
+    auto by_index = cbor::at_path<"$.texts[1]">(encoded, second);
+    CHECK(by_index);
+    CHECK(second == "bc");
+}
+
+// The other library writes a NaN and an infinity in half precision. A double takes each of them.
+TEST_CASE("cbor::structs reads a NaN and an infinity that another library wrote in half precision")
+{
+    const std::vector<std::byte> encoded = written_by_the_other_library(
+        nlohmann::json{{"not_a_number", std::numeric_limits<double>::quiet_NaN()},
+                       {"greatest", std::numeric_limits<double>::infinity()},
+                       {"least", -std::numeric_limits<double>::infinity()}});
+    three_numbers read{};
+    auto r = cbor::structs::decode(encoded, read);
+    REQUIRE(r);
+    CHECK(std::isnan(read.not_a_number));
+    CHECK(read.greatest == std::numeric_limits<double>::infinity());
+    CHECK(read.least == -std::numeric_limits<double>::infinity());
+}
+
+// The other library writes a byte string with a subtype as a tag and then the byte string. This library
+// reads it as a tagged item of that number, and refuses it as a tagged item of another number.
+TEST_CASE("cbor::structs reads a tagged byte string that another library wrote")
+{
+    const std::vector<std::byte> encoded =
+        written_by_the_other_library(nlohmann::json::binary({1, 2, 255}, 1703));
+    cbor::tagged_item<1703, std::vector<std::byte>> read{};
+    auto r = cbor::structs::decode(encoded, read);
+    REQUIRE(r);
+    CHECK(read.content == std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}});
+    cbor::tagged_item<1704, std::vector<std::byte>> of_another_number{};
+    auto wrong = cbor::structs::decode(encoded, of_another_number);
+    CHECK_FALSE(wrong);
+    CHECK(wrong.ec == cbor::errc::incorrect_type);
+
+    // The other library writes the tag 6 with one following byte, which is not the shortest head of that
+    // number. The read of cbor::structs takes every width of a head.
+    const std::vector<std::byte> with_a_small_tag = written_by_the_other_library(nlohmann::json::binary({7}, 6));
+    cbor::tagged_item<6, std::vector<std::byte>> small{};
+    auto s = cbor::structs::decode(with_a_small_tag, small);
+    REQUIRE(s);
+    CHECK(small.content == std::vector<std::byte>{std::byte{7}});
 }
 

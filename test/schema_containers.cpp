@@ -135,7 +135,6 @@ TEST_CASE("a typed array of each element type comes back at run time")
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_typed_arrays<double>{{}, {}, {}, 0}));
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
         holds_typed_arrays<std::uint16_t>{std::vector<std::uint16_t>(1000, 258), {1, 2}, {}, 3}));
-    CHECK(a_path_reads_an_element_of_a_typed_array());
 }
 
 // A NaN keeps its sign and its payload in a typed array, because the bytes are copied.

@@ -11,7 +11,6 @@ static_assert(a_path_reads_an_element_of_a_tuple());
 TEST_CASE("a pair and a tuple come back, and every cut of their bytes fails in both modes")
 {
     CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(some_tuples()));
-    CHECK(a_path_reads_an_element_of_a_tuple());
 }
 
 // The declaration of the checked mode says that it compares each head. A pair of two is no tuple of three.

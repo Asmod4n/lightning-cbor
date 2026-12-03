@@ -2295,7 +2295,7 @@ constexpr decode_result decode(const R &encoded, T &value)
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<R>)
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
@@ -2321,7 +2321,7 @@ constexpr decode_result unverified_decode(const R &encoded, T &value)
 
 /// The same read into a `value` that then points into `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<R>)
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr decode_result unverified_decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
@@ -2353,7 +2353,7 @@ constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
 
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<R>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
@@ -2383,7 +2383,7 @@ constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices..
 
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<R>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
@@ -2468,7 +2468,7 @@ namespace schema
 /// bytes; nothing is copied. `encoded` may be longer than the item. The error is the one that `decode` gives
 /// for the same bytes. A temporary that owns its bytes does not compile as `encoded`: the view would outlive it.
 template <detail::schema_struct_of_fixed_size T, range_of_bytes R>
-    requires std::same_as<std::ranges::range_value_t<R>, std::byte> && (!std::ranges::view<R>)
+    requires std::same_as<std::ranges::range_value_t<R>, std::byte> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr std::expected<archived_view<T>, decode_result> access(R &encoded CBOR_LIFETIMEBOUND) noexcept
 {
     return detail::view_the_item_at_the_start<T>(std::span<const std::byte>{encoded});

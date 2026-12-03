@@ -4,7 +4,10 @@
 #include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -410,3 +413,195 @@ TEST_CASE("an owning value holds a tagged struct")
     CHECK(r);
     CHECK(value->origin == their::point{1, -2});
 }
+
+namespace
+{
+
+// The declarations of encode and decode of cbor::structs say: decode reads what encode wrote, gives the place
+// behind the item, and after an error the value holds T{}. The compiler runs the round trip and every cut of
+// the bytes, so no cut reads outside of them.
+template <class T> constexpr bool it_comes_back_and_every_cut_fails(const T &value)
+{
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    T decoded{};
+    auto r = cbor::structs::decode(encoded, decoded);
+    if (!r || decoded != value || r.offset != encoded.size())
+        return false;
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        T cut = value;
+        auto failed = cbor::structs::decode(std::span<const std::byte>{encoded}.first(kept), cut);
+        if (failed || failed.ec != cbor::errc::unexpected_end || failed.offset != kept || cut != T{})
+            return false;
+    }
+    return true;
+}
+
+struct every_scalar {
+    std::uint8_t a;
+    std::uint16_t b;
+    std::uint32_t c;
+    std::uint64_t d;
+    std::int8_t e;
+    std::int16_t f;
+    std::int32_t g;
+    std::int64_t h;
+    bool i;
+    std::nullptr_t j;
+    float k;
+    double l;
+    constexpr bool operator==(const every_scalar &) const = default;
+};
+struct texts_and_optionals {
+    std::string copied;
+    std::optional<std::string> full;
+    std::optional<std::uint32_t> empty;
+    std::vector<std::byte> bytes;
+    constexpr bool operator==(const texts_and_optionals &) const = default;
+};
+struct views {
+    std::string_view text;
+    std::span<const std::byte> bytes;
+    constexpr bool operator==(const views &other) const
+    {
+        return text == other.text && std::ranges::equal(bytes, other.bytes);
+    }
+};
+struct inner_with_a_tag {
+    static constexpr cbor::tag tag{1706};
+    std::int16_t x;
+    cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>> label;
+    constexpr bool operator==(const inner_with_a_tag &) const = default;
+};
+struct outer_with_a_tag {
+    static constexpr cbor::tag tag{1707};
+    inner_with_a_tag one;
+    std::vector<inner_with_a_tag> many;
+    std::optional<inner_with_a_tag> maybe;
+    constexpr bool operator==(const outer_with_a_tag &) const = default;
+};
+struct holds_a_map_of_structs {
+    std::map<std::string, inner_with_a_tag> named;
+    std::vector<std::string> notes;
+    bool operator==(const holds_a_map_of_structs &) const = default;
+};
+
+constexpr every_scalar the_bounds_of_every_scalar{
+    std::numeric_limits<std::uint8_t>::max(), std::numeric_limits<std::uint16_t>::max(),
+    std::numeric_limits<std::uint32_t>::max(), std::numeric_limits<std::uint64_t>::max(),
+    std::numeric_limits<std::int8_t>::min(), std::numeric_limits<std::int16_t>::min(),
+    std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int64_t>::min(), true, nullptr, 1.5F, 1.1};
+constexpr texts_and_optionals some_texts_and_optionals()
+{
+    return {"a text", std::string{"full"}, std::nullopt, {std::byte{1}, std::byte{255}}};
+}
+constexpr outer_with_a_tag some_tagged_structs()
+{
+    return {{-1, {{"a"}}}, {{2, {{"b"}}}, {3, {{""}}}}, inner_with_a_tag{4, {{"c"}}}};
+}
+
+// The least and the greatest value of each number type take the widest head of the type. clang ends a
+// constant expression after a fixed count of steps, so g++ proves the three larger values and clang runs them
+// in a test.
+#if !defined(__clang__)
+static_assert(it_comes_back_and_every_cut_fails(the_bounds_of_every_scalar));
+static_assert(it_comes_back_and_every_cut_fails(some_texts_and_optionals()));
+static_assert(it_comes_back_and_every_cut_fails(some_tagged_structs()));
+static_assert(it_comes_back_and_every_cut_fails(every_scalar{}));
+#endif
+static_assert(it_comes_back_and_every_cut_fails(texts_and_optionals{}));
+static_assert(it_comes_back_and_every_cut_fails(std::vector<inner_with_a_tag>{{5, {{"d"}}}, {6, {{"e"}}}}));
+
+// A view of a text and a view of bytes point into the bytes of the input, so the round trip compares what they
+// point at; after a cut both are empty. A view of a text into bytes of the type std::byte is no constant
+// expression, so this runs as a test.
+bool views_come_back_and_every_cut_fails()
+{
+    const std::array<std::byte, 3> some_bytes{std::byte{1}, std::byte{2}, std::byte{3}};
+    const views value{"a view", some_bytes};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    views decoded{};
+    auto r = cbor::structs::decode(encoded, decoded);
+    if (!r || !(decoded == value) || r.offset != encoded.size())
+        return false;
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        views cut = value;
+        const std::span<const std::byte> the_cut_bytes = std::span<const std::byte>{encoded}.first(kept);
+        auto failed = cbor::structs::decode(the_cut_bytes, cut);
+        if (failed || failed.ec != cbor::errc::unexpected_end || failed.offset != kept || !cut.text.empty() ||
+            !cut.bytes.empty())
+            return false;
+    }
+    return true;
+}
+
+}
+
+// A std::map is no constant expression before C++26, and the compiler has a limit of steps. So a struct with a
+// map of tagged structs and the larger values run here, under the sanitizers.
+TEST_CASE("a struct with a map of structs and larger values come back, and every cut of their bytes fails")
+{
+#if defined(__clang__)
+    CHECK(it_comes_back_and_every_cut_fails(the_bounds_of_every_scalar));
+    CHECK(it_comes_back_and_every_cut_fails(some_texts_and_optionals()));
+    CHECK(it_comes_back_and_every_cut_fails(some_tagged_structs()));
+    CHECK(it_comes_back_and_every_cut_fails(every_scalar{}));
+#endif
+    CHECK(it_comes_back_and_every_cut_fails(holds_a_map_of_structs{
+        {{"first", {1, {{"one"}}}}, {"second", {-2, {{"two"}}}}}, {"a note", std::string(300, 'x'), ""}}));
+    CHECK(it_comes_back_and_every_cut_fails(holds_a_map_of_structs{}));
+    CHECK(views_come_back_and_every_cut_fails());
+    // 300 structs give the array a head with two bytes of count, and 70000 bytes give the text one with four.
+    CHECK(it_comes_back_and_every_cut_fails(std::vector<inner_with_a_tag>(300, inner_with_a_tag{7, {{"many"}}})));
+    CHECK(it_comes_back_and_every_cut_fails(std::vector<std::string>{std::string(70000, 'y'), "z"}));
+    // A map with integers as keys: a key in the head, a key of each width and a negative key.
+    CHECK(it_comes_back_and_every_cut_fails(
+        std::map<std::int64_t, std::string>{{-70000, "a"}, {-1, "b"}, {0, "c"}, {23, "d"}, {24, "e"}, {65536, "f"}}));
+}
+
+// A count comes from the peer. Each message here holds the head of 70000 items and then three of them: the
+// head comes from the encode of a value with 70000 items. The read ends at the end of the bytes, and the value
+// is empty.
+TEST_CASE("a count that claims more items than the bytes hold is an unexpected end")
+{
+    const std::size_t count = 70000;
+    // The head of an array or a map of 70000 items has five bytes; a text of one byte has two, a number one.
+    const std::size_t size_of_the_head = 5;
+    SUBCASE("in an array of texts")
+    {
+        std::vector<std::byte> encoded;
+        cbor::structs::encode(encoded, std::vector<std::string>(count, "a"));
+        encoded.resize(size_of_the_head + 3 * 2);
+        std::vector<std::string> value{"kept"};
+        auto r = cbor::structs::decode(encoded, value);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::unexpected_end);
+        CHECK(r.offset == encoded.size());
+        CHECK(value.empty());
+    }
+    SUBCASE("in a map, read into a std::map and into a struct")
+    {
+        std::map<std::string, std::uint8_t> pairs;
+        for (std::size_t i = 0; i < count; ++i)
+            pairs.emplace(std::to_string(i), std::uint8_t{1});
+        std::vector<std::byte> encoded;
+        cbor::structs::encode(encoded, pairs);
+        // The first three keys in the order of the map are "0", "1" and "10": two texts of one byte, one of two.
+        encoded.resize(size_of_the_head + 3 + 3 + 4);
+        std::map<std::string, std::uint8_t> value{{"kept", 9}};
+        auto r = cbor::structs::decode(encoded, value);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::unexpected_end);
+        CHECK(r.offset == encoded.size());
+        CHECK(value.empty());
+
+        point_with_no_tag as_a_struct{9, 9};
+        auto s = cbor::structs::decode(encoded, as_a_struct);
+        CHECK_FALSE(s);
+        CHECK(s.ec == cbor::errc::unexpected_end);
+        CHECK(s.offset == encoded.size());
+        CHECK(as_a_struct == point_with_no_tag{});
+    }
+}
+

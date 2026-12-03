@@ -351,7 +351,7 @@ constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires detail::holds_a_view<T> && (!std::ranges::view<R>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
