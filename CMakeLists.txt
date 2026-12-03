@@ -55,16 +55,22 @@ if(PROJECT_IS_TOP_LEVEL)
     add_test(NAME u8string_with_no_utf8_check
              COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target u8string_with_no_utf8_check)
 
+    # A wrong use that must not compile is one file built twice. The allowed form is part of the build. The
+    # wrong forms are built by one call that goes on after an error, and each test then finds no object file.
+    set_property(GLOBAL PROPERTY wrong_uses "")
     function(the_wrong_use_does_not_compile name)
         add_library(${name}_good OBJECT test/does_not_compile/${name}.cpp)
         add_library(${name}_wrong OBJECT EXCLUDE_FROM_ALL test/does_not_compile/${name}.cpp)
         foreach(use good wrong)
             target_link_libraries(${name}_${use} PRIVATE cbor)
             target_compile_options(${name}_${use} PRIVATE ${warnings} ${ARGN})
-            add_test(NAME ${name}_${use} COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${name}_${use})
         endforeach()
         target_compile_definitions(${name}_wrong PRIVATE WRONG_USE)
-        set_tests_properties(${name}_wrong PROPERTIES WILL_FAIL TRUE)
+        add_test(NAME ${name}_good COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${name}_good)
+        add_test(NAME ${name}_wrong COMMAND ${CMAKE_COMMAND} -DOBJECT=$<TARGET_OBJECTS:${name}_wrong>
+                                            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/the-object-does-not-exist.cmake)
+        set_tests_properties(${name}_wrong PROPERTIES FIXTURES_REQUIRED the_wrong_uses_were_built)
+        set_property(GLOBAL APPEND PROPERTY wrong_uses ${name}_wrong)
     endfunction()
     the_wrong_use_does_not_compile(result_of_a_temporary)
     the_wrong_use_does_not_compile(result_that_is_ignored)
@@ -97,4 +103,10 @@ if(PROJECT_IS_TOP_LEVEL)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         the_wrong_use_does_not_compile(view_that_outlives_its_bytes -Wlifetime-safety -Wno-lifetime-safety-invalidation)
     endif()
+    get_property(wrong_uses GLOBAL PROPERTY wrong_uses)
+    string(REPLACE ";" "," wrong_uses_in_one_argument "${wrong_uses}")
+    add_test(NAME the_wrong_uses_were_built
+             COMMAND ${CMAKE_COMMAND} -DBUILD_DIRECTORY=${CMAKE_BINARY_DIR} -DTARGETS=${wrong_uses_in_one_argument}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build-and-go-on-after-an-error.cmake)
+    set_tests_properties(the_wrong_uses_were_built PROPERTIES FIXTURES_SETUP the_wrong_uses_were_built)
 endif()
