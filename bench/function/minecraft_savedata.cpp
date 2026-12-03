@@ -369,48 +369,47 @@ template <cbor::path_expression path, class V> std::uint64_t the_member_at(const
     return static_cast<std::uint64_t>(value);
 }
 
-// The indices of the three players, in a place where the compiler does not see their values.
-std::array<std::size_t, 3> the_three_players()
+// Reads one member of the players 0, 250 and 499 of each copy, where the index is an argument of the call.
+// The indices lie in a local array that the compiler must treat as unknown.
+template <cbor::path_expression path, class V, class Expected>
+void read_one_member_of_three_players_by_argument(benchmark::State &state, Expected expected)
 {
-    std::array<std::size_t, 3> players{0, 250, 499};
-    benchmark::DoNotOptimize(players);
-    return players;
-}
-
-template <cbor::path_expression path, class V, std::size_t Player>
-std::uint64_t the_member_of_a_player(const std::vector<std::byte> &copy)
-{
-    static const std::array<std::size_t, 3> players = the_three_players();
-    V value{};
-    auto r = cbor::schema::at_path<Players, path>(copy, value, std::get<Player>(players));
-    if (!r) [[unlikely]]
-        throw std::logic_error("bench: a message was refused");
-    return static_cast<std::uint64_t>(value);
+    const std::vector<std::vector<std::byte>> all(copies(), the_message());
+    const Players &players = the_players();
+    std::array<std::size_t, 3> indices{0, 250, 499};
+    benchmark::DoNotOptimize(indices);
+    for (auto _ : state) {
+        std::uint64_t sum = 0;
+        for (const std::vector<std::byte> &copy : all) {
+            for (const std::size_t index : indices) {
+                V value{};
+                auto r = cbor::schema::at_path<Players, path>(copy, value, index);
+                if (!r) [[unlikely]]
+                    throw std::logic_error("bench: a message was refused");
+                sum += static_cast<std::uint64_t>(value);
+            }
+        }
+        benchmark::DoNotOptimize(sum);
+        if (sum != all.size() * (expected(players.players.at(0)) + expected(players.players.at(250)) +
+                                 expected(players.players.at(499)))) [[unlikely]]
+            throw std::logic_error("bench: a member is not the one that was written");
+    }
 }
 
 void read_first_member_by_argument(benchmark::State &state)
 {
-    read_one_member_of_three_players(
-        state, the_member_of_a_player<"$.players[{}].game_type", GameType, 0>,
-        the_member_of_a_player<"$.players[{}].game_type", GameType, 1>,
-        the_member_of_a_player<"$.players[{}].game_type", GameType, 2>,
-        [](const Player &player) { return static_cast<std::uint64_t>(player.game_type); });
+    read_one_member_of_three_players_by_argument<"$.players[{}].game_type", GameType>(
+        state, [](const Player &player) { return static_cast<std::uint64_t>(player.game_type); });
 }
 void read_member_behind_the_arrays_by_argument(benchmark::State &state)
 {
-    read_one_member_of_three_players(
-        state, the_member_of_a_player<"$.players[{}].seen_credits", bool, 0>,
-        the_member_of_a_player<"$.players[{}].seen_credits", bool, 1>,
-        the_member_of_a_player<"$.players[{}].seen_credits", bool, 2>,
-        [](const Player &player) { return static_cast<std::uint64_t>(player.seen_credits); });
+    read_one_member_of_three_players_by_argument<"$.players[{}].seen_credits", bool>(
+        state, [](const Player &player) { return static_cast<std::uint64_t>(player.seen_credits); });
 }
 void read_last_member_by_argument(benchmark::State &state)
 {
-    read_one_member_of_three_players(
-        state, the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 0>,
-        the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 1>,
-        the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 2>,
-        [](const Player &player) { return static_cast<std::uint64_t>(player.recipe_book.is_smoker_gui_open); });
+    read_one_member_of_three_players_by_argument<"$.players[{}].recipe_book.is_smoker_gui_open", bool>(
+        state, [](const Player &player) { return static_cast<std::uint64_t>(player.recipe_book.is_smoker_gui_open); });
 }
 
 void read_first_member(benchmark::State &state)
