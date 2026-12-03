@@ -34,11 +34,15 @@ pch_of() {
 }
 
 compile() {
-	local tag=$1 cc=$2 v=$3 pch=$4 src=$v
+	local tag=$1 cc=$2 v=$3 pch=$4 src=$v flags_of_the_arm=$flags
 	[ "$v" = aa ] && src=a
+	if [ "$v" = b ] && [ -n "${FLAGS_OF_B:-}" ]; then
+		flags_of_the_arm="$flags $FLAGS_OF_B"
+		pch=
+	fi
 	mkdir -p "$dir/bin" "$dir/log"
-	if ccache "$cc" $flags $(warnings_for "$cc") $pch -I"$dir/src/$src/include" $others -c "$dir/bench.cpp" -o "$dir/bin/$v.$tag.o" > "$dir/log/$v.$tag" 2>&1 &&
-		"$cc" $flags $link_flags "$dir/bin/$v.$tag.o" -lbenchmark -lpthread -o "$dir/bin/$v.$tag" >> "$dir/log/$v.$tag" 2>&1; then
+	if ccache "$cc" $flags_of_the_arm $(warnings_for "$cc") $pch -I"$dir/src/$src/include" $others -c "$dir/bench.cpp" -o "$dir/bin/$v.$tag.o" > "$dir/log/$v.$tag" 2>&1 &&
+		"$cc" $flags_of_the_arm $link_flags "$dir/bin/$v.$tag.o" -lbenchmark -lpthread -o "$dir/bin/$v.$tag" >> "$dir/log/$v.$tag" 2>&1; then
 		rm -f "${dir:?}/log/${v:?}.${tag:?}" "${dir:?}/bin/${v:?}.${tag:?}.o"
 	else
 		rm -f "${dir:?}/bin/${v:?}.${tag:?}" "${dir:?}/bin/${v:?}.${tag:?}.o"
@@ -177,6 +181,7 @@ print(json.dumps({
     "bench_sources_commit": env["BENCH_COMMIT"],
     "image": env["IMAGE"],
     "flags": flags,
+    "flags_added_for_b": env.get("FLAGS_OF_B", ""),
     "warnings": {"gxx": warnings_gxx.strip(), "clang": warnings_clang.strip()},
     "link_flags": env.get("LINK_FLAGS_USED", "-pie -fuse-ld=mold"),
     "gxx_binary": binaries.get("a.gxx", {}),
