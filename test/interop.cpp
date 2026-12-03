@@ -14,6 +14,7 @@
 #include <optional>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,38 +25,45 @@ namespace
 {
 
 struct inner {
+    static constexpr cbor::tag tag{2001};
     std::uint16_t a;
     std::int8_t b;
     bool c;
 };
 struct outer {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     inner in;
     double price;
     std::int64_t big;
 };
 struct named {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string_view name;
     bool ok;
 };
 
 struct wheel {
+    static constexpr cbor::tag tag{2001};
     std::uint16_t diameter;
     float air_pressure;
 };
 struct car {
+    static constexpr cbor::tag tag{2001};
     std::string make;
     std::uint8_t seats;
     std::vector<wheel> wheels;
 };
 struct lot {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::vector<car> cars;
     std::vector<std::string> notes;
 };
 
 struct holds_more_types {
+    static constexpr cbor::tag tag{2001};
     std::array<std::uint16_t, 2> numbers;
     std::nullptr_t nothing;
     std::vector<std::byte> bytes;
@@ -63,6 +71,7 @@ struct holds_more_types {
 };
 
 struct holds_optional_variant_and_map {
+    static constexpr cbor::tag tag{2001};
     std::optional<std::string> absent;
     std::optional<std::string> present;
     std::variant<std::uint8_t, std::string> choice;
@@ -70,6 +79,7 @@ struct holds_optional_variant_and_map {
 };
 
 struct holds_a_pair_and_a_tuple {
+    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
     std::tuple<std::string, bool, std::string> mixed;
 };
@@ -80,15 +90,27 @@ struct tagged_point {
     std::uint16_t y;
 };
 struct holds_tags {
+    static constexpr cbor::tag tag{2001};
     tagged_point point;
     std::chrono::year_month_day day;
     std::set<std::uint16_t> numbers;
 };
 
+// Every struct of cbor::schema stands behind its tag. With its tag handler set to ignore, the other library
+// gives the content of each tagged item.
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
 {
-    // The other library keeps the number of a tag as the subtype of the byte string that follows it.
-    return nlohmann::json::from_cbor(encoded, true, true, nlohmann::json::cbor_tag_handler_t::store);
+    return nlohmann::json::from_cbor(encoded, true, true, nlohmann::json::cbor_tag_handler_t::ignore);
+}
+
+// The other library keeps the number of a tag only before a byte string, as the subtype of that byte string,
+// and refuses every other tag in this mode. So it gets the content of the tag of the struct, which is one
+// data item of its own (RFC 8949, section 3.4). The tag number 2001 has a head of three bytes.
+nlohmann::json read_with_the_tags_of_the_byte_strings(const std::vector<std::uint8_t> &encoded)
+{
+    constexpr std::size_t size_of_the_tag_head = 3;
+    return nlohmann::json::from_cbor(std::span{encoded}.subspan(size_of_the_tag_head), true, true,
+                                     nlohmann::json::cbor_tag_handler_t::store);
 }
 
 }
@@ -161,7 +183,7 @@ TEST_CASE("another library reads a std::array, null and a byte string of what cb
 {
     std::vector<std::uint8_t> encoded;
     cbor::schema::encode(encoded, holds_more_types{{7, 65535}, nullptr, {std::byte{1}, std::byte{255}}, {"a", "bc"}});
-    const nlohmann::json read = read_by_the_other_library(encoded);
+    const nlohmann::json read = read_with_the_tags_of_the_byte_strings(encoded);
     // Two fixed members, two entries of the table and two dynamic members.
     REQUIRE(read.size() == 6);
     // A std::array of uint16 is a typed array: tag 69 of RFC 8746 and the numbers in little endian.
@@ -176,6 +198,7 @@ namespace
 {
 
 template <class E> struct holds_a_typed_array {
+    static constexpr cbor::tag tag{2001};
     std::vector<E> values;
 };
 
@@ -183,7 +206,7 @@ template <class E> std::uint64_t the_tag_that_the_other_library_reads()
 {
     std::vector<std::uint8_t> encoded;
     cbor::schema::encode(encoded, holds_a_typed_array<E>{{E{1}, E{2}}});
-    const nlohmann::json read = read_by_the_other_library(encoded);
+    const nlohmann::json read = read_with_the_tags_of_the_byte_strings(encoded);
     REQUIRE(read.size() == 2);
     REQUIRE(read[1].is_binary());
     REQUIRE(read[1].get_binary().size() == 2 * sizeof(E));

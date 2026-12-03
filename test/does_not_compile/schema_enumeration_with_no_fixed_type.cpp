@@ -11,6 +11,7 @@ enum color { red, green };
 enum color : std::uint8_t { red, green };
 #endif
 struct record {
+    static constexpr cbor::tag tag{2001};
     color paint;
 };
 

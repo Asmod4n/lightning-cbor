@@ -32,6 +32,7 @@ namespace
 {
 
 struct inner {
+    static constexpr cbor::tag tag{2001};
     std::uint16_t a;
     std::int8_t b;
     bool c;
@@ -39,6 +40,7 @@ struct inner {
 };
 
 struct outer {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     inner in;
     double price;
@@ -73,7 +75,11 @@ constexpr bool a_struct_comes_back_and_every_cut_fails_in_both_modes()
 }
 static_assert(a_struct_comes_back_and_every_cut_fails_in_both_modes());
 
+// The tag number of each struct of this file needs two bytes after the initial byte (RFC 8949, section 3).
+constexpr std::size_t size_of_the_tag_head = 3;
+
 template <class T> struct one_member {
+    static constexpr cbor::tag tag{2001};
     T value;
 };
 
@@ -86,7 +92,7 @@ template <class T> constexpr bool the_value_comes_back(T value)
     auto second = cbor::schema::unverified_decode(encoded, trusted);
     const auto bits = [](T of) { return std::bit_cast<std::array<std::byte, sizeof(T)>>(of); };
     return first && second && bits(checked.value) == bits(value) && bits(trusted.value) == bits(value) &&
-           encoded.size() == 2 + sizeof(T) - (std::same_as<T, bool> ? 1 : 0);
+           encoded.size() == size_of_the_tag_head + 2 + sizeof(T) - (std::same_as<T, bool> ? 1 : 0);
 }
 
 template <class T> constexpr bool the_bounds_of_the_type_come_back()
@@ -103,23 +109,27 @@ static_assert(the_value_comes_back(-0.0) && the_value_comes_back(std::numeric_li
               the_value_comes_back(-std::numeric_limits<float>::infinity()));
 
 struct nothing {
+    static constexpr cbor::tag tag{2001};
     constexpr bool operator==(const nothing &) const = default;
 };
 
 // A head of an array holds its count in one byte up to 23 members and in two bytes from 24, so these two
 // structs stand on the two sides of the place where every offset moves by one.
 struct with_23 {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20,
         m21, m22, m23;
     constexpr bool operator==(const with_23 &) const = default;
 };
 struct with_24 {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20,
         m21, m22, m23;
     bool last;
     constexpr bool operator==(const with_24 &) const = default;
 };
 struct around_the_border {
+    static constexpr cbor::tag tag{2001};
     with_23 before;
     with_24 after;
     std::int16_t end;
@@ -127,17 +137,21 @@ struct around_the_border {
 };
 
 struct holds_a_uint32 {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t value;
     std::uint8_t after;
 };
 struct holds_a_float {
+    static constexpr cbor::tag tag{2001};
     float value;
     std::uint8_t after;
 };
 struct holds_a_uint8 {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t value;
 };
 struct holds_an_int8 {
+    static constexpr cbor::tag tag{2001};
     std::int8_t value;
 };
 
@@ -147,7 +161,7 @@ TEST_CASE("a struct with no member, with 23 and with 24 members comes back")
 {
     std::vector<std::byte> encoded;
     cbor::schema::encode(encoded, nothing{});
-    CHECK(encoded.size() == 1);
+    CHECK(encoded.size() == size_of_the_tag_head + 1);
     nothing none{};
     auto empty = cbor::schema::decode(encoded, none);
     CHECK(empty);
@@ -161,7 +175,7 @@ TEST_CASE("a struct with no member, with 23 and with 24 members comes back")
     cbor::schema::encode(encoded, value);
     // The outer head, 23 members of two bytes with a head of one byte, 23 of two bytes and a bool with a head of
     // two bytes, and an int16.
-    CHECK(encoded.size() == 1 + (1 + 23 * 2) + (2 + 23 * 2 + 1) + 3);
+    CHECK(encoded.size() == 3 * size_of_the_tag_head + 1 + (1 + 23 * 2) + (2 + 23 * 2 + 1) + 3);
     around_the_border back{};
     auto r = cbor::schema::decode(encoded, back);
     CHECK(r);
@@ -181,7 +195,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         CHECK_FALSE(checked);
         CHECK(checked.ec == cbor::errc::incorrect_type);
         // The head of the array is one byte, so the member stands at the second byte.
-        CHECK(checked.offset == 1);
+        CHECK(checked.offset == size_of_the_tag_head + 1);
         CHECK(value.value == 0);
         CHECK(value.after == 0);
         auto trusted = cbor::schema::unverified_decode(encoded, value);
@@ -197,7 +211,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         auto checked = cbor::schema::decode(encoded, value);
         CHECK_FALSE(checked);
         CHECK(checked.ec == cbor::errc::value_out_of_range);
-        CHECK(checked.offset == 1);
+        CHECK(checked.offset == size_of_the_tag_head + 1);
         CHECK(value.value == 0);
         auto trusted = cbor::schema::unverified_decode(encoded, value);
         CHECK(trusted);
@@ -211,7 +225,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         auto checked = cbor::schema::decode(encoded, value);
         CHECK_FALSE(checked);
         CHECK(checked.ec == cbor::errc::incorrect_type);
-        CHECK(checked.offset == 0);
+        CHECK(checked.offset == size_of_the_tag_head);
     }
 }
 
@@ -281,18 +295,21 @@ namespace
 {
 
 struct wheel {
+    static constexpr cbor::tag tag{2001};
     std::uint16_t diameter;
     float air_pressure;
     bool snow_tires;
     constexpr bool operator==(const wheel &) const = default;
 };
 struct engine {
+    static constexpr cbor::tag tag{2001};
     std::uint16_t horsepower;
     std::uint32_t cc;
     bool uses_gas;
     constexpr bool operator==(const engine &) const = default;
 };
 struct car {
+    static constexpr cbor::tag tag{2001};
     std::string make;
     std::uint8_t seats;
     std::vector<wheel> wheels;
@@ -302,6 +319,7 @@ struct car {
     constexpr bool operator==(const car &) const = default;
 };
 struct lot {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::vector<car> cars;
     std::vector<std::string> notes;
@@ -347,25 +365,30 @@ template <class T> constexpr bool the_struct_comes_back_and_every_cut_fails_in_b
 }
 
 struct two_texts {
+    static constexpr cbor::tag tag{2001};
     std::string first;
     std::string second;
     constexpr bool operator==(const two_texts &) const = default;
 };
 struct holds_numbers {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::uint16_t> numbers;
     constexpr bool operator==(const holds_numbers &) const = default;
 };
 struct holds_texts {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t before;
     std::vector<std::string> texts;
     constexpr bool operator==(const holds_texts &) const = default;
 };
 struct holds_wheels {
+    static constexpr cbor::tag tag{2001};
     std::vector<wheel> wheels;
     engine motor;
     constexpr bool operator==(const holds_wheels &) const = default;
 };
 struct holds_a_struct_with_a_text {
+    static constexpr cbor::tag tag{2001};
     two_texts texts;
     std::int16_t after;
     constexpr bool operator==(const holds_a_struct_with_a_text &) const = default;
@@ -413,12 +436,15 @@ constexpr bool a_path_reads_what_the_decode_reads()
 static_assert(a_path_reads_what_the_decode_reads());
 
 struct holds_bytes {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> value;
 };
 struct holds_a_text {
+    static constexpr cbor::tag tag{2001};
     std::string value;
 };
 struct holds_a_view {
+    static constexpr cbor::tag tag{2001};
     std::string_view value;
 };
 
@@ -461,7 +487,7 @@ TEST_CASE("a member that does not start where the member before it ended is refu
     std::vector<std::byte> encoded, shorter;
     cbor::schema::encode(encoded, two_texts{"xx", "y"});
     cbor::schema::encode(shorter, two_texts{"x", "y"});
-    const std::size_t size_of_the_fixed_part = 1 + 2 * size_of_a_count;
+    const std::size_t size_of_the_fixed_part = size_of_the_tag_head + 1 + 2 * size_of_a_count;
     std::ranges::copy(std::span{shorter}.first(size_of_the_fixed_part), encoded.begin());
 
     two_texts checked{"kept", "kept"}, trusted{"kept", "kept"};
@@ -472,7 +498,7 @@ TEST_CASE("a member that does not start where the member before it ended is refu
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(second.ec == cbor::errc::incorrect_type);
     // The entry of the second text stands after the head of the array and the first entry.
-    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(first.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(checked == two_texts{});
     CHECK(trusted == two_texts{});
 
@@ -497,7 +523,7 @@ TEST_CASE("a count that claims more elements than the message holds is refused i
     cbor::schema::encode(longer, holds_numbers{std::vector<std::uint16_t>(60000)});
     // The head of the struct, its one entry, the tag of the typed array and the head of its byte string.
     const std::size_t size_of_a_tag = 2;
-    const std::size_t size_up_to_the_first_number = 1 + size_of_a_count + size_of_a_tag + size_of_a_count;
+    const std::size_t size_up_to_the_first_number = size_of_the_tag_head + 1 + size_of_a_count + size_of_a_tag + size_of_a_count;
     std::ranges::copy(std::span{longer}.first(size_up_to_the_first_number), encoded.begin());
 
     holds_numbers checked{{9}}, trusted{{9}};
@@ -526,7 +552,7 @@ TEST_CASE("two counts of an array that differ are refused by the checked mode, a
     cbor::schema::encode(encoded, value);
     cbor::schema::encode(three, holds_texts{3, {"a", "bc", "d"}});
     // The head of the struct, a uint8, one entry, the head of the pair and the first count.
-    const std::size_t place_of_the_table = 1 + 2 + size_of_a_count + 1 + size_of_a_count;
+    const std::size_t place_of_the_table = size_of_the_tag_head + 1 + 2 + size_of_a_count + 1 + size_of_a_count;
     const std::size_t place_of_the_second_count = place_of_the_table + 2 * size_of_a_count;
     std::ranges::copy(std::span{three}.subspan(place_of_the_table + 3 * size_of_a_count, size_of_a_count),
                       std::span{encoded}.subspan(place_of_the_second_count).begin());
@@ -553,7 +579,7 @@ TEST_CASE("a byte string where a text stands is refused by the checked mode, and
     auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
-    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(first.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(checked.value.empty());
     CHECK(second);
     CHECK(trusted.value.size() == 2);
@@ -614,11 +640,13 @@ namespace
 {
 
 struct point {
+    static constexpr cbor::tag tag{2001};
     std::int16_t x;
     std::int16_t y;
     constexpr bool operator==(const point &) const = default;
 };
 struct holds_fixed_arrays {
+    static constexpr cbor::tag tag{2001};
     std::array<std::uint8_t, 3> small;
     std::array<point, 2> points;
     std::array<std::array<float, 2>, 2> grid;
@@ -629,30 +657,36 @@ struct holds_fixed_arrays {
     constexpr bool operator==(const holds_fixed_arrays &) const = default;
 };
 struct holds_byte_strings {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> copied;
     std::uint8_t between;
     std::vector<std::byte> empty;
     constexpr bool operator==(const holds_byte_strings &) const = default;
 };
 struct holds_a_view_of_bytes {
+    static constexpr cbor::tag tag{2001};
     std::span<const std::byte> viewed;
     std::uint8_t between;
     std::span<const std::byte> empty;
 };
 struct holds_nested_containers {
+    static constexpr cbor::tag tag{2001};
     std::array<std::string, 2> names;
     std::vector<std::vector<std::uint16_t>> rows;
     std::vector<std::array<std::uint8_t, 2>> pairs;
     constexpr bool operator==(const holds_nested_containers &) const = default;
 };
 struct holds_two_texts_in_an_array {
+    static constexpr cbor::tag tag{2001};
     std::array<std::string, 2> texts;
     constexpr bool operator==(const holds_two_texts_in_an_array &) const = default;
 };
 struct holds_texts_in_a_vector {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::string> texts;
 };
 struct holds_copied_bytes {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> value;
 };
 
@@ -747,7 +781,7 @@ TEST_CASE("a std::array of texts refuses another count of elements in both modes
     CHECK(first.ec == cbor::errc::incorrect_type);
     CHECK(second.ec == cbor::errc::incorrect_type);
     // The pair of the table and the elements stands after the head of the struct and its one entry.
-    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(first.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(checked == holds_two_texts_in_an_array{});
     CHECK(trusted == holds_two_texts_in_an_array{});
 }
@@ -763,7 +797,7 @@ TEST_CASE("a text where a byte string stands is refused by the checked mode, and
     auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
-    CHECK(first.offset == 1 + size_of_a_count);
+    CHECK(first.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(checked.value.empty());
     CHECK(second);
     CHECK(trusted.value.size() == 3);
@@ -777,6 +811,7 @@ enum class level : std::int16_t { low = -3, high = 3 };
 enum unscoped_with_a_type : std::uint32_t { first_of_them = 70000 };
 
 struct holds_enumerations {
+    static constexpr cbor::tag tag{2001};
     color paint;
     level height;
     unscoped_with_a_type other;
@@ -784,6 +819,7 @@ struct holds_enumerations {
     constexpr bool operator==(const holds_enumerations &) const = default;
 };
 struct holds_the_same_integers {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t paint;
     std::int16_t height;
     std::uint32_t other;
@@ -828,6 +864,7 @@ namespace
 {
 
 template <class E> struct holds_typed_arrays {
+    static constexpr cbor::tag tag{2001};
     std::vector<E> many;
     std::array<E, 2> two;
     std::array<E, 0> none;
@@ -872,13 +909,16 @@ constexpr bool a_path_reads_an_element_of_a_typed_array()
 static_assert(a_path_reads_an_element_of_a_typed_array());
 
 struct holds_floats {
+    static constexpr cbor::tag tag{2001};
     std::vector<float> values;
     constexpr bool operator==(const holds_floats &) const = default;
 };
 struct holds_bytes_of_the_same_place {
+    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> values;
 };
 struct holds_doubles {
+    static constexpr cbor::tag tag{2001};
     std::vector<double> values;
 };
 
@@ -924,7 +964,7 @@ TEST_CASE("the checked mode refuses another tag and a length that holds no whole
     auto another_tag = cbor::schema::decode(floats, as_doubles);
     CHECK_FALSE(another_tag);
     CHECK(another_tag.ec == cbor::errc::incorrect_type);
-    CHECK(another_tag.offset == 1 + size_of_a_count);
+    CHECK(another_tag.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(as_doubles.values.empty());
     // The trusted mode checks only the bounds: eight bytes are one double.
     auto trusted = cbor::schema::unverified_decode(floats, as_doubles);
@@ -935,7 +975,7 @@ TEST_CASE("the checked mode refuses another tag and a length that holds no whole
     // earlier than the content of a typed array, so the head and the content are spliced after the tag.
     std::vector<std::byte> seven;
     cbor::schema::encode(seven, holds_bytes_of_the_same_place{std::vector<std::byte>(7, std::byte{1})});
-    const std::size_t place_of_the_member = 1 + size_of_a_count;
+    const std::size_t place_of_the_member = size_of_the_tag_head + 1 + size_of_a_count;
     const std::size_t size_of_a_tag = 2;
     std::vector<std::byte> spliced(floats.begin(), floats.begin() + static_cast<std::ptrdiff_t>(place_of_the_member + size_of_a_tag));
     spliced.append_range(std::span{seven}.subspan(place_of_the_member));
@@ -954,6 +994,7 @@ namespace
 {
 
 struct holds_optionals {
+    static constexpr cbor::tag tag{2001};
     std::optional<std::uint32_t> number;
     std::optional<std::string> text;
     std::optional<point> place;
@@ -964,8 +1005,10 @@ struct holds_optionals {
 
 // An optional is null or its value. The compiler runs the round trip and every cut for a struct with each
 // optional full and for one with each optional empty.
+#if !defined(__clang__)
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
     holds_optionals{7, "ab", point{-1, 2}, 9, {std::int16_t{-3}, std::nullopt}}));
+#endif
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_optionals{{}, {}, {}, 9, {}}));
 
 // A path goes through an optional that holds a value, also where the optional is its last member and the
@@ -991,11 +1034,13 @@ constexpr bool a_path_goes_through_an_optional()
 static_assert(a_path_goes_through_an_optional());
 
 struct holds_variants {
+    static constexpr cbor::tag tag{2001};
     std::variant<std::uint8_t, std::string, point, std::monostate> one;
     std::vector<std::variant<bool, double>> many;
     constexpr bool operator==(const holds_variants &) const = default;
 };
 struct holds_a_variant_of_two {
+    static constexpr cbor::tag tag{2001};
     std::variant<std::uint8_t, std::string> one;
     std::vector<std::variant<bool, double>> many;
     constexpr bool operator==(const holds_a_variant_of_two &) const = default;
@@ -1009,6 +1054,7 @@ static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_vari
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::monostate{}, {}}));
 
 struct holds_maps {
+    static constexpr cbor::tag tag{2001};
     std::map<std::uint16_t, point> fixed;
     std::map<std::string, std::vector<std::string>> dynamic;
     std::unordered_map<std::uint32_t, std::string> hashed;
@@ -1016,10 +1062,12 @@ struct holds_maps {
     bool operator==(const holds_maps &) const = default;
 };
 struct holds_a_fixed_map {
+    static constexpr cbor::tag tag{2001};
     std::map<std::uint16_t, std::uint16_t> pairs;
     bool operator==(const holds_a_fixed_map &) const = default;
 };
 struct holds_a_dynamic_map {
+    static constexpr cbor::tag tag{2001};
     std::map<std::string, std::uint16_t> pairs;
     bool operator==(const holds_a_dynamic_map &) const = default;
 };
@@ -1040,7 +1088,7 @@ TEST_CASE("an index of a variant that the type does not have is refused in both 
     CHECK(first.ec == cbor::errc::value_out_of_range);
     CHECK(second.ec == cbor::errc::value_out_of_range);
     // The variant stands after the head of the struct and its two entries, and its index after its own head.
-    CHECK(first.offset == 1 + 2 * size_of_a_count + 1);
+    CHECK(first.offset == size_of_the_tag_head + 1 + 2 * size_of_a_count + 1);
     CHECK(checked == holds_a_variant_of_two{});
     CHECK(trusted == holds_a_variant_of_two{});
 }
@@ -1066,7 +1114,7 @@ TEST_CASE("a repeated key of a map is refused in both modes")
         std::vector<std::byte> encoded;
         cbor::schema::encode(encoded, holds_a_fixed_map{{{1, 10}, {2, 20}}});
         // The head of the struct, its entry and the head of the map; a pair is two numbers of three bytes.
-        const std::size_t place_of_the_pairs = 1 + size_of_a_count + size_of_a_count;
+        const std::size_t place_of_the_pairs = size_of_the_tag_head + 1 + size_of_a_count + size_of_a_count;
         const std::size_t size_of_a_pair = 3 + 3;
         std::ranges::copy(std::span{encoded}.subspan(place_of_the_pairs, size_of_a_pair),
                           std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
@@ -1087,7 +1135,7 @@ TEST_CASE("a repeated key of a map is refused in both modes")
         cbor::schema::encode(encoded, holds_a_dynamic_map{{{"a", 10}, {"b", 20}}});
         // The head of the struct, its entry, the head of the pair, a count, two entries, a count; a pair is a
         // text of one byte and a number of three bytes.
-        const std::size_t place_of_the_pairs = 1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_a_count;
+        const std::size_t place_of_the_pairs = size_of_the_tag_head + 1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_a_count;
         const std::size_t size_of_a_pair = size_of_a_count + 1 + 3;
         std::ranges::copy(std::span{encoded}.subspan(place_of_the_pairs, size_of_a_pair),
                           std::span{encoded}.subspan(place_of_the_pairs + size_of_a_pair).begin());
@@ -1108,6 +1156,7 @@ namespace
 {
 
 struct holds_tuples {
+    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
     std::tuple<std::string, std::int8_t, std::vector<std::uint16_t>, std::string, double> mixed;
     std::pair<std::uint8_t, bool> fixed;
@@ -1116,9 +1165,11 @@ struct holds_tuples {
     constexpr bool operator==(const holds_tuples &) const = default;
 };
 struct holds_a_pair {
+    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
 };
 struct holds_a_tuple_of_three {
+    static constexpr cbor::tag tag{2001};
     std::tuple<std::uint16_t, std::string, std::uint8_t> named;
     constexpr bool operator==(const holds_a_tuple_of_three &) const = default;
 };
@@ -1171,7 +1222,7 @@ TEST_CASE("a pair where a tuple of three stands is refused by the checked mode")
     auto r = cbor::schema::decode(encoded, value);
     CHECK_FALSE(r);
     CHECK(r.ec == cbor::errc::incorrect_type);
-    CHECK(r.offset == 1 + size_of_a_count);
+    CHECK(r.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(value == holds_a_tuple_of_three{});
 }
 
@@ -1179,6 +1230,7 @@ namespace
 {
 
 struct holds_a_tuple_with_every_kind {
+    static constexpr cbor::tag tag{2001};
     std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
                std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
                std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>, std::uint16_t>
@@ -1237,6 +1289,7 @@ struct tagged_with_a_text {
     constexpr bool operator==(const tagged_with_a_text &) const = default;
 };
 struct holds_tagged_structs {
+    static constexpr cbor::tag tag{2001};
     tagged_point point;
     tagged_with_a_text named;
     std::vector<tagged_point> points;
@@ -1244,30 +1297,36 @@ struct holds_tagged_structs {
     constexpr bool operator==(const holds_tagged_structs &) const = default;
 };
 struct holds_tagged_items {
+    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1705, std::uint32_t> number;
     cbor::tagged_item<4294967296, std::string> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_tagged_items &) const = default;
 };
 struct holds_another_tagged_item {
+    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1707, std::uint32_t> number;
     cbor::tagged_item<4294967296, std::string> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_another_tagged_item &) const = default;
 };
 struct holds_a_time_and_a_date {
+    static constexpr cbor::tag tag{2001};
     std::chrono::sys_seconds when;
     std::chrono::year_month_day day;
     std::uint8_t after;
     constexpr bool operator==(const holds_a_time_and_a_date &) const = default;
 };
 struct holds_a_date {
+    static constexpr cbor::tag tag{2001};
     std::chrono::year_month_day day;
 };
 struct holds_an_int32 {
+    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1705, std::int32_t> number;
 };
 struct holds_a_date_and_a_text {
+    static constexpr cbor::tag tag{2001};
     std::string text;
     std::chrono::year_month_day day;
 };
@@ -1283,8 +1342,10 @@ constexpr std::chrono::sys_seconds seconds_since_the_epoch(std::int64_t count)
 
 // A struct with a tag, a tagged item, a time and a date come back, and every cut fails, in both modes. The
 // compiler proves small values; it has a limit of steps.
+#if !defined(__clang__)
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
     holds_tagged_structs{{-1, 2}, {"n", 3}, {{4, -5}}, 6}));
+#endif
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_tagged_items{{70000}, {"t"}, 6}));
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
     holds_a_time_and_a_date{seconds_since_the_epoch(-1), a_date(1969, 12, 31), 6}));
@@ -1347,7 +1408,7 @@ TEST_CASE("another tag is refused by the checked mode and passed by the trusted 
     auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK(first.ec == cbor::errc::incorrect_type);
-    CHECK(first.offset == 1);
+    CHECK(first.offset == size_of_the_tag_head + 1);
     CHECK(checked == holds_another_tagged_item{});
     CHECK(second);
     CHECK(trusted == holds_another_tagged_item{{70000}, {"text"}, 6});
@@ -1361,8 +1422,8 @@ TEST_CASE("a count of days outside of the calendar is refused by the checked mod
     cbor::schema::encode(encoded, holds_a_date{a_date(2000, 1, 1)});
     cbor::schema::encode(number, holds_an_int32{{std::numeric_limits<std::int32_t>::min()}});
     // The head of the struct; the tag of a date has two bytes and the tag 1705 has three; an int32 has five.
-    const std::size_t place_of_the_days = 1 + 2;
-    const std::size_t place_of_the_number = 1 + 3;
+    const std::size_t place_of_the_days = size_of_the_tag_head + 1 + 2;
+    const std::size_t place_of_the_number = size_of_the_tag_head + 1 + 3;
     const std::size_t size_of_an_int32 = 5;
     std::ranges::copy(std::span{number}.subspan(place_of_the_number, size_of_an_int32),
                       std::span{encoded}.subspan(place_of_the_days).begin());
@@ -1394,6 +1455,7 @@ namespace
 {
 
 struct holds_containers_for_an_index {
+    static constexpr cbor::tag tag{2001};
     std::vector<car> cars;
     std::vector<std::uint16_t> numbers;
     std::array<std::int32_t, 3> three;
@@ -1523,6 +1585,7 @@ namespace
 {
 
 struct holds_sets {
+    static constexpr cbor::tag tag{2001};
     std::set<std::uint16_t> numbers;
     std::set<std::string> texts;
     std::unordered_set<std::int32_t> hashed;
@@ -1531,15 +1594,23 @@ struct holds_sets {
     bool operator==(const holds_sets &) const = default;
 };
 struct holds_a_set_of_numbers {
+    static constexpr cbor::tag tag{2001};
     std::set<std::uint16_t> numbers;
     bool operator==(const holds_a_set_of_numbers &) const = default;
 };
 struct holds_a_set_of_texts {
+    static constexpr cbor::tag tag{2001};
     std::set<std::string> texts;
     bool operator==(const holds_a_set_of_texts &) const = default;
 };
 struct holds_an_array_of_items {
+    static constexpr cbor::tag tag{2001};
     std::vector<color> numbers;
+};
+// The same tag as the struct above, so that only the tag of the set tells the two apart.
+struct holds_a_set_of_colors {
+    static constexpr cbor::tag tag{2001};
+    std::set<color> numbers;
 };
 
 }
@@ -1563,7 +1634,7 @@ TEST_CASE("an element that a set already holds is refused in both modes")
         cbor::schema::encode(encoded, holds_a_set_of_numbers{{1, 2}});
         // The head of the struct, its entry, the tag of a set and the head of the array; a number has three bytes.
         const std::size_t size_of_the_tag = 3;
-        const std::size_t place_of_the_elements = 1 + size_of_a_count + size_of_the_tag + size_of_a_count;
+        const std::size_t place_of_the_elements = size_of_the_tag_head + 1 + size_of_a_count + size_of_the_tag + size_of_a_count;
         const std::size_t size_of_an_element = 3;
         std::ranges::copy(std::span{encoded}.subspan(place_of_the_elements, size_of_an_element),
                           std::span{encoded}.subspan(place_of_the_elements + size_of_an_element).begin());
@@ -1586,7 +1657,7 @@ TEST_CASE("an element that a set already holds is refused in both modes")
         // a count; a text of one byte has six bytes.
         const std::size_t size_of_the_tag = 3;
         const std::size_t place_of_the_elements =
-            1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_the_tag + size_of_a_count;
+            size_of_the_tag_head + 1 + size_of_a_count + 1 + size_of_a_count + 2 * size_of_a_count + size_of_the_tag + size_of_a_count;
         const std::size_t size_of_an_element = size_of_a_count + 1;
         std::ranges::copy(std::span{encoded}.subspan(place_of_the_elements, size_of_an_element),
                           std::span{encoded}.subspan(place_of_the_elements + size_of_an_element).begin());
@@ -1609,13 +1680,11 @@ TEST_CASE("an array with no tag of a set is refused by the checked mode")
 {
     std::vector<std::byte> encoded;
     cbor::schema::encode(encoded, holds_an_array_of_items{{color::red, color::green}});
-    struct holds_a_set_of_colors {
-        std::set<color> numbers;
-    } value{{color::green}};
+    holds_a_set_of_colors value{{color::green}};
     auto r = cbor::schema::decode(encoded, value);
     CHECK_FALSE(r);
     CHECK(r.ec == cbor::errc::incorrect_type);
-    CHECK(r.offset == 1 + size_of_a_count);
+    CHECK(r.offset == size_of_the_tag_head + 1 + size_of_a_count);
     CHECK(value.numbers.empty());
 }
 
@@ -1624,6 +1693,7 @@ namespace
 {
 
 struct holds_half_precision {
+    static constexpr cbor::tag tag{2001};
     std::float16_t one;
     std::vector<std::float16_t> many;
     std::array<std::float16_t, 2> two;
@@ -1650,10 +1720,104 @@ TEST_CASE("a half-precision number comes back with its bits")
     CHECK(std::bit_cast<std::uint16_t>(back.one) == nan_with_a_payload);
     // The head of the struct, then a half-precision number of three bytes, two as a typed array (a tag of two
     // bytes, a head of one byte and four bytes), a uint8 of two bytes, the entry and an empty typed array.
-    CHECK(encoded.size() == 1 + 3 + (2 + 1 + 4) + 2 + size_of_a_count + (2 + size_of_a_count));
+    CHECK(encoded.size() == size_of_the_tag_head + 1 + 3 + (2 + 1 + 4) + 2 + size_of_a_count + (2 + size_of_a_count));
     std::float16_t second{};
     auto by_path = cbor::schema::at_path<holds_half_precision, "$.two[{}]">(encoded, second, 1);
     CHECK(by_path);
     CHECK(second == 0.0F16);
 }
 #endif
+
+namespace their
+{
+// A type of another author: this file does not change it, and names its tag from outside.
+struct size {
+    std::uint16_t width;
+    std::uint16_t height;
+    constexpr bool operator==(const size &) const = default;
+};
+}
+template <> inline constexpr cbor::tag cbor::tag_of<their::size>{1703};
+
+namespace
+{
+
+struct size_with_a_member_tag {
+    static constexpr cbor::tag tag{1703};
+    std::uint16_t width;
+    std::uint16_t height;
+};
+#if defined(__cpp_impl_reflection)
+struct [[=cbor::tag{1703}]] size_with_an_annotation {
+    std::uint16_t width;
+    std::uint16_t height;
+    constexpr bool operator==(const size_with_an_annotation &) const = default;
+};
+#endif
+struct window {
+    static constexpr cbor::tag tag{70001};
+    their::size outer;
+    std::vector<their::size> panes;
+    std::string title;
+    cbor::tagged_item<40001, cbor::tagged_item<40000, std::uint16_t>> depth;
+    constexpr bool operator==(const window &) const = default;
+};
+
+#if !defined(__clang__)
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(window{{640, 480}, {{1, 2}, {3, 4}}, "t", {{8}}}));
+#endif
+
+}
+
+// The declaration of cbor::tag gives three ways to name the tag of a struct. Each gives the same bytes, and a
+// struct that names its tag in one way reads what a struct of the same shape wrote with another way.
+TEST_CASE("each way to name the tag of a struct gives the same bytes")
+{
+    std::vector<std::byte> from_outside, by_member;
+    cbor::schema::encode(from_outside, their::size{640, 480});
+    cbor::schema::encode(by_member, size_with_a_member_tag{640, 480});
+    CHECK(from_outside == by_member);
+    their::size back{};
+    auto r = cbor::schema::decode(by_member, back);
+    CHECK(r);
+    CHECK(back == their::size{640, 480});
+#if defined(__cpp_impl_reflection)
+    std::vector<std::byte> by_annotation;
+    cbor::schema::encode(by_annotation, size_with_an_annotation{640, 480});
+    CHECK(by_annotation == from_outside);
+    size_with_an_annotation annotated{};
+    auto read = cbor::schema::decode(from_outside, annotated);
+    CHECK(read);
+    CHECK(annotated == size_with_an_annotation{640, 480});
+#endif
+}
+
+// A struct with a tag from outside stands inside a struct, in a vector, and beside a tagged item around a
+// tagged item; a path reaches a member behind the tags.
+TEST_CASE("a struct with tagged structs and a tag around a tag comes back, and a path reaches into it")
+{
+    const window value{{640, 480}, {{1, 2}, {3, 4}}, "title", {{8}}};
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, value);
+    window checked{}, unverified{};
+    auto first = cbor::schema::decode(encoded, checked);
+    auto second = cbor::schema::unverified_decode(encoded, unverified);
+    CHECK(first);
+    CHECK(second);
+    CHECK(checked == value);
+    CHECK(unverified == value);
+    std::uint16_t height = 0;
+    auto by_path = cbor::schema::at_path<window, "$.panes[1].height">(encoded, height);
+    CHECK(by_path);
+    CHECK(height == 4);
+}
+
+// clang ends a constant expression after a fixed count of steps, and the tag of each struct adds steps. So
+// g++ proves these three values at compile time, and every compiler runs them here.
+TEST_CASE("the values that one compiler does not prove at compile time come back, and every cut fails")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(
+        holds_optionals{7, "ab", point{-1, 2}, 9, {std::int16_t{-3}, std::nullopt}}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_tagged_structs{{-1, 2}, {"n", 3}, {{4, -5}}, 6}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(window{{640, 480}, {{1, 2}, {3, 4}}, "t", {{8}}}));
+}

@@ -34,6 +34,7 @@ namespace
 {
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -65,6 +66,7 @@ std::size_t records()
 }
 
 template <class Byte> struct input {
+    static constexpr cbor::tag tag{2002};
     std::vector<Byte> bytes;
     std::size_t size_of_a_message = 0;
 };

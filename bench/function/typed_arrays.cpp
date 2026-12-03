@@ -20,6 +20,7 @@ namespace typed_arrays
 {
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::vector<float> values;
 };
 

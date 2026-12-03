@@ -16,15 +16,19 @@ using text = std::string_view;
 using text = std::string;
 #endif
 struct in_an_array {
+    static constexpr cbor::tag tag{2001};
     std::array<text, 2> names;
 };
 struct in_an_optional {
+    static constexpr cbor::tag tag{2002};
     std::optional<text> name;
 };
 struct in_a_variant {
+    static constexpr cbor::tag tag{2003};
     std::variant<std::uint8_t, text> name;
 };
 struct in_a_map {
+    static constexpr cbor::tag tag{2004};
     std::map<std::uint8_t, text> names;
 };
 

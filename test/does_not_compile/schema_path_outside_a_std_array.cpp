@@ -6,6 +6,7 @@
 #include <vector>
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::array<std::uint16_t, 3> numbers;
 };
 

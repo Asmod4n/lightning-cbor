@@ -27,6 +27,7 @@ namespace tuple_layouts
 {
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string name;
     std::uint16_t kind;

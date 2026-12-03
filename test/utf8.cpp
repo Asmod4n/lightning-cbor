@@ -16,11 +16,13 @@ namespace
 {
 
 struct checked {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::u8string name;
     constexpr bool operator==(const checked &) const = default;
 };
 struct unchecked {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string name;
 };
@@ -91,8 +93,8 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         CHECK_FALSE(b);
         CHECK(a.ec == cbor::errc::invalid_utf8);
         CHECK(b.ec == cbor::errc::invalid_utf8);
-        // In cbor::schema the text stands after the head of the struct, the id and the one entry of the table.
-        CHECK(b.offset == 1 + 5 + 5);
+        // In cbor::schema the text stands after the tag of three bytes, the head of the struct, the id and the one entry of the table.
+        CHECK(b.offset == 3 + 1 + 5 + 5);
         CHECK(from_the_map == checked{});
         CHECK(from_the_schema == checked{});
         // The trusted mode checks only the bounds, so it gives the bytes as they are.

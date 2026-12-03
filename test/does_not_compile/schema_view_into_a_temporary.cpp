@@ -13,6 +13,7 @@ using text = std::string_view;
 using text = std::string;
 #endif
 struct car {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t doors;
     std::vector<text> names;
 };

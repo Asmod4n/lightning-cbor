@@ -34,6 +34,9 @@ struct holds_itself<T, Seen...>
 template <class T, class... Seen>
 struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {
 };
+template <std::uint64_t Number, class T, class... Seen>
+struct holds_itself<tagged_item<Number, T>, Seen...> : holds_itself<T, Seen...> {
+};
 template <class T, class Indices, class... Seen> struct a_member_holds;
 template <class T, std::size_t... I, class... Seen>
 struct a_member_holds<T, std::index_sequence<I...>, Seen...>
@@ -155,6 +158,20 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
     static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
+    if constexpr (struct_that_names_a_tag<T>) {
+        const std::size_t place_of_the_tag = encoded.size() - at.remaining();
+        at = read_the_tag_number(std::move(at), tag_number_of_the_struct<T>());
+        if (!at) [[unlikely]] {
+            if constexpr (Report::is_wanted) {
+                const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_tag));
+                if (of_the_head.ec != errc{})
+                    report(of_the_head.ec, place_of_the_tag + of_the_head.offset);
+                else
+                    report(errc::incorrect_type, place_of_the_tag);
+            }
+            return {};
+        }
+    }
     const std::size_t place_of_the_map = encoded.size() - at.remaining();
     head found{};
     at = read_head_or_report(std::move(at), found, encoded, report);
@@ -247,6 +264,8 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
     constexpr auto indices = std::make_index_sequence<count>{};
     constexpr auto names = names_of_members<T>();
     constexpr auto order = members_in_the_order_of_their_keys<T>();
+    if constexpr (struct_that_names_a_tag<T>)
+        sink.put(head_in_shortest_form(major_type::tag, tag_number_of_the_struct<T>()).used());
     sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
     for (const std::size_t which : order)
         append_the_member_at(sink, which, std::span{names}[which], value, indices);

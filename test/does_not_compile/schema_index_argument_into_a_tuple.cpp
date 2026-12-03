@@ -7,6 +7,7 @@
 #include <vector>
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::tuple<std::uint16_t, std::uint16_t> both;
     std::string text;
 };

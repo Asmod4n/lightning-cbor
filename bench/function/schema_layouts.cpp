@@ -52,6 +52,7 @@ constexpr std::uint16_t kinds = 9;
 constexpr std::string_view the_name = "a name of some length";
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -61,6 +62,7 @@ struct record {
 };
 
 struct raw_record {
+    static constexpr cbor::tag tag{2002};
     double price;
     std::uint32_t id;
     std::uint32_t count;
@@ -257,6 +259,7 @@ template <bool the_types_are_checked> bool rows_sum(bytes message, std::uint64_t
 // The same bytes as rows. The C++ type of a row is its 34 bytes of CBOR, so a read of all rows is one copy of
 // the bytes, and a number is turned from network byte order when the program asks for it.
 struct image_of_a_row {
+    static constexpr cbor::tag tag{2003};
     std::array<std::byte, size_of_a_row> cbor;
     std::uint32_t count() const { return network_byte_order<std::uint32_t>(bytes{cbor}.subspan(count_in_a_row + 1, 4)); }
 };
@@ -348,6 +351,7 @@ bool column_at(bytes message, std::uint64_t &at, std::uint8_t tag, std::uint64_t
     return true;
 }
 struct columns {
+    static constexpr cbor::tag tag{2004};
     std::uint32_t count;
     bytes ids, prices, oks, counts, kinds, offsets, names;
 };
@@ -845,6 +849,7 @@ bool undefined_sum(bytes message, std::uint64_t &sum)
 
 // ---- the rows of the bench ----
 struct input {
+    static constexpr cbor::tag tag{2005};
     std::vector<std::byte> buffer;
     std::size_t size_of_a_message = 0;
     std::size_t messages = 0;

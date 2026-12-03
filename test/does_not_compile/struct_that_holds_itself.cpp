@@ -3,6 +3,7 @@
 #include <cbor/structs.hpp>
 
 struct node {
+    static constexpr cbor::tag tag{2001};
     std::string name;
 #ifdef WRONG_USE
     std::vector<node> children;

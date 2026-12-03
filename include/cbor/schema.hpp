@@ -33,45 +33,6 @@
 namespace cbor
 {
 
-/// The number of a tag (RFC 8949, section 3.4). A struct names its own tag with a static member:
-/// `static constexpr cbor::tag tag{1703};`.
-struct tag {
-    std::uint64_t number;
-    constexpr bool operator==(const tag &) const = default;
-};
-
-namespace detail
-{
-
-// The numbers that a struct and a cbor::tagged_item do not take: the tags that a type of the standard
-// library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed arrays
-// 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
-// numbers that the IANA registry calls always invalid.
-constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
-{
-    constexpr std::array<std::uint64_t, 18> taken{0,    1,    2,    3,     24,    28,         29,
-                                                  100,  258,  1001, 1002,  1004,  21334,      55799,
-                                                  std::numeric_limits<std::uint16_t>::max(),
-                                                  std::numeric_limits<std::uint32_t>::max(),
-                                                  std::numeric_limits<std::uint64_t>::max(), 76};
-    constexpr std::uint64_t first_of_the_typed_arrays = 64;
-    constexpr std::uint64_t last_of_the_typed_arrays = 87;
-    return !std::ranges::contains(taken, number) &&
-           (number < first_of_the_typed_arrays || number > last_of_the_typed_arrays);
-}
-
-}
-
-/// A tagged data item (RFC 8949, section 3.4): the tag `Number` and its content, for content that is no
-/// struct. A struct names its tag itself. A number that a type of the standard library owns, or that the
-/// registry of tags forbids, does not compile.
-template <std::uint64_t Number, class T>
-    requires(detail::is_a_tag_for_the_user(Number) && !detail::structure<T>)
-struct tagged_item {
-    T content;
-    constexpr bool operator==(const tagged_item &) const = default;
-};
-
 namespace detail
 {
 
@@ -119,17 +80,9 @@ template <class T>
 concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
                       schema_enumeration<T>;
 
-template <class T> inline constexpr bool is_a_tagged_item = false;
-template <std::uint64_t Number, class T> inline constexpr bool is_a_tagged_item<tagged_item<Number, T>> = true;
-
-// A struct names its tag with a static member `tag` of the type const cbor::tag.
+// Every struct and every class names a tag. A type with no tag does not compile where its tag number is read.
 template <class T>
-concept has_a_static_member_tag = requires {
-    &T::tag;
-    requires !std::is_member_pointer_v<decltype(&T::tag)>;
-};
-template <class T>
-concept struct_with_a_tag = structure<T> && !is_a_tagged_item<T> && has_a_static_member_tag<T>;
+concept struct_with_a_tag = structure<T>;
 
 static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
 
@@ -161,11 +114,7 @@ template <class T> using content_of_t = typename content_of<T>::type;
 template <class T> constexpr std::uint64_t tag_number_of() noexcept
 {
     if constexpr (struct_with_a_tag<T>) {
-        static_assert(std::same_as<decltype(T::tag), const cbor::tag>,
-                      "cbor: the static member tag of a struct has the type const cbor::tag");
-        static_assert(is_a_tag_for_the_user(T::tag.number),
-                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return T::tag.number;
+        return tag_number_of_the_struct<T>();
     } else {
         return content_of<T>::number;
     }

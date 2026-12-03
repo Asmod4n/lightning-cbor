@@ -10,6 +10,7 @@
 #include <vector>
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::u8string name;
     constexpr bool operator==(const record &) const = default;

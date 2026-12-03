@@ -54,10 +54,51 @@ concept byte = std::same_as<B, std::byte> || std::same_as<B, unsigned char> || s
 template <class R>
 concept range_of_bytes = std::ranges::contiguous_range<R> && byte<std::ranges::range_value_t<R>>;
 
+/// The number of a tag (RFC 8949, section 3.4). A struct or a class names its own tag in one of three ways. A
+/// static member: `static constexpr cbor::tag tag{1703};`. An annotation, where the compiler has reflection:
+/// `struct [[=cbor::tag{1703}]] point { ... };`. From outside the type: a specialisation of `cbor::tag_of`.
+struct tag {
+    std::uint64_t number;
+    constexpr bool operator==(const tag &) const = default;
+};
+
+
 namespace detail
 {
 
 using rfc8949::major_type;
+
+struct no_tag {
+};
+
+// The numbers that a struct, a class and a cbor::tagged_item do not take: the tags that a type of the standard
+// library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed arrays
+// 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
+// numbers that the IANA registry calls always invalid.
+constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
+{
+    constexpr std::array<std::uint64_t, 18> taken{0,    1,    2,    3,     24,    28,         29,
+                                                  100,  258,  1001, 1002,  1004,  21334,      55799,
+                                                  std::numeric_limits<std::uint16_t>::max(),
+                                                  std::numeric_limits<std::uint32_t>::max(),
+                                                  std::numeric_limits<std::uint64_t>::max(), 76};
+    constexpr std::uint64_t first_of_the_typed_arrays = 64;
+    constexpr std::uint64_t last_of_the_typed_arrays = 87;
+    return !std::ranges::contains(taken, number) &&
+           (number < first_of_the_typed_arrays || number > last_of_the_typed_arrays);
+}
+
+}
+
+template <std::uint64_t Number, class T>
+    requires(detail::is_a_tag_for_the_user(Number))
+struct tagged_item;
+
+namespace detail
+{
+
+template <class T> inline constexpr bool is_a_tagged_item = false;
+template <std::uint64_t Number, class T> inline constexpr bool is_a_tagged_item<tagged_item<Number, T>> = true;
 
 template <class T>
 concept unsigned_integer =
@@ -123,13 +164,39 @@ concept map = requires(T &value, typename T::key_type key) {
 };
 
 template <class T>
-concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T>;
+concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T>;
 
 template <class T>
 concept container = array<T> || map<T> || structure<T>;
 
+template <class T> inline constexpr bool is_a_tagged_data_item = false;
+
 template <class T>
-concept data_item = scalar<T> || string<T> || container<T>;
+concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T>;
+
+}
+
+/// The tag of a struct or a class that names it from outside the type, for a type that the user cannot change:
+/// `template <> inline constexpr cbor::tag cbor::tag_of<their::point>{1703};`. The specialisation stands in
+/// the header that every user of the type includes, beside the type.
+template <detail::structure T> inline constexpr detail::no_tag tag_of{};
+
+/// A tagged data item (RFC 8949, section 3.4): the tag `Number` and its content, for content that is no
+/// struct. A struct names its tag itself. A number that a type of the standard library owns, or that the
+/// registry of tags forbids, does not compile.
+template <std::uint64_t Number, class T>
+    requires(detail::is_a_tag_for_the_user(Number))
+struct tagged_item {
+    static_assert(!detail::structure<T>, "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
+    T content;
+    constexpr bool operator==(const tagged_item &) const = default;
+};
+
+namespace detail
+{
+
+template <std::uint64_t Number, class T>
+inline constexpr bool is_a_tagged_data_item<tagged_item<Number, T>> = data_item<T>;
 
 template <class T> inline constexpr bool is_an_optional = false;
 template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
@@ -147,6 +214,8 @@ template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E
 template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
 };
 template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {
+};
+template <std::uint64_t Number, class T> struct views_in<tagged_item<Number, T>> : views_in<T> {
 };
 template <class K, class H, class E, class A> struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {
 };
@@ -630,6 +699,20 @@ constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, s
     return skip_data_items(std::move(at), pending, encoded, report);
 }
 
+template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept
+{
+    head found{};
+    at = read_head(std::move(at), found);
+    if (found.major != major_type::tag || found.argument != number) [[unlikely]]
+        return {};
+    return at;
+}
+
+template <byte B, std::uint64_t Number, class T> constexpr cursor<B> read(cursor<B> at, tagged_item<Number, T> &value)
+{
+    return read(read_the_tag_number(std::move(at), Number), value.content);
+}
+
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
 
@@ -670,8 +753,22 @@ template <byte B>
     return {place_of_the_head, errc{}};
 }
 
+template <std::uint64_t Number, class T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_of_a_tagged_item(std::span<const B> encoded,
+                                                                      std::type_identity<tagged_item<Number, T>>)
+{
+    const std::size_t place_of_the_tag = 0;
+    const decode_result of_the_head = find_the_error_of_the_head(encoded);
+    if (of_the_head.ec != errc{})
+        return of_the_head;
+    const cursor<B> content = read_the_tag_number(start_at(encoded), Number);
+    if (!content)
+        return {place_of_the_tag, errc::incorrect_type};
+    return find_the_error_inside<T>(encoded, encoded.size() - content.remaining());
+}
+
 template <data_item T, byte B>
-[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
+[[gnu::cold]] constexpr decode_result find_the_error_of_an_item_with_no_tag(std::span<const B> encoded)
 {
     const std::size_t place_of_the_head = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
@@ -707,17 +804,26 @@ template <data_item T, byte B>
                 return find_the_error_inside<typename T::mapped_type>(encoded, place_of_the_value);
         }
         return {place_of_the_head, errc::not_well_formed};
-    } else if constexpr (structure<T>) {
-        T probe{};
-        report_of_the_error report;
-        read_structure(start_at(encoded), probe, encoded, report);
-        return report.found;
     } else if constexpr (string<T>) {
         if (!split_at(std::move(next), found.argument).rest)
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, errc::invalid_utf8};
     } else {
         return {place_of_the_head, errc::value_out_of_range};
+    }
+}
+
+template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
+{
+    if constexpr (structure<T>) {
+        T probe{};
+        report_of_the_error report;
+        read_structure(start_at(encoded), probe, encoded, report);
+        return report.found;
+    } else if constexpr (is_a_tagged_item<T>) {
+        return find_the_error_of_a_tagged_item(encoded, std::type_identity<T>{});
+    } else {
+        return find_the_error_of_an_item_with_no_tag<T>(encoded);
     }
 }
 
@@ -863,6 +969,12 @@ template <class S, array T> constexpr void append(S &sink, const T &value)
 }
 
 template <class S, structure T> constexpr void append(S &sink, const T &value);
+
+template <class S, std::uint64_t Number, class T> constexpr void append(S &sink, const tagged_item<Number, T> &value)
+{
+    sink.put(head_in_shortest_form(major_type::tag, Number).used());
+    append(sink, value.content);
+}
 
 template <class S, map T> constexpr void append(S &sink, const T &value)
 {

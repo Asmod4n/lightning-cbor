@@ -11,6 +11,7 @@ using bytes = std::span<const std::byte>;
 using bytes = std::vector<std::byte>;
 #endif
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     bytes key;
 };

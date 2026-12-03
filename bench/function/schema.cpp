@@ -21,6 +21,7 @@ namespace
 {
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -46,6 +47,7 @@ std::size_t cold_bytes()
 }
 
 struct input {
+    static constexpr cbor::tag tag{2002};
     std::vector<std::byte> bytes;
     std::size_t records = 0;
 };

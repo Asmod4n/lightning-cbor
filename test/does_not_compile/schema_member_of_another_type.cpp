@@ -6,6 +6,7 @@
 #include <vector>
 
 struct record {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
 #ifdef WRONG_USE
     std::vector<bool> flags;

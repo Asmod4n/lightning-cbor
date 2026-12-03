@@ -198,3 +198,215 @@ TEST_CASE("a path reads a struct and reaches a member of a written struct")
     CHECK(nested);
     CHECK(motor == engine{1600, "petrol", true});
 }
+
+namespace their
+{
+// A type of another author: this file does not change it, and names its tag from outside.
+struct point {
+    std::int32_t x;
+    std::int32_t y;
+    constexpr bool operator==(const point &) const = default;
+};
+}
+template <> inline constexpr cbor::tag cbor::tag_of<their::point>{1703};
+
+namespace
+{
+
+struct point_with_a_member_tag {
+    static constexpr cbor::tag tag{1703};
+    std::int32_t x;
+    std::int32_t y;
+    constexpr bool operator==(const point_with_a_member_tag &) const = default;
+};
+struct point_with_another_tag {
+    static constexpr cbor::tag tag{1704};
+    std::int32_t x;
+    std::int32_t y;
+};
+struct point_with_no_tag {
+    std::int32_t x;
+    std::int32_t y;
+    constexpr bool operator==(const point_with_no_tag &) const = default;
+};
+// A tagged struct inside each container that holds a struct, and inside a struct with a tag of its own.
+struct shape {
+    static constexpr cbor::tag tag{70000};
+    their::point origin;
+    std::vector<their::point> corners;
+    std::map<std::string, their::point> named;
+    std::optional<their::point> centre;
+    constexpr bool operator==(const shape &) const = default;
+};
+using a_tagged_number = cbor::tagged_item<40000, std::uint16_t>;
+using a_tag_around_a_tag = cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>>;
+
+
+}
+
+// The declaration of cbor::tag says that a struct names its tag with a static member or from outside. Both
+// give the same bytes, and the bytes are the tag and then the map that the same struct with no tag gives:
+// the read of a cbor::tagged_item of that plain struct is not allowed, so the map is read as a std::map.
+TEST_CASE("a struct that names a tag is written as the tag and then its map, in each way of naming")
+{
+    std::vector<std::byte> from_outside, by_member, plain;
+    cbor::structs::encode(from_outside, their::point{3, -4});
+    cbor::structs::encode(by_member, point_with_a_member_tag{3, -4});
+    cbor::structs::encode(plain, point_with_no_tag{3, -4});
+    CHECK(from_outside == by_member);
+
+    cbor::tagged_item<1703, std::map<std::string, std::int32_t>> as_a_map{};
+    auto r = cbor::structs::decode(from_outside, as_a_map);
+    CHECK(r);
+    CHECK(as_a_map.content == std::map<std::string, std::int32_t>{{"x", 3}, {"y", -4}});
+    // Tag 1703 has a head of three bytes (RFC 8949, section 3): the initial byte and a uint16.
+    const std::size_t size_of_the_tag_head = 3;
+    REQUIRE(from_outside.size() == size_of_the_tag_head + plain.size());
+    CHECK(std::ranges::equal(std::span{from_outside}.subspan(size_of_the_tag_head), plain));
+
+    their::point back{};
+    auto read = cbor::structs::decode(from_outside, back);
+    CHECK(read);
+    CHECK(read.offset == from_outside.size());
+    CHECK(back == their::point{3, -4});
+}
+
+// A tag says which type the bytes hold. The read refuses another tag, a missing tag and a tag that the type
+// does not name, each at the first byte, and the value holds T{} then.
+TEST_CASE("a struct refuses the bytes of another tag, of no tag, and a tag that it does not name")
+{
+    std::vector<std::byte> tagged, with_another_tag, plain;
+    cbor::structs::encode(tagged, their::point{3, -4});
+    cbor::structs::encode(with_another_tag, point_with_another_tag{3, -4});
+    cbor::structs::encode(plain, point_with_no_tag{3, -4});
+
+    their::point value{9, 9};
+    auto another = cbor::structs::decode(with_another_tag, value);
+    CHECK_FALSE(another);
+    CHECK(another.ec == cbor::errc::incorrect_type);
+    CHECK(another.offset == 0);
+    CHECK(value == their::point{});
+
+    value = {9, 9};
+    auto missing = cbor::structs::decode(plain, value);
+    CHECK_FALSE(missing);
+    CHECK(missing.ec == cbor::errc::incorrect_type);
+    CHECK(missing.offset == 0);
+    CHECK(value == their::point{});
+
+    point_with_no_tag untagged{9, 9};
+    auto unexpected = cbor::structs::decode(tagged, untagged);
+    CHECK_FALSE(unexpected);
+    CHECK(unexpected.ec == cbor::errc::incorrect_type);
+    CHECK(unexpected.offset == 0);
+    CHECK(untagged == point_with_no_tag{});
+}
+
+// Nesting: a tagged struct as a member, in a vector, as the value of a map and in an optional of a struct
+// that has a tag of its own. An error inside a nested struct is reported at its place.
+TEST_CASE("a tagged struct comes back from inside a struct, a vector, a map and an optional")
+{
+    const shape value{{1, -2}, {{3, 4}, {5, 6}}, {{"a", {7, 8}}, {"b", {9, 10}}}, their::point{11, 12}};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    shape back{};
+    auto r = cbor::structs::decode(encoded, back);
+    CHECK(r);
+    CHECK(r.offset == encoded.size());
+    CHECK(back == value);
+
+    // No cut of the bytes reads outside of them: each one ends at the place of the cut, and the value is empty.
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        shape cut = value;
+        auto failed = cbor::structs::decode(std::span{encoded}.first(kept), cut);
+        CHECK_FALSE(failed);
+        CHECK(failed.ec == cbor::errc::unexpected_end);
+        CHECK(failed.offset == kept);
+        CHECK(cut == shape{});
+    }
+
+    std::vector<their::point> points{{1, 2}, {3, 4}};
+    std::vector<std::byte> of_points, of_other_points;
+    cbor::structs::encode(of_points, points);
+    cbor::structs::encode(of_other_points, std::vector<point_with_another_tag>{{1, 2}, {3, 4}});
+    auto wrong = cbor::structs::decode(of_other_points, points);
+    CHECK_FALSE(wrong);
+    CHECK(wrong.ec == cbor::errc::incorrect_type);
+    // The head of the array is one byte, so the tag of the first element stands at the second byte.
+    CHECK(wrong.offset == 1);
+    CHECK(points.empty());
+}
+
+// A cbor::tagged_item is the tag and its content, for content that is no struct, and a tagged item may be
+// the content of another one (RFC 8949, section 3.4).
+TEST_CASE("a tagged item comes back, also around another tagged item, and refuses another tag number")
+{
+    std::vector<std::byte> encoded, plain;
+    cbor::structs::encode(encoded, a_tagged_number{513});
+    cbor::structs::encode(plain, std::uint16_t{513});
+    // Tag 40000 has a head of three bytes.
+    const std::size_t size_of_the_tag_head = 3;
+    REQUIRE(encoded.size() == size_of_the_tag_head + plain.size());
+    CHECK(std::ranges::equal(std::span{encoded}.subspan(size_of_the_tag_head), plain));
+    a_tagged_number back{};
+    auto r = cbor::structs::decode(encoded, back);
+    CHECK(r);
+    CHECK(back.content == 513);
+
+    cbor::tagged_item<40001, std::uint16_t> of_another_number{7};
+    auto wrong = cbor::structs::decode(encoded, of_another_number);
+    CHECK_FALSE(wrong);
+    CHECK(wrong.ec == cbor::errc::incorrect_type);
+    CHECK(wrong.offset == 0);
+    CHECK(of_another_number.content == 0);
+
+    std::uint16_t with_no_tag = 7;
+    auto unexpected = cbor::structs::decode(encoded, with_no_tag);
+    CHECK_FALSE(unexpected);
+    CHECK(unexpected.ec == cbor::errc::incorrect_type);
+
+    encoded.clear();
+    cbor::structs::encode(encoded, a_tag_around_a_tag{{"inside"}});
+    a_tag_around_a_tag nested{};
+    auto both = cbor::structs::decode(encoded, nested);
+    CHECK(both);
+    CHECK(nested.content.content == "inside");
+    cbor::tagged_item<40001, std::string> one_tag_only{};
+    auto inner_is_missing = cbor::structs::decode(encoded, one_tag_only);
+    CHECK_FALSE(inner_is_missing);
+    CHECK(inner_is_missing.ec == cbor::errc::incorrect_type);
+    CHECK(inner_is_missing.offset == size_of_the_tag_head);
+}
+
+// A path names members and indices, and a tag is neither. So a path passes a tag on its way, and the read at
+// its end checks the tag of the type that it fills.
+TEST_CASE("a path reaches a member behind the tag of a struct")
+{
+    const shape value{{1, -2}, {{3, 4}, {5, 6}}, {{"a", {7, 8}}}, std::nullopt};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    std::int32_t y = 0;
+    auto member = cbor::at_path<"$.corners[1].y">(encoded, y);
+    CHECK(member);
+    CHECK(y == 6);
+    their::point corner{};
+    auto whole = cbor::at_path<"$.corners[0]">(encoded, corner);
+    CHECK(whole);
+    CHECK(corner == their::point{3, 4});
+    point_with_another_tag of_another_type{9, 9};
+    auto wrong = cbor::at_path<"$.origin">(encoded, of_another_type);
+    CHECK_FALSE(wrong);
+    CHECK(wrong.ec == cbor::errc::incorrect_type);
+}
+
+// The declaration of cbor::owning says that the bytes live as long as the value. A tagged struct with a view
+// is such a value.
+TEST_CASE("an owning value holds a tagged struct")
+{
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, shape{{1, -2}, {}, {}, std::nullopt});
+    cbor::owning<shape> value;
+    auto r = cbor::structs::decode(std::move(encoded), value);
+    CHECK(r);
+    CHECK(value->origin == their::point{1, -2});
+}

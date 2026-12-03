@@ -210,6 +210,8 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
         const std::size_t place = encoded.size() - at.remaining();
         head container{};
         at = read_head_or_report(std::move(at), container, encoded, report);
+        while (at && container.major == major_type::tag) [[unlikely]]
+            at = read_head_or_report(std::move(at), container, encoded, report);
         if (!at) [[unlikely]]
             return {};
         if (container.major == major_type::map) {
