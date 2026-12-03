@@ -41,8 +41,10 @@
 
 #if defined(__GNUC__) && !defined(__clang__)
 #define CBOR_FLATTEN [[gnu::flatten]]
+#define CBOR_ALWAYS_INLINE [[gnu::always_inline]]
 #else
 #define CBOR_FLATTEN
+#define CBOR_ALWAYS_INLINE
 #endif
 
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetimebound)
@@ -862,7 +864,7 @@ struct shortest_head {
     constexpr std::span<const std::byte> used() const noexcept { return std::span{bytes}.first(size); }
 };
 
-constexpr shortest_head head_in_shortest_form(major_type major, std::uint64_t argument) noexcept
+CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type major, std::uint64_t argument) noexcept
 {
     const unsigned shifted_major = static_cast<unsigned>(std::to_underlying(major))
                                    << rfc8949::bits_of_additional_information;

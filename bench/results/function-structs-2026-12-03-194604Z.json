@@ -1,0 +1,553 @@
+{
+ "time": "2026-12-03-194604Z",
+ "block": "structs",
+ "what": "each function of bench/function/structs.cpp over a buffer of COLD_BYTES bytes of items; a = commit a, aa = commit a built again, b = commit b",
+ "commit_a": {
+  "given": "HEAD",
+  "id": "a67cc783ca9f532ce54f41d0fd50408b0ffb0c76"
+ },
+ "commit_b": {
+  "given": "a8fba7927a335f7e714e7110e7e8fb9cbf7d5182",
+  "id": "a8fba7927a335f7e714e7110e7e8fb9cbf7d5182"
+ },
+ "bench_sources_commit": "a67cc783ca9f532ce54f41d0fd50408b0ffb0c76",
+ "image": "compiler",
+ "flags": "-std=c++26 -O2 -march=x86-64-v4 -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe",
+ "flags_added_for_b": "",
+ "warnings": {
+  "gxx": "-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Werror -Wnull-dereference",
+  "clang": "-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Werror -Wnull-dereference -Wunsafe-buffer-usage"
+ },
+ "link_flags": "-pie -fuse-ld=mold",
+ "gxx_binary": {
+  "binary": "a.gxx",
+  "comment": "String dump of section '.comment':\n  [     0]  GCC: (Debian 16.2.0-6) 16.2.0\n  [    1f]  mold 3.0.0 (compatible with GNU ld)",
+  "libraries": {
+   "libbenchmark.so.1.9.1": "/usr/lib/x86_64-linux-gnu/libbenchmark.so.1.9.1",
+   "libstdc++.so.6": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.36",
+   "libm.so.6": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+   "libc.so.6": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+  }
+ },
+ "clang_binary": {
+  "binary": "a.clang",
+  "comment": "String dump of section '.comment':\n  [     0]  GCC: (Debian 16.2.0-6) 16.2.0\n  [    1e]  Debian clang version 23.1.7 (1)\n  [    3f]  mold 3.0.0 (compatible with GNU ld)",
+  "libraries": {
+   "libbenchmark.so.1.9.1": "/usr/lib/x86_64-linux-gnu/libbenchmark.so.1.9.1",
+   "libstdc++.so.6": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.36",
+   "libm.so.6": "/usr/lib/x86_64-linux-gnu/libm.so.6",
+   "libc.so.6": "/usr/lib/x86_64-linux-gnu/libc.so.6"
+  }
+ },
+ "rounds": 9,
+ "min_time": "0.05s",
+ "cold_bytes": 4194304,
+ "build": "build: 8.76 s for 6 binaries",
+ "resolved_march": "graniterapids",
+ "compilers": [
+  "g++-16 (Debian 16.2.0-6) 16.2.0",
+  "Debian clang version 23.1.7 (1)"
+ ],
+ "libc": "ldd (Debian GLIBC 2.43-8) 2.43",
+ "level_two_cache": "2048K",
+ "kernel": "6.18.44-fc-v1157",
+ "scheduler": "no sched_ext state (kernel default)",
+ "virtualization": "docker ",
+ "host_in_container": "no",
+ "host_user": "root 0",
+ "container": "podman compiler, user 65534, network none",
+ "cpu": {
+  "model": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "flags_sha256": "15c549c6abba3b2839f5ae941760c3918e8f639fb0814cefc6050e97d8593430",
+  "cpus": 4,
+  "l3": "516096K"
+ },
+ "uid": 65534,
+ "priority": "nice -10 granted",
+ "threads": 1,
+ "pinned": false,
+ "cpu_left_to_the_machine": "each bench process is single-threaded on 4 cpus",
+ "gate_before_build": [
+  "gate: vmstat 1 2",
+  "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------",
+  " r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu",
+  " 0  0      0 15919284   2380 214716    0    0   461  2848  595    1 30  2 68  0  0  0",
+  " 0  0      0 15918992   2380 215212    0    0     0   292  207  149  0  0 100  0  0  0",
+  "gate: ps --sort=-pcpu (top 7)",
+  "  PID USER     %CPU  NI COMMAND",
+  "  108 root      0.9   0 claude",
+  "    1 root      0.0   0 process_api",
+  "   15 root      0.0   0 rcu_preempt",
+  "  100 root      0.0   0 environment-man",
+  " 7043 root      0.0   0 kworker/u16:2-kvfree_rcu_reclaim",
+  "   53 root      0.0   0 kworker/1:1-mm_percpu_wq",
+  "   58 root      0.0 -20 kworker/3:1H-kblockd",
+  "gate: busy 0.0% of all cpus (limit 10%), steal 0.0%, iowait 0.0%: idle enough"
+ ],
+ "gate_before_runs": [
+  "gate: vmstat 1 2",
+  "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------",
+  " r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu",
+  " 0  0      0 14740124   4948 606888    0    0   580  2839  601    1 30  2 67  0  0  0",
+  " 0  0      0 14772380   4948 606696    0    0     0     0  207  191  0  0 100  0  0  0",
+  "gate: ps --sort=-pcpu (top 7)",
+  "  PID USER     %CPU  NI COMMAND",
+  "  108 root      0.9   0 claude",
+  "    1 root      0.0   0 process_api",
+  "   15 root      0.0   0 rcu_preempt",
+  "  100 root      0.0   0 environment-man",
+  " 7043 root      0.0   0 kworker/u16:2-kvfree_rcu_reclaim",
+  "   53 root      0.0   0 kworker/1:1-events",
+  "   58 root      0.0 -20 kworker/3:1H-kblockd",
+  "gate: busy 0.0% of all cpus (limit 10%), steal 0.0%, iowait 0.0%: idle enough"
+ ],
+ "steal_limit_percent": 3,
+ "rounds_detail": [
+  {
+   "round": 1,
+   "attempt": 1,
+   "wall_s": 1.7028288841247559,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.0
+  },
+  {
+   "round": 2,
+   "attempt": 2,
+   "wall_s": 1.7213258743286133,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.0
+  },
+  {
+   "round": 3,
+   "attempt": 3,
+   "wall_s": 1.7382349967956543,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.14388489208633093
+  },
+  {
+   "round": 4,
+   "attempt": 4,
+   "wall_s": 1.6994619369506836,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.14749262536873156
+  },
+  {
+   "round": 5,
+   "attempt": 5,
+   "wall_s": 1.74729585647583,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.28653295128939826
+  },
+  {
+   "round": 6,
+   "attempt": 6,
+   "wall_s": 1.7564189434051514,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.14204545454545456
+  },
+  {
+   "round": 7,
+   "attempt": 7,
+   "wall_s": 1.733022928237915,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.28776978417266186
+  },
+  {
+   "round": 8,
+   "attempt": 8,
+   "wall_s": 1.7439539432525635,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.28653295128939826
+  },
+  {
+   "round": 9,
+   "attempt": 9,
+   "wall_s": 1.7499668598175049,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.28653295128939826
+  }
+ ],
+ "failed": [],
+ "stderr_of_runs": "2026-12-03T19:46:15+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.48, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:15+00:00\nRunning /run-dir/bin/aa.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.48, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:16+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.48, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:16+00:00\nRunning /run-dir/bin/b.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.48, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:16+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.48, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:17+00:00\nRunning /run-dir/bin/a.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:17+00:00\nRunning /run-dir/bin/aa.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:17+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:17+00:00\nRunning /run-dir/bin/b.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:18+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:18+00:00\nRunning /run-dir/bin/a.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:18+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:19+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 KiB (x4)\n  L1 Instruction 64 KiB (x4)\n  L2 Unified 2048 KiB (x4)\n  L3 Unified 516096 KiB (x1)\nLoad Average: 0.53, 1.05, 1.53\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-03T19:46:19+00:00\nRunning /run-dir/bin/b.clang\nRun on (4 X 2300 MHz CPU s)\nCPU Caches:\n  L1 Data 48 K",
+ "packages": [],
+ "noise_floor": {
+  "a_over_a_max_deviation_percent": 1.952696302733259
+ },
+ "difference_test": "two-tailed Mann-Whitney U test of compare.py of Google Benchmark over the rounds, alpha 0.05, and B/A further from 1 than A/A and than the noise floor of the machine (5 %)",
+ "compare_text": {
+  "gxx": {
+   "a_aa": "Comparing /run-dir/out/merged.a.gxx.json to /run-dir/out/merged.aa.gxx.json\nBenchmark                                       Time             CPU      Time Old      Time New       CPU Old       CPU New\n----------------------------------------------------------------------------------------------------------------------------\nstructs_decode_records_string                -0.0010         +0.0020       1587251       1585672       1581930       1585049\nstructs_decode_records_string                -0.0131         -0.0131       1596618       1575709       1596677       1575752\nstructs_decode_records_string                +0.0237         +0.0091       1602542       1640551       1599512       1614002\nstructs_decode_records_string                +0.0327         +0.0327       1570743       1622048       1570802       1622124\nstructs_decode_records_string                -0.0546         -0.0726       1763585       1667271       1763694       1635719\nstructs_decode_records_string                -0.3386         -0.3400       2413163       1596037       2412537       1592283\nstructs_decode_records_string                -0.3227         -0.2177       2381619       1613135       2059963       1611437\nstructs_decode_records_string                -0.1578         -0.1090       1811418       1525492       1712198       1525542\nstructs_decode_records_string                -0.0227         -0.0204       1601140       1564744       1595424       1562863\nstructs_decode_records_string_pvalue          0.1577          0.1853      U Test, Repetitions: 9 vs 9\nstructs_decode_records_view                  +0.0287         +0.0273       1331221       1369382       1331266       1367626\nstructs_decode_records_view                  -0.2237         -0.2169       1740865       1351375       1725754       1351409\nstructs_decode_records_view                  -0.0212         -0.0197       1371084       1342009       1365513       1338675\nstructs_decode_records_view                  +0.0221         +0.0218       1346728       1376444       1346775       1376170\nstructs_decode_records_view                  -0.0167         -0.0106       1364392       1341663       1355970       1341584\nstructs_decode_records_view                  -0.0369         -0.0030       1394971       1343560       1342971       1338986\nstructs_decode_records_view                  -0.3607         -0.3601       2127112       1359763       2124280       1359312\nstructs_decode_records_view                  -0.0465         -0.0413       1374540       1310673       1366954       1310547\nstructs_decode_records_view                  -0.0190         -0.0217       1370302       1344311       1368078       1338412\nstructs_decode_records_view_pvalue            0.0423          0.1577      U Test, Repetitions: 9 vs 9\nglaze_decode_records_string                  -0.0068         -0.0063       1621876       1610926       1620319       1610043\nglaze_decode_records_string                  -0.0135         -0.0125       1605705       1584057       1604130       1584067\nglaze_decode_records_string                  +0.0153         +0.0189       1621433       1646169       1615698       1646238\nglaze_decode_records_string                  -0.0164         -0.0164       1632241       1605424       1632276       1605464\nglaze_decode_records_string                  +0.0130         +0.0259       1690528       1712589       1663959       1706984\nglaze_decode_records_string                  +0.0066         +0.0068       1634904       1645693       1634655       1645780\nglaze_decode_records_string                  -0.0194         -0.0191       1650333       1618244       1649591       1618081\nglaze_decode_records_string                  -0.0321         -0.0321       1647839       1595013       1647855       1595030\nglaze_decode_records_string                  +0.2421         +0.2377       1622491       2015244       1622149       2007679\nglaze_decode_records_string_pvalue            0.4799          0.5962      U Test, Repetitions: 9 vs 9\nOVERALL_GEOMEAN                              -0.0591         -0.0507             0             0             0             0",
+   "a_b": "Comparing /run-dir/out/merged.a.gxx.json to /run-dir/out/merged.b.gxx.json\nBenchmark                                       Time             CPU      Time Old      Time New       CPU Old       CPU New\n----------------------------------------------------------------------------------------------------------------------------\nstructs_decode_records_string                +0.1019         +0.1047       1587251       1748943       1581930       1747546\nstructs_decode_records_string                +0.6584         +0.6584       1596618       2647843       1596677       2647939\nstructs_decode_records_string                +0.0666         +0.0678       1602542       1709210       1599512       1707903\nstructs_decode_records_string                +0.1726         +0.1724       1570743       1841797       1570802       1841640\nstructs_decode_records_string                -0.0111         -0.0111       1763585       1744006       1763694       1744104\nstructs_decode_records_string                -0.2881         -0.2879       2413163       1718039       2412537       1718074\nstructs_decode_records_string                +0.0155         +0.1741       2381619       2418513       2059963       2418602\nstructs_decode_records_string                -0.0134         +0.0304       1811418       1787074       1712198       1764276\nstructs_decode_records_string                +0.1018         +0.1057       1601140       1764209       1595424       1764024\nstructs_decode_records_string_pvalue          0.1577          0.0637      U Test, Repetitions: 9 vs 9\nstructs_decode_records_view                  +0.1568         +0.1566       1331221       1539987       1331266       1539803\nstructs_decode_records_view                  +0.0518         +0.0602       1740865       1830967       1725754       1829693\nstructs_decode_records_view                  +0.0425         +0.0460       1371084       1429356       1365513       1428323\nstructs_decode_records_view                  +0.0993         +0.0993       1346728       1480437       1346775       1480521\nstructs_decode_records_view                  +0.1153         +0.1188       1364392       1521658       1355970       1517031\nstructs_decode_records_view                  +0.0283         +0.0676       1394971       1434379       1342971       1433723\nstructs_decode_records_view                  -0.2409         -0.2401       2127112       1614789       2124280       1614222\nstructs_decode_records_view                  +0.0244         +0.0299       1374540       1408011       1366954       1407890\nstructs_decode_records_view                  +0.1743         +0.1752       1370302       1609176       1368078       1607778\nstructs_decode_records_view_pvalue            0.0423          0.0423      U Test, Repetitions: 9 vs 9\nglaze_decode_records_string                  +0.0676         +0.0684       1621876       1731511       1620319       1731091\nglaze_decode_records_string                  +0.0339         +0.0349       1605705       1660074       1604130       1660108\nglaze_decode_records_string                  +0.0100         +0.0134       1621433       1637617       1615698       1637290\nglaze_decode_records_string                  +0.0549         +0.0549       1632241       1721789       1632276       1721852\nglaze_decode_records_string                  -0.0011         +0.0122       1690528       1688741       1663959       1684334\nglaze_decode_records_string                  -0.0184         -0.0182       1634904       1604892       1634655       1604923\nglaze_decode_records_string                  -0.0019         -0.0015       1650333       1647122       1649591       1647166\nglaze_decode_records_string                  +0.0013         -0.0041       1647839       1650057       1647855       1641018\nglaze_decode_records_string                  +0.0458         +0.0303       1622491       1696743       1622149       1671334\nglaze_decode_records_string_pvalue            0.0637          0.0521      U Test, Repetitions: 9 vs 9\nOVERALL_GEOMEAN                              +0.0431         +0.0530             0             0             0             0"
+  },
+  "clang": {
+   "a_aa": "Comparing /run-dir/out/merged.a.clang.json to /run-dir/out/merged.aa.clang.json\nBenchmark                                       Time             CPU      Time Old      Time New       CPU Old       CPU New\n----------------------------------------------------------------------------------------------------------------------------\nstructs_decode_records_string                -0.2801         -0.2801       3210247       2310961       3210393       2311073\nstructs_decode_records_string                -0.0089         -0.0083       2269896       2249613       2266309       2247600\nstructs_decode_records_string                +0.0253         +0.0256       2269452       2326876       2264496       2322511\nstructs_decode_records_string                +0.0355         +0.0353       2259240       2339407       2254603       2334247\nstructs_decode_records_string                +0.6892         +0.6895       2284941       3859813       2284676       3860002\nstructs_decode_records_string                +0.0419         +0.0417       2242401       2336256       2237253       2330578\nstructs_decode_records_string                -0.0456         -0.0095       2384035       2275307       2296574       2274672\nstructs_decode_records_string                -0.0370         -0.0302       2286332       2201709       2268165       2199664\nstructs_decode_records_string                -0.0820         -0.0841       2489568       2285358       2488475       2279213\nstructs_decode_records_string_pvalue          0.8598          0.5365      U Test, Repetitions: 9 vs 9\nstructs_decode_records_view                  -0.0031         -0.0033       1991630       1985418       1991080       1984452\nstructs_decode_records_view                  -0.0104         -0.0076       1953697       1933408       1948341       1933465\nstructs_decode_records_view                  +0.0147         +0.0134       1929839       1958262       1927825       1953642\nstructs_decode_records_view                  +0.0066         +0.0071       1997493       2010680       1988793       2002955\nstructs_decode_records_view                  +0.3361         +0.3457       2002692       2675821       1987781       2674899\nstructs_decode_records_view                  -0.0167         -0.0166       1989152       1955893       1988297       1955247\nstructs_decode_records_view                  +0.0354         +0.0359       1888013       1954916       1887144       1954977\nstructs_decode_records_view                  -0.0287         -0.0219       1986912       1929796       1973136       1929897\nstructs_decode_records_view                  +0.0186         +0.0228       1988655       2025622       1979782       2024939\nstructs_decode_records_view_pvalue            0.9296          0.7239      U Test, Repetitions: 9 vs 9\nglaze_decode_records_string                  -0.0105         -0.0121       1791566       1772779       1791596       1769834\nglaze_decode_records_string                  +0.0009         -0.0050       1786118       1787656       1784890       1775978\nglaze_decode_records_string                  +0.1558         +0.1572       1806228       2087571       1803791       2087387\nglaze_decode_records_string                  +0.1123         +0.1084       1804508       2007113       1803127       1998621\nglaze_decode_records_string                  +0.0005         +0.0003       1800366       1801220       1800415       1800976\nglaze_decode_records_string                  +0.0166         +0.0143       1782861       1812377       1779397       1804795\nglaze_decode_records_string                  +0.0499         +0.0495       1715680       1801353       1715343       1800259\nglaze_decode_records_string                  +0.2736         +0.2754       1825660       2325090       1823141       2325184\nglaze_decode_records_string                  +0.0078         +0.0126       1832426       1846700       1823516       1846582\nglaze_decode_records_string_pvalue            0.1577          0.2510      U Test, Repetitions: 9 vs 9\nOVERALL_GEOMEAN                              +0.0369         +0.0391             0             0             0             0",
+   "a_b": "Comparing /run-dir/out/merged.a.clang.json to /run-dir/out/merged.b.clang.json\nBenchmark                                       Time             CPU      Time Old      Time New       CPU Old       CPU New\n----------------------------------------------------------------------------------------------------------------------------\nstructs_decode_records_string                -0.2581         -0.2614       3210247       2381683       3210393       2371120\nstructs_decode_records_string                +0.0063         +0.0078       2269896       2284201       2266309       2284012\nstructs_decode_records_string                +0.0387         +0.0080       2269452       2357237       2264496       2282694\nstructs_decode_records_string                -0.0163         -0.0143       2259240       2222522       2254603       2222282\nstructs_decode_records_string                +0.4690         +0.4680       2284941       3356671       2284676       3353882\nstructs_decode_records_string                +0.0281         +0.0291       2242401       2305345       2237253       2302455\nstructs_decode_records_string                -0.0375         -0.0038       2384035       2294751       2296574       2287919\nstructs_decode_records_string                +0.0350         +0.0433       2286332       2366356       2268165       2366471\nstructs_decode_records_string                +0.2725         +0.2725       2489568       3168005       2488475       3166618\nstructs_decode_records_string_pvalue          0.3772          0.2510      U Test, Repetitions: 9 vs 9\nstructs_decode_records_view                  +0.0110         +0.0112       1991630       2013616       1991080       2013392\nstructs_decode_records_view                  +0.0168         +0.0197       1953697       1986577       1948341       1986674\nstructs_decode_records_view                  +0.0194         +0.0205       1929839       1967237       1927825       1967347\nstructs_decode_records_view                  -0.0076         -0.0032       1997493       1982302       1988793       1982386\nstructs_decode_records_view                  -0.0661         -0.0597       2002692       1870331       1987781       1869112\nstructs_decode_records_view                  -0.0191         -0.0202       1989152       1951161       1988297       1948070\nstructs_decode_records_view                  +0.0305         +0.0301       1888013       1945682       1887144       1943949\nstructs_decode_records_view                  +0.1859         +0.1942       1986912       2356223       1973136       2356372\nstructs_decode_records_view                  -0.0179         -0.0135       1988655       1953082       1979782       1953154\nstructs_decode_records_view_pvalue            0.5365          0.8598      U Test, Repetitions: 9 vs 9\nglaze_decode_records_string                  +0.1533         +0.1515       1791566       2066219       1791596       2063031\nglaze_decode_records_string                  +0.0141         +0.0129       1786118       1811377       1784890       1807944\nglaze_decode_records_string                  +0.4564         +0.4520       1806228       2630643       1803791       2619065\nglaze_decode_records_string                  -0.0046         -0.0038       1804508       1796138       1803127       1796185\nglaze_decode_records_string                  -0.0472         -0.0482       1800366       1715358       1800415       1713711\nglaze_decode_records_string                  +0.0049         +0.0059       1782861       1791511       1779397       1789853\nglaze_decode_records_string                  +0.0502         +0.0502       1715680       1801805       1715343       1801531\nglaze_decode_records_string                  +0.0414         +0.0404       1825660       1901289       1823141       1896787\nglaze_decode_records_string                  +0.1124         -0.0069       1832426       2038470       1823516       1810876\nglaze_decode_records_string_pvalue            0.2164          0.2893      U Test, Repetitions: 9 vs 9\nOVERALL_GEOMEAN                              +0.0452         +0.0420             0             0             0             0"
+  }
+ },
+ "cells": {
+  "gxx": {
+   "glaze_decode_records_string": {
+    "a": {
+     "repetitions_ns": [
+      1621875.7441915947,
+      1605704.6279118282,
+      1621433.3023251742,
+      1632241.2380932726,
+      1690527.8809450206,
+      1634904.302326779,
+      1650333.0930285049,
+      1647838.76743968,
+      1622491.3809613402
+     ],
+     "median_ns": 1632241.2380932726,
+     "spread": 0.05282618705751796
+    },
+    "aa": {
+     "repetitions_ns": [
+      1610926.023246531,
+      1584057.068178233,
+      1646168.697672777,
+      1605424.162789859,
+      1712588.8372035217,
+      1645693.0250001277,
+      1618243.738091353,
+      1595013.4999953166,
+      2015243.5348748884
+     ],
+     "median_ns": 1618243.738091353,
+     "spread": 0.27220387153888814
+    },
+    "b": {
+     "repetitions_ns": [
+      1731510.6750061202,
+      1660074.4761923295,
+      1637616.7209379019,
+      1721788.5116266652,
+      1688741.238088672,
+      1604892.4090910077,
+      1647122.4186060743,
+      1650056.5454552171,
+      1696743.3720902738
+     ],
+     "median_ns": 1660074.4761923295,
+     "spread": 0.07889517403028146
+    },
+    "a_over_a_ratio": 0.9914243681171352,
+    "b_over_a_ratio": 1.0170521596008508,
+    "utest_a_aa": {
+     "time_pvalue": 0.47992869214595724,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.06368977513662868,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": false
+   },
+   "structs_decode_records_string": {
+    "a": {
+     "repetitions_ns": [
+      1587251.3255766702,
+      1596618.318186219,
+      1602541.930233836,
+      1570743.255808,
+      1763584.999988619,
+      2413162.566669295,
+      2381619.0930204378,
+      1811417.8181824833,
+      1601139.7272718982
+     ],
+     "median_ns": 1602541.930233836,
+     "spread": 0.5363189100105028
+    },
+    "aa": {
+     "repetitions_ns": [
+      1585671.9090937653,
+      1575708.7906972312,
+      1640550.6046498355,
+      1622047.5681827588,
+      1667270.6279085868,
+      1596036.9302330606,
+      1613134.8095205752,
+      1525491.673913601,
+      1564743.720929221
+     ],
+     "median_ns": 1596036.9302330606,
+     "spread": 0.09293984124558108
+    },
+    "b": {
+     "repetitions_ns": [
+      1748942.8999965638,
+      2647843.1111037796,
+      1709210.4999960612,
+      1841797.4000044526,
+      1744005.5714229986,
+      1718038.8750034582,
+      2418512.5517321685,
+      1787074.390249916,
+      1764208.7500007618
+     ],
+     "median_ns": 1764208.7500007618,
+     "spread": 0.5491615053323633
+    },
+    "a_over_a_ratio": 0.995940823838646,
+    "b_over_a_ratio": 1.1008814912838731,
+    "utest_a_aa": {
+     "time_pvalue": 0.1577043874630777,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.1577043874630777,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": false
+   },
+   "structs_decode_records_view": {
+    "a": {
+     "repetitions_ns": [
+      1331220.8113244919,
+      1740864.784319545,
+      1371084.3396215492,
+      1346728.3846204318,
+      1364391.9200058007,
+      1394970.688882798,
+      2127111.7241291185,
+      1374540.1346166267,
+      1370301.811323959
+     ],
+     "median_ns": 1371084.3396215492,
+     "spread": 0.5978654375247925
+    },
+    "aa": {
+     "repetitions_ns": [
+      1369382.294119443,
+      1351374.8823581908,
+      1342008.8269220705,
+      1376444.2156909853,
+      1341663.115384178,
+      1343560.2884678352,
+      1359762.5098091334,
+      1310673.1320785568,
+      1344311.2264144046
+     ],
+     "median_ns": 1344311.2264144046,
+     "spread": 0.05018114890943415
+    },
+    "b": {
+     "repetitions_ns": [
+      1539986.9268282887,
+      1830967.1666732659,
+      1429355.9599991569,
+      1480436.7727224005,
+      1521657.6666621978,
+      1434379.1458391782,
+      1614788.5757659837,
+      1408011.0408198081,
+      1609176.3829748782
+     ],
+     "median_ns": 1521657.6666621978,
+     "spread": 0.3003926202220639
+    },
+    "a_over_a_ratio": 0.9804730369726674,
+    "b_over_a_ratio": 1.1098206162009043,
+    "utest_a_aa": {
+     "time_pvalue": 0.04226010608395664,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.04226010608395664,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": true
+   }
+  },
+  "clang": {
+   "glaze_decode_records_string": {
+    "a": {
+     "repetitions_ns": [
+      1791566.3846183752,
+      1786117.674998877,
+      1806228.149996514,
+      1804508.0256482696,
+      1800366.4615370769,
+      1782861.307686126,
+      1715680.0487743856,
+      1825659.947371605,
+      1832426.473679573
+     ],
+     "median_ns": 1800366.4615370769,
+     "spread": 0.06804673458118637
+    },
+    "aa": {
+     "repetitions_ns": [
+      1772778.7948714625,
+      1787655.7500017043,
+      2087571.297296735,
+      2007113.0606028775,
+      1801219.9743563358,
+      1812377.1000091438,
+      1801352.7435938998,
+      2325089.6097568152,
+      1846700.2894699122
+     ],
+     "median_ns": 1812377.1000091438,
+     "spread": 0.3115508920137995
+    },
+    "b": {
+     "repetitions_ns": [
+      2066219.4615397311,
+      1811376.6923073481,
+      2630642.820512992,
+      1796137.6923104138,
+      1715357.7749922988,
+      1791511.0769279588,
+      1801805.4102541124,
+      1901288.5925938596,
+      2038469.99999932
+     ],
+     "median_ns": 1811376.6923073481,
+     "spread": 0.5335825906783804
+    },
+    "a_over_a_ratio": 1.006671218737219,
+    "b_over_a_ratio": 1.00611554980916,
+    "utest_a_aa": {
+     "time_pvalue": 0.1577043874630777,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.21637300805763748,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": false
+   },
+   "structs_decode_records_string": {
+    "a": {
+     "repetitions_ns": [
+      3210246.545470661,
+      2269895.8333270033,
+      2269451.612890759,
+      2259239.9354834924,
+      2284941.2666649492,
+      2242400.7499921573,
+      2384034.677414738,
+      2286331.8064493444,
+      2489567.6086919634
+     ],
+     "median_ns": 2284941.2666649492,
+     "spread": 0.43161143050897066
+    },
+    "aa": {
+     "repetitions_ns": [
+      2310961.133343881,
+      2249613.000003592,
+      2326875.5862145866,
+      2339406.9000005405,
+      3859812.5555482614,
+      2336256.033337728,
+      2275307.0645135706,
+      2201709.437500199,
+      2285357.9354828508
+     ],
+     "median_ns": 2310961.133343881,
+     "spread": 0.7530980654425763
+    },
+    "b": {
+     "repetitions_ns": [
+      2381683.032258626,
+      2284200.516134015,
+      2357236.766662633,
+      2222521.5161304204,
+      3356670.9444635813,
+      2305345.0322549907,
+      2294751.0645192983,
+      2366355.774190578,
+      3168005.36843163
+     ],
+     "median_ns": 2357236.766662633,
+     "spread": 0.5102985145933712
+    },
+    "a_over_a_ratio": 1.011387542891599,
+    "b_over_a_ratio": 1.031639981759008,
+    "utest_a_aa": {
+     "time_pvalue": 0.859819205054158,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.37722461666745344,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": false
+   },
+   "structs_decode_records_view": {
+    "a": {
+     "repetitions_ns": [
+      1991630.3703784824,
+      1953696.799994629,
+      1929838.5833381973,
+      1997493.028583059,
+      2002692.4571409055,
+      1989151.8333249933,
+      1888013.083329396,
+      1986912.3428569376,
+      1988654.8611162247
+     ],
+     "median_ns": 1988654.8611162247,
+     "spread": 0.060740772838967505
+    },
+    "aa": {
+     "repetitions_ns": [
+      1985418.2857151108,
+      1933408.2777757226,
+      1958261.638896551,
+      2010680.2857169118,
+      2675821.0952461273,
+      1955893.40000879,
+      1954915.888884696,
+      1929796.1470569777,
+      2025621.6944416235
+     ],
+     "median_ns": 1958261.638896551,
+     "spread": 0.3865822560206009
+    },
+    "b": {
+     "repetitions_ns": [
+      2013616.3750095193,
+      1986576.50000516,
+      1967237.0571372863,
+      1982302.135139754,
+      1870331.378381092,
+      1951161.111113227,
+      1945681.7499935317,
+      2356223.441170989,
+      1953081.6944476706
+     ],
+     "median_ns": 1967237.0571372863,
+     "spread": 0.2597892910348709
+    },
+    "a_over_a_ratio": 0.9847166932714437,
+    "b_over_a_ratio": 0.9892300044629582,
+    "utest_a_aa": {
+     "time_pvalue": 0.9296365245070707,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "utest_a_b": {
+     "time_pvalue": 0.5364994693194564,
+     "repetitions": 9,
+     "optimal_repetitions": true
+    },
+    "difference_over_noise": false
+   }
+  }
+ }
+}
