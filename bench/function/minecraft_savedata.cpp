@@ -11,6 +11,8 @@
 //     read_first_member reads game_type, the first member of a player; read_member_behind_the_arrays reads
 //     seen_credits, which the declaration puts behind the inventory, the ender items and three optional
 //     entities; read_last_member reads the last bool of the recipe book, the last member of a player.
+//   read_*_by_argument: the same three reads, where the index of the player is an argument of the call (a
+//     pair of braces in the path) and the compiler does not know its value.
 // Each row handles as many copies of the one message as fill COLD_BYTES, each copy in a block of its own.
 // Each binary reads what its own commit wrote.
 #include <benchmark/benchmark.h>
@@ -367,6 +369,50 @@ template <cbor::path_expression path, class V> std::uint64_t the_member_at(const
     return static_cast<std::uint64_t>(value);
 }
 
+// The indices of the three players, in a place where the compiler does not see their values.
+std::array<std::size_t, 3> the_three_players()
+{
+    std::array<std::size_t, 3> players{0, 250, 499};
+    benchmark::DoNotOptimize(players);
+    return players;
+}
+
+template <cbor::path_expression path, class V, std::size_t Player>
+std::uint64_t the_member_of_a_player(const std::vector<std::byte> &copy)
+{
+    static const std::array<std::size_t, 3> players = the_three_players();
+    V value{};
+    auto r = cbor::schema::at_path<Players, path>(copy, value, std::get<Player>(players));
+    if (!r) [[unlikely]]
+        throw std::logic_error("bench: a message was refused");
+    return static_cast<std::uint64_t>(value);
+}
+
+void read_first_member_by_argument(benchmark::State &state)
+{
+    read_one_member_of_three_players(
+        state, the_member_of_a_player<"$.players[{}].game_type", GameType, 0>,
+        the_member_of_a_player<"$.players[{}].game_type", GameType, 1>,
+        the_member_of_a_player<"$.players[{}].game_type", GameType, 2>,
+        [](const Player &player) { return static_cast<std::uint64_t>(player.game_type); });
+}
+void read_member_behind_the_arrays_by_argument(benchmark::State &state)
+{
+    read_one_member_of_three_players(
+        state, the_member_of_a_player<"$.players[{}].seen_credits", bool, 0>,
+        the_member_of_a_player<"$.players[{}].seen_credits", bool, 1>,
+        the_member_of_a_player<"$.players[{}].seen_credits", bool, 2>,
+        [](const Player &player) { return static_cast<std::uint64_t>(player.seen_credits); });
+}
+void read_last_member_by_argument(benchmark::State &state)
+{
+    read_one_member_of_three_players(
+        state, the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 0>,
+        the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 1>,
+        the_member_of_a_player<"$.players[{}].recipe_book.is_smoker_gui_open", bool, 2>,
+        [](const Player &player) { return static_cast<std::uint64_t>(player.recipe_book.is_smoker_gui_open); });
+}
+
 void read_first_member(benchmark::State &state)
 {
     read_one_member_of_three_players(
@@ -396,6 +442,9 @@ BENCHMARK(serialize);
 BENCHMARK(read_first_member);
 BENCHMARK(read_member_behind_the_arrays);
 BENCHMARK(read_last_member);
+BENCHMARK(read_first_member_by_argument);
+BENCHMARK(read_member_behind_the_arrays_by_argument);
+BENCHMARK(read_last_member_by_argument);
 
 }
 
