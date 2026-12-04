@@ -1053,6 +1053,44 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
     return read_schema<types_are_checked>(start_at(rest), value.emplace(), encoded, report);
 }
 
+// A variant whose alternative its tag selects: every alternative is a struct or a cbor::tagged_item. It stands
+// on the wire as the item of its alternative alone. A variant with another alternative (a number, a text, a type
+// that the library tags itself) is an array of two with the index of the alternative.
+template <class T> inline constexpr bool is_a_variant_selected_by_its_tags = false;
+template <class... Ts>
+inline constexpr bool is_a_variant_selected_by_its_tags<std::variant<Ts...>> =
+    ((structure<Ts> || is_a_tagged_item<Ts>) && ...);
+
+template <class... Ts> constexpr bool the_tags_of_the_alternatives_differ() noexcept
+{
+    std::array<std::uint64_t, sizeof...(Ts)> numbers{tag_number_of<Ts>()...};
+    std::ranges::sort(numbers);
+    return std::ranges::adjacent_find(numbers) == numbers.end();
+}
+
+template <class... Ts>
+inline constexpr std::size_t size_of_the_longest_tag_head = std::max({size_of_the_tag_head_of<Ts>()...});
+
+// The index of the alternative whose tag head, in its shortest form, the bytes start with, or the count of
+// the alternatives where they start with none. Each compare first checks its bounds.
+template <class... Ts, byte B> constexpr std::size_t alternative_of_the_tag_head(std::span<const B> item) noexcept
+{
+    std::size_t selected = sizeof...(Ts);
+    const auto compare_the_head = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        using Alternative = std::tuple_element_t<I, std::tuple<Ts...>>;
+        const shortest_head expected = head_in_shortest_form(major_type::tag, tag_number_of<Alternative>());
+        front_and_rest<B> head = split_at(start_at(item), expected.size);
+        if (head.rest && std::ranges::equal(expected.used(), head.front, [](std::byte e, B found) {
+                return std::to_integer<std::uint8_t>(e) == to_uint8(found);
+            }))
+            selected = I;
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (compare_the_head(std::in_place_index<I>), ...);
+    }(std::index_sequence_for<Ts...>{});
+    return selected;
+}
+
 inline constexpr std::size_t size_of_the_heads_of_a_variant =
     rfc8949::size_of_initial_byte + rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
 inline constexpr std::size_t place_of_the_index_of_a_variant = rfc8949::size_of_initial_byte;
@@ -1063,6 +1101,33 @@ template <bool types_are_checked, byte B, class... Ts, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded, Report &report)
 {
     const std::size_t place = encoded.size() - at.remaining();
+    if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>) {
+        static_assert(the_tags_of_the_alternatives_differ<Ts...>(),
+                      "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
+        // The tag selects the read that runs, so both modes compare it. An item that starts with the tag head
+        // of no alternative is an incorrect type; bytes that end inside every tag head are the end of the bytes.
+        const std::span<const B> item = bytes_left_at(std::move(at));
+        const std::size_t selected = alternative_of_the_tag_head<Ts...>(item);
+        if (selected == sizeof...(Ts)) [[unlikely]] {
+            if (item.size() < size_of_the_longest_tag_head<Ts...>)
+                report(errc::unexpected_end, encoded.size());
+            else
+                report(errc::incorrect_type, place);
+            return {};
+        }
+        cursor<B> behind{};
+        const auto read_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (selected != I)
+                return;
+            auto *const held = std::get_if<I>(&value);
+            behind = read_schema<types_are_checked>(start_at(item), held != nullptr ? *held : value.template emplace<I>(),
+                                                    encoded, report);
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (read_the_alternative(std::in_place_index<I>), ...);
+        }(std::index_sequence_for<Ts...>{});
+        return behind;
+    } else {
     front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads_of_a_variant);
     if (!heads.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
@@ -1093,6 +1158,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
         static_cast<void>((the_alternative_is_read(std::in_place_index<I>) || ...));
     }(std::index_sequence_for<Ts...>{});
     return next;
+    }
 }
 
 // A set is tag 258 on an array. With elements of fixed size the tag stands first; with elements of dynamic
@@ -1450,7 +1516,10 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (take_the_alternative(std::in_place_index<I>), ...);
         }(std::make_index_sequence<std::variant_size_v<T>>{});
-        return saturating_add(std::uint64_t{size_of_the_heads_of_a_variant}, of_the_alternative);
+        if constexpr (is_a_variant_selected_by_its_tags<T>)
+            return of_the_alternative;
+        else
+            return saturating_add(std::uint64_t{size_of_the_heads_of_a_variant}, of_the_alternative);
     } else if constexpr (map_of_fixed_pairs<T>) {
         return saturating_add(std::uint64_t{size_of_an_offset},
                               saturating_mul(std::uint64_t{value.size()},
@@ -1545,8 +1614,10 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.has_a_variant_with_no_value = true;
             return;
         }
-        sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-        sink.put(data_item_of(saturating_cast<std::uint8_t>(value.index())));
+        if constexpr (!is_a_variant_selected_by_its_tags<T>) {
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+            sink.put(data_item_of(saturating_cast<std::uint8_t>(value.index())));
+        }
         const auto put_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if (value.index() == I)
                 put_schema(sink, *std::get_if<I>(&value));
@@ -1672,6 +1743,20 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>())
             return std::move(initial.rest);
         return skip_schema<typename T::value_type>(start_at(item));
+    } else if constexpr (is_a_variant_selected_by_its_tags<T>) {
+        const std::span<const B> item = bytes_left_at(std::move(at));
+        const std::size_t selected = [&]<class... Ts>(std::type_identity<std::variant<Ts...>>) {
+            return alternative_of_the_tag_head<Ts...>(item);
+        }(std::type_identity<T>{});
+        cursor<B> next{};
+        const auto pass_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (selected == I)
+                next = skip_schema<std::variant_alternative_t<I, T>>(start_at(item));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (pass_the_alternative(std::in_place_index<I>), ...);
+        }(std::make_index_sequence<std::variant_size_v<T>>{});
+        return next;
     } else if constexpr (is_a_variant<T>) {
         front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads_of_a_variant);
         if (!heads.rest) [[unlikely]]
