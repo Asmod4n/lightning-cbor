@@ -1792,18 +1792,77 @@ concept is_read_as =
     (text_string<Named> && text_string<V> && !is_a_checked_text_string<Named> && !is_a_checked_text_string<V>) ||
     (byte_string<Named> && byte_string<V>);
 
+// The type of the item that the segments of Path from segment K on name in a Current. A std::optional on the
+// way is passed, as the read passes it.
+template <class Current, path_expression Path, std::size_t K> struct type_at_the_schema_path {
+};
+template <class Current, path_expression Path, std::size_t K>
+    requires(K == Path.count && !is_an_optional<Current>)
+struct type_at_the_schema_path<Current, Path, K> : std::type_identity<Current> {
+};
+template <class Current, path_expression Path, std::size_t K>
+    requires is_an_optional<Current>
+struct type_at_the_schema_path<Current, Path, K> : type_at_the_schema_path<typename Current::value_type, Path, K> {
+};
+template <structure Current, path_expression Path, std::size_t K>
+    requires(K < Path.count && Path.segments[K].is_a_name &&
+             index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name,
+                                                             Path.segments[K].size_of_the_name)) <
+                 count_of_members<Current>)
+struct type_at_the_schema_path<Current, Path, K>
+    : type_at_the_schema_path<
+          type_of_member<index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name,
+                                                                         Path.segments[K].size_of_the_name)),
+                         Current>,
+          Path, K + 1> {
+};
+template <class Current, path_expression Path, std::size_t K>
+    requires(K < Path.count && !Path.segments[K].is_a_name && (is_a_vector<Current> || is_a_std_array<Current>) &&
+             !byte_string<Current>)
+struct type_at_the_schema_path<Current, Path, K>
+    : type_at_the_schema_path<std::ranges::range_value_t<Current>, Path, K + 1> {
+};
+
+// As what a walk gives an item of the type L to the function of the user: a text and a byte string as a view
+// of the bytes, every other type as itself. A std::u8string stays itself, because its read checks UTF-8.
+template <class L> struct given_by_a_walk : std::type_identity<L> {
+};
+template <text_string L>
+    requires(!is_a_checked_text_string<L>)
+struct given_by_a_walk<L> : std::type_identity<std::string_view> {
+};
+template <byte_string L> struct given_by_a_walk<L> : std::type_identity<std::span<const std::byte>> {
+};
+
+// The value of a path with a selector: the function of the user, the one object that is filled for each item,
+// and the place of the first array that a selector stands on.
+template <class F, class Leaf> struct walk_of_a_schema {
+    F &each;
+    Leaf leaf{};
+    std::size_t place_of_the_first_array = 0;
+    bool an_array_was_entered = false;
+};
+template <class V> inline constexpr bool is_a_walk_of_a_schema = false;
+template <class F, class Leaf> inline constexpr bool is_a_walk_of_a_schema<walk_of_a_schema<F, Leaf>> = true;
+
+template <path_expression Path, std::size_t K> constexpr bool a_selector_stands_behind_segment() noexcept
+{
+    return std::ranges::any_of(Path.steps().subspan(K + 1), &segment::is_a_slice);
+}
+
 // Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
 // where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
 // dynamic size on the way costs one load from a jump table.
-template <bool types_are_checked, path_expression Path, std::size_t K, class Current, byte B, class V, class Arguments>
+template <bool types_are_checked, bool goes_forward_only, path_expression Path, std::size_t K, class Current, byte B,
+          class V, class Arguments>
 CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
                                                              const Arguments &arguments, V &value)
 {
-    static_assert(!Path.selects_several_items(),
-                  "cbor: cbor::schema does not read a wildcard selector or an array slice selector yet");
+    static_assert(goes_forward_only == Path.selects_several_items());
     const std::size_t place = encoded.size() - item.size();
     const auto failed = [&](errc ec, std::size_t at) {
-        value = V{};
+        if constexpr (!is_a_walk_of_a_schema<V>)
+            value = V{};
         return decode_result{at, ec};
     };
     if constexpr (K == Path.count && !(is_an_optional<Current> && !is_an_optional<V>)) {
@@ -1812,18 +1871,21 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
         if (!end) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
-        return {place, errc{}};
+        if constexpr (goes_forward_only)
+            return {encoded.size() - end.remaining(), errc{}};
+        else
+            return {place, errc{}};
     } else if constexpr (is_an_optional<Current>) {
         front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
         if (!initial.rest) [[unlikely]]
             return failed(errc::unexpected_end, encoded.size());
         if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
             return failed(errc::path_not_found, place);
-        return read_at_the_schema_path<types_are_checked, Path, K, typename Current::value_type>(item, encoded, arguments, value);
+        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K, typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
         static_assert(!Path.segments[K].is_a_name,
                       "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
-        static_assert(!Path.segments[K].takes_an_argument,
+        static_assert(!Path.segments[K].takes_an_argument && !Path.segments[K].is_a_slice,
                       "cbor: the index of an element of a std::pair or of a std::tuple is written in the path, "
                       "because the type of the element follows from it");
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
@@ -1847,7 +1909,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         if (!next) [[unlikely]]
             return failed(errc::unexpected_end, encoded.size());
         const std::size_t left = next.remaining();
-        return read_at_the_schema_path<types_are_checked, Path, K + 1, type_of_member<I, Current>>(
+        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, type_of_member<I, Current>>(
             split_at(std::move(next), left).front, encoded, arguments, value);
     } else if constexpr (Path.segments[K].is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
@@ -1872,20 +1934,26 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 return failed(errc::incorrect_type, place);
         }
         if constexpr (has_a_fixed_size<M>) {
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(bytes_from(item, offset), encoded, arguments, value);
+            return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(bytes_from(item, offset), encoded, arguments, value);
         } else {
             if constexpr (types_are_checked) {
                 if (byte_at<offset>(all) != head_of<std::uint32_t>()) [[unlikely]]
                     return failed(errc::incorrect_type, place + offset);
             }
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, M>(
-                bytes_from(item, argument_after_the_head_at<std::uint32_t, offset>(all)), encoded, arguments, value);
+            const std::uint64_t start_of_the_member = argument_after_the_head_at<std::uint32_t, offset>(all);
+            if constexpr (goes_forward_only) {
+                if (start_of_the_member < size) [[unlikely]]
+                    return failed(errc::incorrect_type, place + offset);
+            }
+            return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(
+                bytes_from(item, start_of_the_member), encoded, arguments, value);
         }
     } else {
         static_assert((is_a_vector<Current> || is_a_std_array<Current>) && !byte_string<Current>,
-                      "cbor: an index of the path selects an element of a std::vector or of a std::array");
+                      "cbor: an index or a selector of the path selects from a std::vector or a std::array");
         using E = std::ranges::range_value_t<Current>;
         constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
+        constexpr bool is_a_slice = Path.segments[K].is_a_slice;
         // The count of elements before the one that the index names, or `count` where it names none. The
         // type of an argument is known here, so an index of an unsigned type costs one compare.
         const auto count_before_the_index = [&](std::uint64_t count) -> std::uint64_t {
@@ -1894,15 +1962,74 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             else
                 return count_of_elements_before(Path.segments[K].index, count);
         };
+        // The heads of the container were read, and it holds `count` elements. For an index: reads the one
+        // element that it names. For a selector: calls the function of the user for each element that it
+        // selects, in the order of the bytes. `read_the_element` reads the element with a given count of
+        // elements before it into a given value. `end_of_the_reads` is the place behind the last byte that
+        // was read, which a selector moves forward with each element.
+        const auto read_what_the_segment_selects = [&](std::uint64_t count, std::size_t &end_of_the_reads,
+                                                       const auto &read_the_element) -> decode_result {
+            if constexpr (!is_a_slice) {
+                const std::uint64_t before = count_before_the_index(count);
+                if (before == count) [[unlikely]]
+                    return failed(errc::path_not_found, place);
+                return read_the_element(before, value);
+            } else {
+                static_assert(is_a_walk_of_a_schema<V>, "cbor: the value of a path with a selector is a function");
+                if (!value.an_array_was_entered) {
+                    value.an_array_was_entered = true;
+                    value.place_of_the_first_array = place;
+                }
+                const std::uint64_t lower = bound_of_a_slice(Path.segments[K].index, count);
+                const std::uint64_t upper =
+                    Path.segments[K].has_an_end ? bound_of_a_slice(Path.segments[K].end, count) : count;
+                const std::uint64_t step = static_cast<std::uint64_t>(Path.segments[K].step);
+                if (step == 0 || lower >= upper)
+                    return {end_of_the_reads, errc{}};
+                for (std::uint64_t before = lower;; before += step) {
+                    decode_result of_the_element{0, errc{}};
+                    if constexpr (a_selector_stands_behind_segment<Path, K>()) {
+                        of_the_element = read_the_element(before, value);
+                    } else {
+                        of_the_element = read_the_element(before, value.leaf);
+                        if (of_the_element.ec == errc{}) [[likely]]
+                            value.each(std::as_const(value.leaf));
+                    }
+                    // An element that does not hold the item selects nothing (RFC 9535, section 2.1.2).
+                    if (of_the_element.ec == errc{}) [[likely]]
+                        end_of_the_reads = of_the_element.offset;
+                    else if (of_the_element.ec != errc::path_not_found)
+                        return of_the_element;
+                    if (upper - before <= step)
+                        return {end_of_the_reads, errc{}};
+                }
+            }
+        };
         if constexpr (typed_array_element<E>) {
             static_assert(K + 1 == Path.count, "cbor: an element of a container of numbers is the end of a path");
-            static_assert(std::same_as<E, V>, "cbor: the value has the type of the element that the path names");
+            static_assert(is_a_slice || std::same_as<E, V>,
+                          "cbor: the value has the type of the element that the path names");
+            // `elements` starts at the first element and ends where the message ends.
+            const auto read_the_number_in = [&](std::span<const B> elements) {
+                return [&, elements](std::uint64_t before, E &number) -> decode_result {
+                    const std::span<const B> at_the_index =
+                        bytes_from(elements, place_of_the_element<0, sizeof(E)>(before));
+                    front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
+                    if (!of_the_element.rest) [[unlikely]]
+                        return failed(errc::unexpected_end, encoded.size());
+                    number = from_little_endian<E>(of_the_element.front.template first<sizeof(E)>());
+                    if constexpr (goes_forward_only)
+                        return {encoded.size() - of_the_element.rest.remaining(), errc{}};
+                    else
+                        return {encoded.size() - at_the_index.size(), errc{}};
+                };
+            };
             if constexpr (is_a_std_array<Current>) {
                 constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
-            static_assert(std::in_range<std::uint32_t>(count_of_the_array));
+                static_assert(std::in_range<std::uint32_t>(count_of_the_array));
                 constexpr std::uint64_t written_index =
-                    takes_an_argument ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
-                static_assert(takes_an_argument || written_index < count_of_the_array,
+                    takes_an_argument || is_a_slice ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
+                static_assert(takes_an_argument || is_a_slice || written_index < count_of_the_array,
                               "cbor: the std::array has no element at the index of the path");
                 constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
                 front_and_rest<B> whole = split_at(start_at(item), size_of_the_array);
@@ -1914,19 +2041,10 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     if (!heads(typed_array_of<E, count_of_the_array>{}, place_at<0>{})) [[unlikely]]
                         return failed(errc::incorrect_type, place);
                 }
-                const std::uint64_t index_from_the_start =
-                    count_before_the_index(count_of_the_array);
-                if (index_from_the_start == count_of_the_array) [[unlikely]]
-                    return failed(errc::path_not_found, place);
-                // The index lies below the count of the std::array, so the product lies inside its bytes.
-                const std::uint64_t offset =
-                    place_of_the_element<size_of_the_heads_of_a_typed_std_array<Current>, sizeof(E)>(index_from_the_start);
-                const std::span<const B> at_the_index = bytes_from(std::span<const B>{all}, offset);
-                front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
-                if (!of_the_element.rest) [[unlikely]]
-                    return failed(errc::unexpected_end, encoded.size());
-                value = from_little_endian<E>(of_the_element.front.template first<sizeof(E)>());
-                return {place + static_cast<std::size_t>(offset), errc{}};
+                std::size_t end_of_the_reads = place + size_of_the_heads_of_a_typed_std_array<Current>;
+                return read_what_the_segment_selects(
+                    count_of_the_array, end_of_the_reads,
+                    read_the_number_in(bytes_from(item, size_of_the_heads_of_a_typed_std_array<Current>)));
             } else {
                 front_and_rest<B> before_the_elements = split_at(start_at(item), size_of_the_heads_of_a_typed_vector);
                 if (!before_the_elements.rest) [[unlikely]]
@@ -1948,23 +2066,16 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 const std::uint64_t count =
                     argument_after_the_head_at<std::uint32_t, size_of_the_tag_head_of_a_typed_array>(heads) >>
                     shift_of_a_typed_array<E>;
-                const std::uint64_t before = count_before_the_index(count);
-                if (before == count) [[unlikely]]
-                    return failed(errc::path_not_found, place);
-                const std::span<const B> at_the_index =
-                    bytes_from(item, place_of_the_element<size_of_the_heads_of_a_typed_vector, sizeof(E)>(before));
-                front_and_rest<B> of_the_element = split_at(start_at(at_the_index), sizeof(E));
-                if (!of_the_element.rest) [[unlikely]]
-                    return failed(errc::unexpected_end, encoded.size());
-                value = from_little_endian<E>(of_the_element.front.template first<sizeof(E)>());
-                return {encoded.size() - at_the_index.size(), errc{}};
+                std::size_t end_of_the_reads = place + size_of_the_heads_of_a_typed_vector;
+                return read_what_the_segment_selects(count, end_of_the_reads,
+                                                     read_the_number_in(bytes_left_at(std::move(before_the_elements.rest))));
             }
         } else if constexpr (has_a_fixed_size<Current>) {
             constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
             static_assert(std::in_range<std::uint32_t>(count_of_the_array));
             constexpr std::uint64_t written_index =
-                takes_an_argument ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
-            static_assert(takes_an_argument || written_index < count_of_the_array,
+                takes_an_argument || is_a_slice ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
+            static_assert(takes_an_argument || is_a_slice || written_index < count_of_the_array,
                           "cbor: the std::array has no element at the index of the path");
             constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
             constexpr std::size_t size_of_the_head = size_of_the_array - count_of_the_array * encoded_size_of<E>();
@@ -1976,49 +2087,67 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 if (!heads(array_of<count_of_the_array>{}, place_at<0>{})) [[unlikely]]
                     return failed(errc::incorrect_type, place);
             }
-            const std::uint64_t index_from_the_start =
-                count_before_the_index(count_of_the_array);
-            if (index_from_the_start == count_of_the_array) [[unlikely]]
-                return failed(errc::path_not_found, place);
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(
-                bytes_from(item, place_of_the_element<size_of_the_head, encoded_size_of<E>()>(index_from_the_start)),
-                encoded, arguments, value);
-        }
-        constexpr bool elements_are_fixed = has_a_fixed_size<E>;
-        constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
-        constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
-        front_and_rest<B> before_the_elements = split_at(start_at(item), size_of_the_heads);
-        if (!before_the_elements.rest) [[unlikely]]
-            return failed(errc::unexpected_end, encoded.size());
-        const std::span<const B, size_of_the_heads> heads = before_the_elements.front.template first<size_of_the_heads>();
-        if constexpr (types_are_checked) {
-            const bool has_the_first_head =
-                elements_are_fixed || byte_at<0>(heads) == initial_byte_of_an_array_of_dynamic_elements;
-            if (!has_the_first_head ||
-                byte_at<place_of_the_count>(heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
-                [[unlikely]]
-                return failed(errc::incorrect_type, place);
-        }
-        const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
-        const std::uint64_t before = count_before_the_index(count);
-        if (before == count) [[unlikely]]
-            return failed(errc::path_not_found, place);
-        constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
-        const std::span<const B> at_the_index = bytes_from(
-            item, place_of_the_element<size_of_the_heads, size_of_one>(before));
-        if constexpr (elements_are_fixed) {
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(at_the_index, encoded, arguments, value);
+            std::size_t end_of_the_reads = place + size_of_the_head;
+            return read_what_the_segment_selects(
+                count_of_the_array, end_of_the_reads, [&](std::uint64_t before, auto &into) -> decode_result {
+                    return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
+                        bytes_from(item, place_of_the_element<size_of_the_head, encoded_size_of<E>()>(before)), encoded,
+                        arguments, into);
+                });
         } else {
-            front_and_rest<B> of_the_entry = split_at(start_at(at_the_index), size_of_an_offset);
-            if (!of_the_entry.rest) [[unlikely]]
+            constexpr bool elements_are_fixed = has_a_fixed_size<E>;
+            constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
+            constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
+            front_and_rest<B> before_the_elements = split_at(start_at(item), size_of_the_heads);
+            if (!before_the_elements.rest) [[unlikely]]
                 return failed(errc::unexpected_end, encoded.size());
-            const std::span<const B, size_of_an_offset> entry = of_the_entry.front.template first<size_of_an_offset>();
+            const std::span<const B, size_of_the_heads> heads = before_the_elements.front.template first<size_of_the_heads>();
             if constexpr (types_are_checked) {
-                if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
-                    return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
+                const bool has_the_first_head =
+                    elements_are_fixed || byte_at<0>(heads) == initial_byte_of_an_array_of_dynamic_elements;
+                if (!has_the_first_head ||
+                    byte_at<place_of_the_count>(heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
+                    [[unlikely]]
+                    return failed(errc::incorrect_type, place);
             }
-            return read_at_the_schema_path<types_are_checked, Path, K + 1, E>(
-                bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(entry)), encoded, arguments, value);
+            const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
+            constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
+            // Behind the heads, and for elements of dynamic size also behind the table and the second count:
+            // the first place at which an element of dynamic size may start. The count has 32 bits and the
+            // sizes are constants, so the sum has no overflow in 64 bits.
+            const std::uint64_t size_before_the_first_element =
+                elements_are_fixed ? std::uint64_t{size_of_the_heads}
+                                   : place_of_the_element<size_of_the_heads_of_an_array_of_dynamic_elements,
+                                                          size_of_an_offset>(count);
+            std::size_t end_of_the_reads = place + saturating_cast<std::size_t>(size_before_the_first_element);
+            return read_what_the_segment_selects(
+                count, end_of_the_reads, [&](std::uint64_t before, auto &into) -> decode_result {
+                    const std::span<const B> at_the_index =
+                        bytes_from(item, place_of_the_element<size_of_the_heads, size_of_one>(before));
+                    if constexpr (elements_are_fixed) {
+                        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
+                            at_the_index, encoded, arguments, into);
+                    } else {
+                        front_and_rest<B> of_the_entry = split_at(start_at(at_the_index), size_of_an_offset);
+                        if (!of_the_entry.rest) [[unlikely]]
+                            return failed(errc::unexpected_end, encoded.size());
+                        const std::span<const B, size_of_an_offset> entry =
+                            of_the_entry.front.template first<size_of_an_offset>();
+                        if constexpr (types_are_checked) {
+                            if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
+                                return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
+                        }
+                        const std::uint64_t start_of_the_element = argument_after_the_head_at<std::uint32_t, 0>(entry);
+                        if constexpr (goes_forward_only) {
+                            // The walk goes forward only: an element starts at or behind the end of the
+                            // last read.
+                            if (start_of_the_element < end_of_the_reads - place) [[unlikely]]
+                                return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
+                        }
+                        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
+                            bytes_from(item, start_of_the_element), encoded, arguments, into);
+                    }
+                });
         }
     }
 }
@@ -2347,62 +2476,170 @@ constexpr decode_result unverified_decode(R encoded CBOR_CAPTURED_BY(value), T &
 /// of each item that it reads. After an error, `value` holds `V{}`. After a success, the offset of the
 /// result is the place of the member.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
 /// `encoded` and each index against the count of its array; it does not check a type or that a
 /// `std::u8string` is UTF-8.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
+
+}
+
+namespace detail
+{
+template <class T, path_expression Path>
+using leaf_of_the_walk = typename given_by_a_walk<typename type_at_the_schema_path<T, Path, 0>::type>::type;
+
+template <class T, auto Path, class F>
+concept takes_each_item_of_the_walk =
+    Path.selects_several_items() && requires { typename leaf_of_the_walk<T, Path>; } &&
+    std::invocable<F &, const leaf_of_the_walk<T, Path> &>;
+
+template <bool types_are_checked, class T, path_expression Path, byte B, class F, class Arguments>
+constexpr decode_result call_for_each_item_at_the_schema_path(std::span<const B> bytes, F &each,
+                                                              const Arguments &arguments)
+{
+    walk_of_a_schema<F, leaf_of_the_walk<T, Path>> walk{each};
+    const decode_result of_the_walk =
+        read_at_the_schema_path<types_are_checked, true, Path, 0, T>(bytes, bytes, arguments, walk);
+    if (of_the_walk.ec != errc{}) [[unlikely]]
+        return of_the_walk;
+    return {walk.place_of_the_first_array, errc{}};
+}
+}
+
+namespace schema
+{
+
+/// Calls `each` once for every item that `path` names in a `T` at the start of `encoded`, in the order of the
+/// bytes: `cbor::schema::at_path<lot, "$.cars[*].engine.cc">(encoded, each)`. This form is taken where `path`
+/// holds a wildcard selector (a star in brackets or after a dot) or an array slice selector
+/// (`start:end:step` in brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does
+/// not compile), on a `std::vector` or a `std::array`. `each` takes the member that `path` names: a text as a
+/// `std::string_view`, a byte string as a `std::span<const std::byte>`, every other type as a reference to
+/// const, which is valid during the call only; what `each` returns is ignored. It checks the type of each
+/// item that it reads. The walk goes forward only: an element or a member that starts before the end of the
+/// bytes that the walk has read is an error, so the work is bounded by the size of `encoded`. An element in
+/// which a `std::optional` on the way is empty, or which has no element at an index of `path`, gives no call
+/// and no error. The call ends at the first error, after the calls for the items before it. After a success,
+/// the offset of the result is the place of the first container that a selector stands on.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
+                                                                        std::tuple<Indices...>{indices...});
+}
+
+/// The same for a member that `each` gets as a view into `encoded`. A temporary that owns its bytes does not
+/// compile as `encoded`.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
+                                                                        std::tuple<Indices...>{indices...});
+}
+
+/// The same from the bytes that the view `encoded` points at.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
+             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
+                                                                        std::tuple<Indices...>{indices...});
+}
+
+/// The walk for a peer that the program trusts. It checks that each place lies inside `encoded`, each index
+/// and each selector against the count of its container, and that the walk goes forward only; it does not
+/// check a type.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result unverified_at_path(const R &encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
+                                                                         std::tuple<Indices...>{indices...});
+}
+
+/// The same for a member that `each` gets as a view into `encoded`.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result unverified_at_path(R &encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
+                                                                         std::tuple<Indices...>{indices...});
+}
+
+/// The same from the bytes that the view `encoded` points at.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
+             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indices)
+{
+    return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
+                                                                         std::tuple<Indices...>{indices...});
+}
 
 /// Reads the data item at the start of `encoded` into `destination`, and checks that each member has the type
 /// that `T` states: one compare of the heads and one copy of the bytes. `encoded` may be longer than the item.

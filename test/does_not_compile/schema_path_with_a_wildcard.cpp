@@ -1,5 +1,5 @@
-// cbor::schema does not read a wildcard selector yet, so such a path must not compile there and must not be
-// read as an index; the same path with an index must compile.
+// A path of cbor::schema with a wildcard may name several members, so its value is a function that takes each
+// of them. One value of the type of a member must not compile there; a function must.
 #include <cbor/schema.hpp>
 
 #include <cstdint>
@@ -16,7 +16,7 @@ std::uint32_t use(const std::vector<std::byte> &encoded)
 #ifdef WRONG_USE
     auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, number);
 #else
-    auto r = cbor::schema::at_path<row, "$.numbers[0]">(encoded, number);
+    auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, [&](std::uint32_t one) { number += one; });
 #endif
     return r ? number : 0;
 }
