@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -24,6 +25,12 @@ struct segment {
     std::int64_t index;
     // The index comes from an argument of the call: the query holds a pair of braces in its place.
     bool takes_an_argument = false;
+    // The array slice selector of RFC 9535 section 2.3.4, start:end:step: `index` holds the start. The
+    // wildcard selector of section 2.3.2 is the slice with no start, no end and the step one.
+    bool is_a_slice = false;
+    bool has_an_end = false;
+    std::int64_t end = 0;
+    std::int64_t step = 1;
 };
 
 // An index that a call gives at run time. An integer that an int64 does not hold names no element.
@@ -52,6 +59,7 @@ enum class fault_of_a_path : std::uint8_t {
     not_an_integer,
     integer_out_of_range,
     selector_is_not_read_yet,
+    slice_with_a_negative_step_is_not_read_yet,
     bracket_has_no_end,
     braces_are_not_empty,
 };
@@ -96,13 +104,19 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
         if (text[at] == '.') {
             ++at;
             const std::size_t start = at;
-            if (at < text.size() && (text[at] == '*' || text[at] == '.'))
+            if (at < text.size() && text[at] == '.')
                 return fault_of_a_path::selector_is_not_read_yet;
-            if (at == text.size() || !is_a_name_first(text[at]))
-                return fault_of_a_path::empty_member_name;
-            while (at < text.size() && (is_a_name_first(text[at]) || is_a_digit(text[at])))
+            if (at < text.size() && text[at] == '*') {
                 ++at;
-            found = {true, start, at - start, 0};
+                found = {false, 0, 0, 0};
+                found.is_a_slice = true;
+            } else {
+                if (at == text.size() || !is_a_name_first(text[at]))
+                    return fault_of_a_path::empty_member_name;
+                while (at < text.size() && (is_a_name_first(text[at]) || is_a_digit(text[at])))
+                    ++at;
+                found = {true, start, at - start, 0};
+            }
         } else if (text[at] == '[') {
             ++at;
             skip_blanks();
@@ -126,25 +140,66 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                     return fault_of_a_path::braces_are_not_empty;
                 ++at;
                 found = {false, 0, 0, 0, true};
-            } else if (text[at] == '-' || is_a_digit(text[at])) {
-                const bool is_negative = text[at] == '-';
-                if (is_negative)
-                    ++at;
-                const std::size_t start = at;
-                std::int64_t value = 0;
-                while (at < text.size() && is_a_digit(text[at])) {
-                    value = value * base_of_decimal + (text[at] - '0');
-                    if (value > greatest_integer_of_a_query)
-                        return fault_of_a_path::integer_out_of_range;
-                    ++at;
-                }
-                const bool has_a_leading_zero = at - start > 1 && text[start] == '0';
-                const bool is_minus_zero = is_negative && value == 0;
-                if (at == start || has_a_leading_zero || is_minus_zero)
-                    return fault_of_a_path::not_an_integer;
-                found = {false, 0, 0, is_negative ? -value : value};
+            } else if (text[at] == '*') {
+                ++at;
+                found = {false, 0, 0, 0};
+                found.is_a_slice = true;
             } else {
-                return fault_of_a_path::selector_is_not_read_yet;
+                const auto an_integer_starts = [&] { return at < text.size() && (text[at] == '-' || is_a_digit(text[at])); };
+                // RFC 9535 section 2.1: int = "0" / (["-"] DIGIT1 *DIGIT), within the exact integers of I-JSON.
+                const auto read_an_integer = [&](std::int64_t &integer) {
+                    const bool is_negative = text[at] == '-';
+                    if (is_negative)
+                        ++at;
+                    const std::size_t start = at;
+                    std::int64_t value = 0;
+                    while (at < text.size() && is_a_digit(text[at])) {
+                        value = value * base_of_decimal + (text[at] - '0');
+                        if (value > greatest_integer_of_a_query)
+                            return fault_of_a_path::integer_out_of_range;
+                        ++at;
+                    }
+                    const bool has_a_leading_zero = at - start > 1 && text[start] == '0';
+                    const bool is_minus_zero = is_negative && value == 0;
+                    if (at == start || has_a_leading_zero || is_minus_zero)
+                        return fault_of_a_path::not_an_integer;
+                    integer = is_negative ? -value : value;
+                    return fault_of_a_path::none;
+                };
+                found = {false, 0, 0, 0};
+                const bool has_a_first_integer = an_integer_starts();
+                if (has_a_first_integer) {
+                    const fault_of_a_path fault = read_an_integer(found.index);
+                    if (fault != fault_of_a_path::none)
+                        return fault;
+                    skip_blanks();
+                }
+                if (at < text.size() && text[at] == ':') {
+                    // RFC 9535 section 2.3.4.1: slice-selector = [start S] ":" S [end S] [":" [S step]]
+                    found.is_a_slice = true;
+                    ++at;
+                    skip_blanks();
+                    if (an_integer_starts()) {
+                        const fault_of_a_path fault = read_an_integer(found.end);
+                        if (fault != fault_of_a_path::none)
+                            return fault;
+                        found.has_an_end = true;
+                        skip_blanks();
+                    }
+                    if (at < text.size() && text[at] == ':') {
+                        ++at;
+                        skip_blanks();
+                        if (an_integer_starts()) {
+                            const fault_of_a_path fault = read_an_integer(found.step);
+                            if (fault != fault_of_a_path::none)
+                                return fault;
+                        }
+                    }
+                    if (found.step < 0)
+                        return fault_of_a_path::slice_with_a_negative_step_is_not_read_yet;
+                } else if (!has_a_first_integer) {
+                    return fault_of_a_path::selector_is_not_read_yet;
+                }
             }
             skip_blanks();
             if (at == text.size())
@@ -197,13 +252,23 @@ template <index_argument T> constexpr std::uint64_t count_of_elements_before_an_
         return count_of_elements_before(std::int64_t{index}, count);
 }
 
-// Follows the segments from the root to the one item that they name, and gives the cursor at that item.
+// What follow_from found beside the cursor that it gives.
+struct found_by_a_follow {
+    // The count of data items that stand behind the found item inside the item at which the follow started.
+    std::uint64_t pending = 0;
+    // A map did not hold the key, or an array did not hold the index. The cursor then stands behind that
+    // map or array, and `pending` counts from there.
+    bool is_absent = false;
+};
+
+// Follows the segments, none of which is a slice, from the item at `at` to the one item that they name, and
+// gives the cursor at that item. Where `absent_is_an_outcome` is false, an item that is not there is the error
+// path_not_found, and the items behind it are not passed.
 template <byte B, class Report>
-constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments,
-                           std::span<const path_argument> arguments, std::span<const B> encoded,
-                           Report &report) noexcept
+constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<const segment> segments,
+                                std::span<const path_argument> arguments, std::span<const B> encoded,
+                                Report &report, bool absent_is_an_outcome, found_by_a_follow &found) noexcept
 {
-    cursor<B> at = start_at(encoded);
     auto next_argument = arguments.begin();
     for (const segment &step : segments) {
         const path_argument index = step.takes_an_argument ? *next_argument++ : path_argument{step.index, true};
@@ -242,16 +307,23 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
                     at = skip_data_items(std::move(at), 1, encoded, report);
                     if (!at) [[unlikely]]
                         return {};
+                } else {
+                    const std::uint64_t pairs_behind = container.argument - pairs_read - 1;
+                    found.pending = saturating_add(found.pending, saturating_add(pairs_behind, pairs_behind));
                 }
             }
             if (!is_found) [[unlikely]] {
+                if (absent_is_an_outcome) {
+                    found.is_absent = true;
+                    return at;
+                }
                 report(errc::path_not_found, place);
                 return {};
             }
         } else if (container.major == major_type::array && !step.is_a_name) {
             const std::uint64_t before =
                 index.is_in_range ? count_of_elements_before(index.index, container.argument) : container.argument;
-            if (before == container.argument) [[unlikely]] {
+            if (before == container.argument && !absent_is_an_outcome) [[unlikely]] {
                 report(errc::path_not_found, place);
                 return {};
             }
@@ -262,12 +334,142 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
             at = skip_data_items(std::move(at), before, encoded, report);
             if (!at) [[unlikely]]
                 return {};
+            if (before == container.argument) [[unlikely]] {
+                found.is_absent = true;
+                return at;
+            }
+            found.pending = saturating_add(found.pending, container.argument - before - 1);
         } else {
             report(container.major == major_type::array ? errc::path_not_found : errc::incorrect_type, place);
             return {};
         }
     }
     return at;
+}
+
+// Follows the segments from the root to the one item that they name, and gives the cursor at that item.
+template <byte B, class Report>
+constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments,
+                           std::span<const path_argument> arguments, std::span<const B> encoded,
+                           Report &report) noexcept
+{
+    found_by_a_follow found;
+    return follow_from(start_at(encoded), text, segments, arguments, encoded, report, false, found);
+}
+
+// RFC 9535 section 2.3.4.2.2 for a step above zero: a bound of a slice as a count of elements between zero
+// and `count`. A negative bound counts from the end. No signed arithmetic touches the count.
+constexpr std::uint64_t bound_of_a_slice(std::int64_t bound, std::uint64_t count) noexcept
+{
+    if (bound >= 0)
+        return std::min(static_cast<std::uint64_t>(bound), count);
+    const std::uint64_t distance = std::uint64_t{0} - static_cast<std::uint64_t>(bound);
+    return distance <= count ? count - distance : 0;
+}
+
+constexpr std::size_t count_of_arguments_of(std::span<const segment> segments) noexcept
+{
+    return static_cast<std::size_t>(std::ranges::count_if(segments, &segment::takes_an_argument));
+}
+
+// The type of the one parameter of a function, from the signature that the deduction guide of std::function
+// gives.
+template <class Signature> struct parameter_of_the_signature;
+template <class R, class A> struct parameter_of_the_signature<std::function<R(A)>> : std::remove_cvref<A> {
+};
+template <class F>
+using parameter_of = typename parameter_of_the_signature<decltype(std::function{std::declval<F &>()})>::type;
+
+template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
+    std::string_view text;
+    std::span<const B> encoded;
+    F &each;
+    Leaf leaf{};
+    report_of_the_error report{};
+    std::size_t place_of_the_first_array = 0;
+    bool an_array_was_entered = false;
+
+    // Calls `each` with every item that the segments select in the item at `at`, in the order of the bytes.
+    // Gives the cursor behind the item at `at` where `passes_the_rest` is true, and else a cursor that only
+    // says that no error happened.
+    constexpr cursor<B> call_for_each_selected_item(cursor<B> at, std::span<const segment> segments,
+                                                    std::span<const path_argument> arguments, bool is_the_root,
+                                                    bool passes_the_rest)
+    {
+        const std::size_t before_the_slice = static_cast<std::size_t>(
+            std::ranges::distance(segments.begin(), std::ranges::find_if(segments, &segment::is_a_slice)));
+        const std::span<const segment> to_the_array = segments.first(before_the_slice);
+        const std::size_t arguments_to_the_array = count_of_arguments_of(to_the_array);
+        found_by_a_follow found;
+        at = follow_from(std::move(at), text, to_the_array, arguments.first(arguments_to_the_array), encoded, report,
+                         !is_the_root, found);
+        if (!at) [[unlikely]]
+            return {};
+        if (found.is_absent)
+            return skip_data_items(std::move(at), found.pending, encoded, report);
+        if (before_the_slice == segments.size()) {
+            const std::size_t place = encoded.size() - at.remaining();
+            at = read(std::move(at), leaf);
+            if (!at) [[unlikely]] {
+                const decode_result inside = find_the_error_inside<Leaf>(encoded, place);
+                report(inside.ec, inside.offset);
+                return {};
+            }
+            each(std::as_const(leaf));
+            return skip_data_items(std::move(at), found.pending, encoded, report);
+        }
+        const std::size_t place = encoded.size() - at.remaining();
+        head container{};
+        at = read_head_or_report(std::move(at), container, encoded, report);
+        while (at && container.major == major_type::tag) [[unlikely]]
+            at = read_head_or_report(std::move(at), container, encoded, report);
+        if (!at) [[unlikely]]
+            return {};
+        if (container.major != major_type::array) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+        if (!an_array_was_entered) {
+            an_array_was_entered = true;
+            place_of_the_first_array = place;
+        }
+        const segment &slice = segments[before_the_slice];
+        const std::uint64_t count = container.argument;
+        const std::uint64_t lower = bound_of_a_slice(slice.index, count);
+        const std::uint64_t upper = slice.has_an_end ? bound_of_a_slice(slice.end, count) : count;
+        const std::uint64_t step = static_cast<std::uint64_t>(slice.step);
+        const std::span<const segment> inside = segments.subspan(before_the_slice + 1);
+        const std::span<const path_argument> arguments_inside = arguments.subspan(arguments_to_the_array);
+        std::uint64_t elements_passed = 0;
+        if (step != 0 && lower < upper) {
+            at = skip_data_items(std::move(at), lower, encoded, report);
+            for (std::uint64_t index = lower; at;) {
+                at = call_for_each_selected_item(std::move(at), inside, arguments_inside, false, true);
+                elements_passed = index + 1;
+                if (!at || upper - elements_passed < step) [[unlikely]]
+                    break;
+                at = skip_data_items(std::move(at), step - 1, encoded, report);
+                index += step;
+            }
+            if (!at) [[unlikely]]
+                return {};
+        }
+        if (!passes_the_rest)
+            return at;
+        return skip_data_items(std::move(at), saturating_add(count - elements_passed, found.pending), encoded, report);
+    }
+};
+
+template <byte B, class F>
+constexpr decode_result call_for_each_item_at_the_path(std::string_view text, std::span<const segment> segments,
+                                                       std::span<const path_argument> arguments,
+                                                       std::span<const B> encoded, F &each)
+{
+    walk_over_plain_cbor<B, parameter_of<F>, F> walk{text, encoded, each};
+    const cursor<B> end = walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
+    if (!end) [[unlikely]]
+        return walk.report.found;
+    return {walk.place_of_the_first_array, errc{}};
 }
 
 template <byte B, data_item T>
@@ -330,6 +532,11 @@ template <std::size_t N> struct path_expression {
     {
         return std::span<const detail::segment>{segments}.first(count);
     }
+    /// Whether the query holds a wildcard selector or an array slice selector, and so may name several items.
+    constexpr bool selects_several_items() const noexcept
+    {
+        return std::ranges::any_of(steps(), &detail::segment::is_a_slice);
+    }
 };
 
 /// Reads the one item that `path` names in the first data item of `encoded` into `value`. A name selects a
@@ -340,7 +547,8 @@ template <std::size_t N> struct path_expression {
 /// count of indices that is not the count of pairs does not compile. After an error, `value` holds `T{}`.
 /// After a success, the offset of the result is the place of the item. Bytes after the item are not read.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires(!detail::holds_a_view<T>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(!path.selects_several_items()) && (!detail::holds_a_view<T>) &&
+            (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
@@ -351,7 +559,8 @@ constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+            (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
@@ -361,13 +570,63 @@ constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, In
 
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-             (sizeof...(Indices) == path.count_of_arguments())
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> && std::ranges::view<R> &&
+            std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
     return detail::read_at_the_path(path.view(), path.steps(), std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
+}
+
+/// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of the
+/// bytes: `cbor::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds a wildcard
+/// selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in brackets, each
+/// part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each` takes one
+/// parameter, whose type says as what each item is read; the reference that it gets is valid during the call
+/// only, and what `each` returns is ignored. A function object that cannot be copied does not compile. An
+/// element that does not hold the item that the rest of `path` names gives no call and no error. An item of
+/// another kind than `path` states is an error, where RFC 9535 selects nothing: a selector on an item that
+/// is no array, a name on an item that is no map, and an item that is not of the type of the parameter; so a
+/// wildcard on a map is an error. The call ends at the first error, after the calls for the items before it.
+/// After a success, the offset of the result is the place of the first array that a selector stands on.
+template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+             (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
+                                                  std::span<const detail::path_argument>{arguments},
+                                                  detail::bytes_of(encoded), each);
+}
+
+/// The same for an `each` whose parameter is a view into `encoded`. A temporary that owns its bytes does not
+/// compile as `encoded`.
+template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
+             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
+                                                  std::span<const detail::path_argument>{arguments},
+                                                  detail::bytes_of(encoded), each);
+}
+
+/// The same from the bytes that the view `encoded` points at.
+template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
+             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
+                                                  std::span<const detail::path_argument>{arguments},
+                                                  detail::bytes_of(encoded), each);
 }
 
 }

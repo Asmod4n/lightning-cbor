@@ -1799,6 +1799,8 @@ template <bool types_are_checked, path_expression Path, std::size_t K, class Cur
 CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
                                                              const Arguments &arguments, V &value)
 {
+    static_assert(!Path.selects_several_items(),
+                  "cbor: cbor::schema does not read a wildcard selector or an array slice selector yet");
     const std::size_t place = encoded.size() - item.size();
     const auto failed = [&](errc ec, std::size_t at) {
         value = V{};
@@ -2048,6 +2050,7 @@ struct item_at_the_path<Current, Path, K>
 };
 template <class E, std::size_t N, path_expression Path, std::size_t K>
     requires(K < Path.count && !Path.segments[K].is_a_name && !Path.segments[K].takes_an_argument &&
+             !Path.segments[K].is_a_slice &&
              !typed_std_array<std::array<E, N>> && count_of_elements_before(Path.segments[K].index, N) < N &&
              requires { typename item_at_the_path<E, Path, K + 1>::type; })
 struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
