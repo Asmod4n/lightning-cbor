@@ -88,6 +88,7 @@ measure() {
 	echo "priority: $(cat "$dir/out/priority")"
 	binaries=$(cd "$dir/bin" && ls)
 	run_rounds "$ROUNDS" "$dir/out" one_round
+	export EVENTS_OF_THE_MACHINE_PROBE=$events_of_the_machine_probe
 	python3 -I /bench/context.py "$dir" "$steal_limit_percent" g++-16 clang++-23 -- "$dir/bin/a.gxx" "$dir/bin/a.clang" \
 		> "$dir/out/context.json"
 	python3 -I - "$dir" "$flags" "$(warnings_for g++-16 | tr '\n' ' ')" "$(warnings_for clang++-23 | tr '\n' ' ')" \
@@ -169,6 +170,8 @@ for tag in ("gxx", "clang"):
                                             abs(row["b_over_a_ratio"] - 1) > max(abs(row["a_over_a_ratio"] - 1), machine_floor))
         cells.setdefault(tag, {})[name] = row
 
+probes = [line.split() for line in open(os.path.join(d, "out", "probes"))]
+seconds_of_the_probes = [float(seconds) for _, seconds in probes if seconds != "failed"]
 context = json.load(open(os.path.join(d, "out", "context.json")))
 binaries = context.pop("binaries")
 aa_dev = [abs(r["a_over_a_ratio"] - 1) for c in cells.values() for r in c.values() if "a_over_a_ratio" in r]
@@ -191,6 +194,13 @@ print(json.dumps({
     "cold_bytes": int(env["COLD_BYTES"]),
     "build": read(os.path.join(d, "out", "build")),
     **context,
+    "machine_probe": {
+        "what": "seconds that sysbench cpu takes for %s events on one thread, before the first round and after each round that was tried" % env["EVENTS_OF_THE_MACHINE_PROBE"],
+        "after_rounds_tried": [int(after) for after, _ in probes],
+        "seconds": [None if seconds == "failed" else float(seconds) for _, seconds in probes],
+        "least_seconds": min(seconds_of_the_probes, default=None),
+        "greatest_seconds": max(seconds_of_the_probes, default=None),
+    },
     "noise_floor": {"a_over_a_max_deviation_percent": 100 * max(aa_dev, default=0)},
     "difference_test": "two-tailed Mann-Whitney U test of compare.py of Google Benchmark over the rounds, alpha %s, and B/A further from 1 than A/A and than the noise floor of the machine (%s %%)" % (utest_alpha, env["NOISE_FLOOR_PERCENT"]),
     "compare_text": {tag: {pair: u.get("text", "") for pair, u in p.items()} for tag, p in utests.items()},

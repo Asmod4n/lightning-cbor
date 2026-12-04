@@ -54,8 +54,20 @@ round_is_kept() {
 	[ $((100 * (stolen1 - stolen0))) -lt $((steal_limit_percent * total)) ]
 }
 
+# The speed of the machine at one moment: the time that sysbench takes for a fixed count of events of its cpu
+# test on one thread, about half a second on the machine of the session. One line for each probe goes to
+# <out>/probes: the count of rounds tried before it, and the seconds.
+events_of_the_machine_probe=1500
+probe_the_machine() {
+	local out=$1 after_attempt=$2 seconds
+	seconds=$(${runner:-} sysbench cpu --threads=1 --time=0 --events="$events_of_the_machine_probe" run 2>> "$out/probe.log" |
+		awk '/total time:/ { sub("s$", "", $3); print $3 }')
+	echo "$after_attempt ${seconds:-failed}" >> "$out/probes"
+}
+
 run_rounds() {
 	local rounds=$1 out=$2 body=$3 i=1 attempt=0 s0 s1 t0 t1
+	probe_the_machine "$out" 0
 	while [ "$i" -le "$rounds" ] && [ "$attempt" -lt $((attempts_per_round * rounds)) ]; do
 		attempt=$((attempt + 1))
 		mkdir -p "$out/try$attempt"
@@ -64,6 +76,7 @@ run_rounds() {
 		"$body" "$out/try$attempt" "$attempt"
 		s1=$(read_steal)
 		t1=$EPOCHREALTIME
+		probe_the_machine "$out" "$attempt"
 		if round_is_kept $s0 $s1; then
 			mv "$out/try$attempt" "$out/round$i"
 			echo "$i $attempt $t0 $t1 $s0 $s1 kept" >> "$out/rounds"

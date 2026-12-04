@@ -27,3 +27,8 @@ for name in sorted({n for b in builds for n in d["cells"].get(b, {})}):
 print(d["build"])
 print("priority: %s" % d["priority"])
 print("rounds kept %d, discarded %d" % (sum(r["kept"] for r in d["rounds_detail"]), sum(not r["kept"] for r in d["rounds_detail"])))
+probe = d.get("machine_probe")
+if probe and probe["least_seconds"] is not None:
+    print("machine probe (%s): least %.4f s, greatest %.4f s, greatest over least %.3f" % (
+        probe["what"], probe["least_seconds"], probe["greatest_seconds"], probe["greatest_seconds"] / probe["least_seconds"]))
+    print("machine probe, each: " + " ".join("%.3f" % s if s is not None else "failed" for s in probe["seconds"]))
