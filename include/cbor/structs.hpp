@@ -320,13 +320,27 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
     at = read_head_or_report(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    bool an_alternative_was_selected = false;
+    constexpr std::size_t no_alternative = sizeof...(Ts);
+    std::size_t selected = no_alternative;
+    if (found.major == major_type::tag) [[likely]] {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            ((found.argument == tag_number_of_the_alternative<Ts>::value ? static_cast<void>(selected = I)
+                                                                          : static_cast<void>(0)),
+             ...);
+        }(std::index_sequence_for<Ts...>{});
+    }
+    if (selected == no_alternative) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_tag);
+        return {};
+    }
+    // Where the variant already holds the selected alternative, the read fills it as it stands, so a text
+    // or a std::vector in it keeps its memory.
     const auto read_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
         using Alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
-        if (an_alternative_was_selected || found.argument != tag_number_of_the_alternative<Alternative>::value)
+        if (selected != I)
             return;
-        an_alternative_was_selected = true;
-        Alternative &alternative = value.template emplace<I>();
+        Alternative *const held = std::get_if<I>(&value);
+        Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
         if constexpr (structure<Alternative>) {
             at = read_the_map_of_a_structure(std::move(at), alternative, encoded, report);
         } else {
@@ -341,15 +355,9 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
             }
         }
     };
-    if (found.major == major_type::tag) [[likely]] {
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (read_the_alternative(std::in_place_index<I>), ...);
-        }(std::index_sequence_for<Ts...>{});
-    }
-    if (!an_alternative_was_selected) [[unlikely]] {
-        report(errc::incorrect_type, place_of_the_tag);
-        return {};
-    }
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (read_the_alternative(std::in_place_index<I>), ...);
+    }(std::index_sequence_for<Ts...>{});
     return at;
 }
 
