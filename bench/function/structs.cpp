@@ -4,6 +4,10 @@
 // structs_decode_records_view: the same with a std::string_view.
 // glaze_decode_records_string: glz::read_cbor of Glaze v9.1.0 into the same std::vector, as the other library
 // that reads a struct from CBOR with no tree. Glaze makes no check for a repeated or a missing key.
+// structs_decode_tagged_records_string and _view: the same records, each behind the tag 4001. A macro of the
+// build chooses the destination: with no macro a std::vector of the struct that names that tag;
+// ARM_VARIANT_OF_TWO a std::vector of a std::variant with one other alternative before the struct;
+// ARM_VARIANT_OF_EIGHT with seven other alternatives before it, so the struct is the last that is compared.
 // Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again.
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
@@ -16,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // Glaze reads the names of the members through a variable that clang does not let a type of an unnamed
@@ -32,12 +37,39 @@ template <class Text> struct record {
     std::uint16_t kind;
 };
 
+template <class Text> struct tagged_record {
+    static constexpr cbor::tag tag{4001};
+    std::uint32_t id;
+    Text name;
+    double price;
+    bool ok;
+    std::uint32_t count;
+    std::uint16_t kind;
+};
+// An alternative that no message of the bench holds.
+template <std::uint64_t Number> struct other {
+    static constexpr cbor::tag tag{Number};
+    std::uint32_t id;
+};
+
 }
 
 namespace
 {
 
+using bench_of_structs::other;
 using bench_of_structs::record;
+using bench_of_structs::tagged_record;
+
+#if defined(ARM_VARIANT_OF_EIGHT)
+template <class Text>
+using destination_of_a_tagged_record = std::variant<other<4002>, other<4003>, other<4004>, other<4005>, other<4006>,
+                                                    other<4007>, other<4008>, tagged_record<Text>>;
+#elif defined(ARM_VARIANT_OF_TWO)
+template <class Text> using destination_of_a_tagged_record = std::variant<other<4002>, tagged_record<Text>>;
+#else
+template <class Text> using destination_of_a_tagged_record = tagged_record<Text>;
+#endif
 
 constexpr std::size_t records_of_a_message = 100;
 constexpr std::uint32_t step_of_the_id = 7919;
@@ -94,6 +126,51 @@ template <class Text> void structs_decode_records(benchmark::State &state)
                             static_cast<benchmark::IterationCount>(in.messages * records_of_a_message));
 }
 
+const input &the_tagged_input()
+{
+    static const input made = [] {
+        std::vector<tagged_record<std::string_view>> rows;
+        for (std::size_t i = 0; i < records_of_a_message; ++i)
+            rows.push_back({static_cast<std::uint32_t>(i) * step_of_the_id, "a name of some length",
+                            1.5 + static_cast<double>(i), i % 2 == 0, static_cast<std::uint32_t>(i),
+                            static_cast<std::uint16_t>(i % kinds)});
+        input in;
+        const std::size_t wanted = cold_bytes();
+        while (in.bytes.size() < wanted) {
+            cbor::structs::encode(in.bytes, rows);
+            ++in.messages;
+        }
+        return in;
+    }();
+    return made;
+}
+
+template <class Text> void structs_decode_tagged_records(benchmark::State &state)
+{
+    const input &in = the_tagged_input();
+    std::vector<destination_of_a_tagged_record<Text>> rows;
+    for (auto _ : state) {
+        std::span<const char> rest{in.bytes};
+        for (std::size_t message = 0; message < in.messages; ++message) {
+            auto r = cbor::structs::decode(rest, rows);
+            if (!r) [[unlikely]]
+                throw std::logic_error("bench: a message did not decode");
+            benchmark::DoNotOptimize(rows.data());
+            rest = rest.subspan(r.offset);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() *
+                            static_cast<benchmark::IterationCount>(in.messages * records_of_a_message));
+}
+void structs_decode_tagged_records_string(benchmark::State &state)
+{
+    structs_decode_tagged_records<std::string>(state);
+}
+void structs_decode_tagged_records_view(benchmark::State &state)
+{
+    structs_decode_tagged_records<std::string_view>(state);
+}
+
 void structs_decode_records_string(benchmark::State &state)
 {
     structs_decode_records<std::string>(state);
@@ -131,6 +208,8 @@ void glaze_decode_records_string(benchmark::State &state)
 BENCHMARK(structs_decode_records_string);
 BENCHMARK(structs_decode_records_view);
 BENCHMARK(glaze_decode_records_string);
+BENCHMARK(structs_decode_tagged_records_string);
+BENCHMARK(structs_decode_tagged_records_view);
 
 }
 
