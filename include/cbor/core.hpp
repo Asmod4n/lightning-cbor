@@ -212,6 +212,9 @@ namespace detail
 template <std::uint64_t Number, class T>
 inline constexpr bool is_a_tagged_data_item<tagged_item<Number, T>> = data_item<T>;
 
+template <class T> inline constexpr bool is_a_variant = false;
+template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
+
 template <class T> inline constexpr bool is_an_optional = false;
 template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
 
@@ -736,6 +739,10 @@ template <byte B, structure T> constexpr cursor<B> read(cursor<B> at, T &value)
     return read_structure(std::move(at), value, std::span<const B>{}, report);
 }
 
+template <byte B, class... Ts, class Report>
+constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::variant<Ts...> &value,
+                                                            std::span<const B> encoded, Report &report);
+
 template <data_item T, byte B> constexpr decode_result find_the_error(std::span<const B> encoded);
 
 template <data_item T, byte B>
@@ -836,6 +843,11 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return find_the_error_of_a_tagged_item(encoded, std::type_identity<T>{});
+    } else if constexpr (is_a_variant<T>) {
+        T probe{};
+        report_of_the_error report;
+        read_the_alternative_that_the_tag_names(start_at(encoded), probe, encoded, report);
+        return report.found;
     } else {
         return find_the_error_of_an_item_with_no_tag<T>(encoded);
     }

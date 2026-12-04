@@ -434,3 +434,29 @@ TEST_CASE("cbor::structs reads a tagged byte string that another library wrote")
     CHECK(small.content == std::vector<std::byte>{std::byte{7}});
 }
 
+// The other library writes a byte string with a subtype as a tag and then the byte string. A std::variant of
+// tagged items reads it into the alternative with that number, also where the head of the tag is wider than
+// its shortest form, and the other library reads what the variant wrote as the same byte string and subtype.
+TEST_CASE("a variant of cbor::structs reads and writes the tagged byte strings of another library")
+{
+    using bytes = std::vector<std::byte>;
+    using tagged = std::variant<cbor::tagged_item<1703, bytes>, cbor::tagged_item<1704, bytes>, cbor::tagged_item<6, bytes>>;
+    tagged read;
+    auto first = cbor::structs::decode(written_by_the_other_library(nlohmann::json::binary({1, 2}, 1704)), read);
+    REQUIRE(first);
+    REQUIRE(read.index() == 1);
+    CHECK(std::get<1>(read).content == bytes{std::byte{1}, std::byte{2}});
+    auto with_a_wide_head = cbor::structs::decode(written_by_the_other_library(nlohmann::json::binary({7}, 6)), read);
+    REQUIRE(with_a_wide_head);
+    REQUIRE(read.index() == 2);
+    CHECK(std::get<2>(read).content == bytes{std::byte{7}});
+    auto of_another_number = cbor::structs::decode(written_by_the_other_library(nlohmann::json::binary({7}, 1705)), read);
+    CHECK(of_another_number.ec == cbor::errc::incorrect_type);
+    CHECK(of_another_number.offset == 0);
+
+    std::vector<std::uint8_t> written;
+    cbor::structs::encode(written, tagged{cbor::tagged_item<1703, bytes>{{std::byte{9}, std::byte{8}}}});
+    const nlohmann::json by_the_other_library =
+        nlohmann::json::from_cbor(written, true, true, nlohmann::json::cbor_tag_handler_t::store);
+    CHECK(by_the_other_library == nlohmann::json::binary({9, 8}, 1703));
+}

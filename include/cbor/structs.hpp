@@ -37,6 +37,9 @@ struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {
 template <std::uint64_t Number, class T, class... Seen>
 struct holds_itself<tagged_item<Number, T>, Seen...> : holds_itself<T, Seen...> {
 };
+template <class... Ts, class... Seen>
+struct holds_itself<std::variant<Ts...>, Seen...> : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {
+};
 template <class T, class Indices, class... Seen> struct a_member_holds;
 template <class T, std::size_t... I, class... Seen>
 struct a_member_holds<T, std::index_sequence<I...>, Seen...>
@@ -153,11 +156,12 @@ constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const b
 }
 
 template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
+
+template <structure T, byte B, class Report>
 constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
-    constexpr std::size_t count = count_of_members<T>;
-    constexpr auto indices = std::make_index_sequence<count>{};
     if constexpr (struct_that_names_a_tag<T>) {
         const std::size_t place_of_the_tag = encoded.size() - at.remaining();
         at = read_the_tag_number(std::move(at), tag_number_of_the_struct<T>());
@@ -172,6 +176,15 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
             return {};
         }
     }
+    return read_the_map_of_a_structure(std::move(at), value, encoded, report);
+}
+
+// The read of a struct from the head of its map on: behind its tag, where it names one.
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::size_t count = count_of_members<T>;
+    constexpr auto indices = std::make_index_sequence<count>{};
     const std::size_t place_of_the_map = encoded.size() - at.remaining();
     head found{};
     at = read_head_or_report(std::move(at), found, encoded, report);
@@ -269,6 +282,101 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
     sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
     for (const std::size_t which : order)
         append_the_member_at(sink, which, std::span{names}[which], value, indices);
+}
+
+// An alternative of a std::variant that its tag selects: a struct that names a tag, or a cbor::tagged_item.
+template <class T> inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T>;
+template <std::uint64_t Number, class T> inline constexpr bool is_selected_by_its_tag<tagged_item<Number, T>> = true;
+
+template <class T> struct tag_number_of_the_alternative {
+    static constexpr std::uint64_t value = tag_number_of_the_struct<T>();
+};
+template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<tagged_item<Number, T>> {
+    static constexpr std::uint64_t value = Number;
+};
+
+template <class... Ts> constexpr bool the_tag_numbers_of_the_alternatives_differ() noexcept
+{
+    std::array<std::uint64_t, sizeof...(Ts)> numbers{tag_number_of_the_alternative<Ts>::value...};
+    std::ranges::sort(numbers);
+    return std::ranges::adjacent_find(numbers) == numbers.end();
+}
+
+template <class... Ts>
+inline constexpr bool is_a_tagged_data_item<std::variant<Ts...>> =
+    (is_selected_by_its_tag<Ts> && ...) && (data_item<Ts> && ...);
+
+// Reads the head of the tag once; its number selects the alternative, and the content behind the tag is read
+// into that alternative. An item that is no tag, and a number that no alternative has, are an incorrect type
+// at the place of the tag.
+template <byte B, class... Ts, class Report>
+constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::variant<Ts...> &value,
+                                                            std::span<const B> encoded, Report &report)
+{
+    static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
+                  "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
+    const std::size_t place_of_the_tag = encoded.size() - at.remaining();
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    bool an_alternative_was_selected = false;
+    const auto read_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        using Alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
+        if (an_alternative_was_selected || found.argument != tag_number_of_the_alternative<Alternative>::value)
+            return;
+        an_alternative_was_selected = true;
+        Alternative &alternative = value.template emplace<I>();
+        if constexpr (structure<Alternative>) {
+            at = read_the_map_of_a_structure(std::move(at), alternative, encoded, report);
+        } else {
+            const std::size_t place_of_the_content = encoded.size() - at.remaining();
+            at = read(std::move(at), alternative.content);
+            if constexpr (Report::is_wanted) {
+                if (!at) {
+                    const decode_result inside =
+                        find_the_error_inside<decltype(alternative.content)>(encoded, place_of_the_content);
+                    report(inside.ec, inside.offset);
+                }
+            }
+        }
+    };
+    if (found.major == major_type::tag) [[likely]] {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (read_the_alternative(std::in_place_index<I>), ...);
+        }(std::index_sequence_for<Ts...>{});
+    }
+    if (!an_alternative_was_selected) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_tag);
+        return {};
+    }
+    return at;
+}
+
+template <byte B, class... Ts>
+    requires data_item<std::variant<Ts...>>
+constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
+{
+    no_report report;
+    return read_the_alternative_that_the_tag_names(std::move(at), value, std::span<const B>{}, report);
+}
+
+// Writes the item of the alternative that the variant holds, which starts with its tag.
+template <class S, class... Ts>
+    requires data_item<std::variant<Ts...>>
+constexpr void append(S &sink, const std::variant<Ts...> &value)
+{
+    static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
+                  "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
+    if (value.valueless_by_exception()) [[unlikely]]
+        throw_invalid_argument(variant_holds_no_value);
+    const auto append_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        if (const auto *alternative = std::get_if<I>(&value))
+            append(sink, *alternative);
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (append_the_alternative(std::in_place_index<I>), ...);
+    }(std::index_sequence_for<Ts...>{});
 }
 
 }

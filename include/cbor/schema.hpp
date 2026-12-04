@@ -176,8 +176,6 @@ inline constexpr bool is_a_schema_type<std::vector<E, A>> =
     std::same_as<E, std::byte> || (!std::same_as<E, bool> && is_a_schema_type<E>);
 template <class E, std::size_t N> inline constexpr bool is_a_schema_type<std::array<E, N>> = is_a_schema_type<E>;
 
-template <class T> inline constexpr bool is_a_variant = false;
-template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
 
 // An optional is null or its value, so the value itself must not be null or an optional.
 template <class T>
