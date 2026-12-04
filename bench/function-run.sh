@@ -195,7 +195,7 @@ print(json.dumps({
     "build": read(os.path.join(d, "out", "build")),
     **context,
     "machine_probe": {
-        "what": "seconds that sysbench cpu takes for %s events on one thread, before the first round and after each round that was tried" % env["EVENTS_OF_THE_MACHINE_PROBE"],
+        "what": "seconds that sysbench cpu takes for %s events on one thread, before the first round and after the last round of the run" % env["EVENTS_OF_THE_MACHINE_PROBE"],
         "after_rounds_tried": [int(after) for after, _ in probes],
         "seconds": [None if seconds == "failed" else float(seconds) for _, seconds in probes],
         "least_seconds": min(seconds_of_the_probes, default=None),

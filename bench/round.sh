@@ -76,7 +76,6 @@ run_rounds() {
 		"$body" "$out/try$attempt" "$attempt"
 		s1=$(read_steal)
 		t1=$EPOCHREALTIME
-		probe_the_machine "$out" "$attempt"
 		if round_is_kept $s0 $s1; then
 			mv "$out/try$attempt" "$out/round$i"
 			echo "$i $attempt $t0 $t1 $s0 $s1 kept" >> "$out/rounds"
@@ -87,6 +86,7 @@ run_rounds() {
 			echo "round $i/$rounds discarded: steal not under $steal_limit_percent %"
 		fi
 	done
+	probe_the_machine "$out" "$attempt"
 }
 
 record_packages() {
