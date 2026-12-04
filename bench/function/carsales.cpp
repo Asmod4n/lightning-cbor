@@ -15,6 +15,15 @@
 //   schema_every_member and schema_every_member_unverified: cbor::schema::decode and unverified_decode.
 //   flatbuffers_every_member_verified and flatbuffers_every_member: each accessor, with and with no Verifier.
 //   structs_every_member: cbor::structs::decode.
+// Rows that read the one member engine.cc of cars and sum it; a macro of the build chooses the arm of each row.
+//   schema_one_member_of_every_car, every car of the message of cbor::schema. No macro: cbor::schema::decode of
+//     the whole lot and a loop. ARM_INDEX: cbor::schema::at_path with an index argument, once for each car.
+//     ARM_SELECTOR: one call of cbor::schema::at_path with the wildcard selector and a function.
+//   structs_one_member_of_every_car, every car of the message of cbor::structs. No macro: cbor::structs::decode
+//     and a loop. ARM_SELECTOR: one call of cbor::at_path with the wildcard selector and a function.
+//   structs_one_member_of_ten_cars, the cars 0, 100, ... 900 of the message of cbor::structs. No macro:
+//     cbor::at_path with an index argument, once for each of the ten cars, each from the first byte.
+//     ARM_SELECTOR: one call of cbor::at_path with the array slice selector 0:1000:100 and a function.
 // Before the measurement, each arm must give back the lot that the JSON holds, or the bench ends.
 // g++ reports a possible null pointer in a function of the FlatBuffers header where that function is inlined
 // into this file, and the bench builds with that warning as an error.
@@ -302,6 +311,116 @@ void structs_one_member(benchmark::State &state)
     });
 }
 
+constexpr std::size_t distance_of_the_ten_cars = 100;
+
+template <class Byte, class Sum>
+void sum_one_member_of_cars_of_each_copy(benchmark::State &state, const std::vector<Byte> &message,
+                                         std::size_t distance, Sum sum_of)
+{
+    const std::vector<std::vector<Byte>> all = copies_of(message);
+    std::uint64_t expected = 0;
+    for (std::size_t i = 0; i < the_lot().cars.size(); i += distance)
+        expected += the_lot().cars.at(i).engine.cc;
+    std::uint64_t sum = 0;
+    if (!sum_of(std::span<const Byte>{all.front()}, sum) || sum != expected)
+        throw std::logic_error("bench: the sum is not the one of the lot");
+    for (auto _ : state) {
+        for (const std::vector<Byte> &copy : all) {
+            if (!sum_of(std::span<const Byte>{copy}, sum)) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(sum);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(all.size()));
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+    state.counters["copies_of_the_message"] = static_cast<double>(all.size());
+}
+
+void schema_one_member_of_every_car(benchmark::State &state)
+{
+    sum_one_member_of_cars_of_each_copy(state, schema_message(), 1,
+#if defined(ARM_SELECTOR)
+                                        [](std::span<const std::byte> from, std::uint64_t &sum) {
+                                            sum = 0;
+                                            auto r = cbor::schema::at_path<ParkingLot, "$.cars[*].engine.cc">(
+                                                from, [&sum](std::uint32_t cc) { sum += cc; });
+                                            return static_cast<bool>(r);
+                                        });
+#elif defined(ARM_INDEX)
+                                        [](std::span<const std::byte> from, std::uint64_t &sum) {
+                                            sum = 0;
+                                            const std::size_t count = the_lot().cars.size();
+                                            for (std::size_t i = 0; i < count; ++i) {
+                                                std::uint32_t cc = 0;
+                                                auto r = cbor::schema::at_path<ParkingLot, "$.cars[{}].engine.cc">(from, cc, i);
+                                                if (!r) [[unlikely]]
+                                                    return false;
+                                                sum += cc;
+                                            }
+                                            return true;
+                                        });
+#else
+                                        [lot = ParkingLot{}](std::span<const std::byte> from, std::uint64_t &sum) mutable {
+                                            auto r = cbor::schema::decode(from, lot);
+                                            if (!r) [[unlikely]]
+                                                return false;
+                                            sum = 0;
+                                            for (const Car &car : lot.cars)
+                                                sum += car.engine.cc;
+                                            return true;
+                                        });
+#endif
+}
+
+void structs_one_member_of_every_car(benchmark::State &state)
+{
+    sum_one_member_of_cars_of_each_copy(state, structs_message(), 1,
+#if defined(ARM_SELECTOR)
+                                        [](std::span<const std::byte> from, std::uint64_t &sum) {
+                                            sum = 0;
+                                            auto r = cbor::at_path<"$.cars[*].engine.cc">(
+                                                from, [&sum](std::uint32_t cc) { sum += cc; });
+                                            return static_cast<bool>(r);
+                                        });
+#else
+                                        [lot = ParkingLot{}](std::span<const std::byte> from, std::uint64_t &sum) mutable {
+                                            auto r = cbor::structs::decode(from, lot);
+                                            if (!r) [[unlikely]]
+                                                return false;
+                                            sum = 0;
+                                            for (const Car &car : lot.cars)
+                                                sum += car.engine.cc;
+                                            return true;
+                                        });
+#endif
+}
+
+void structs_one_member_of_ten_cars(benchmark::State &state)
+{
+    sum_one_member_of_cars_of_each_copy(state, structs_message(), distance_of_the_ten_cars,
+#if defined(ARM_SELECTOR)
+                                        [](std::span<const std::byte> from, std::uint64_t &sum) {
+                                            sum = 0;
+                                            auto r = cbor::at_path<"$.cars[0:1000:100].engine.cc">(
+                                                from, [&sum](std::uint32_t cc) { sum += cc; });
+                                            return static_cast<bool>(r);
+                                        });
+#else
+                                        [](std::span<const std::byte> from, std::uint64_t &sum) {
+                                            sum = 0;
+                                            const std::size_t count = the_lot().cars.size();
+                                            for (std::size_t i = 0; i < count; i += distance_of_the_ten_cars) {
+                                                std::uint32_t cc = 0;
+                                                auto r = cbor::at_path<"$.cars[{}].engine.cc">(from, cc, i);
+                                                if (!r) [[unlikely]]
+                                                    return false;
+                                                sum += cc;
+                                            }
+                                            return true;
+                                        });
+#endif
+}
+
 void schema_every_member(benchmark::State &state)
 {
     read_every_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, ParkingLot &lot) {
@@ -345,6 +464,9 @@ BENCHMARK(schema_one_member_unverified);
 BENCHMARK(flatbuffers_one_member_verified);
 BENCHMARK(flatbuffers_one_member);
 BENCHMARK(structs_one_member);
+BENCHMARK(schema_one_member_of_every_car);
+BENCHMARK(structs_one_member_of_every_car);
+BENCHMARK(structs_one_member_of_ten_cars);
 BENCHMARK(schema_every_member);
 BENCHMARK(schema_every_member_unverified);
 BENCHMARK(flatbuffers_every_member_verified);
