@@ -323,7 +323,10 @@ void schema_vector_unverified_walk_with_no_copy(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
         auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(
-            message, [](const record &row) { benchmark::DoNotOptimize(row); });
+            message, [](const record &row) {
+                const record *given = &row;
+                benchmark::DoNotOptimize(given);
+            });
         return static_cast<bool>(r);
     });
 }
