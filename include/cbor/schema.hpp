@@ -2393,6 +2393,11 @@ constexpr decode_result decode(const R &encoded, T &value)
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
 }
 
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr decode_result decode(const R &&encoded, T &value) = delete;
+
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
@@ -2419,6 +2424,11 @@ constexpr decode_result unverified_decode(const R &encoded, T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
+
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr decode_result unverified_decode(const R &&encoded, T &value) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
@@ -2452,6 +2462,11 @@ constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
     return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+constexpr decode_result at_path(const R &&encoded, V &value, Indices... indices) = delete;
+
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
     requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
@@ -2481,6 +2496,11 @@ constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices..
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
+
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+constexpr decode_result unverified_at_path(const R &&encoded, V &value, Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class V, detail::index_argument... Indices>
@@ -2552,6 +2572,13 @@ constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
                                                                         std::tuple<Indices...>{indices...});
 }
 
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+
 /// The same for a member that `each` gets as a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
@@ -2587,6 +2614,13 @@ constexpr decode_result unverified_at_path(const R &encoded, F &&each, Indices..
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
                                                                          std::tuple<Indices...>{indices...});
 }
+
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result unverified_at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same for a member that `each` gets as a view into `encoded`.
 template <detail::schema_struct T, path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>

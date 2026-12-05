@@ -556,6 +556,12 @@ constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
                                     detail::bytes_of(encoded), value);
 }
 
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+            (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &&encoded, T &value, Indices... indices) = delete;
+
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
@@ -601,6 +607,13 @@ constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
                                                   std::span<const detail::path_argument>{arguments},
                                                   detail::bytes_of(encoded), each);
 }
+
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
+    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
+             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same for an `each` whose parameter is a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.

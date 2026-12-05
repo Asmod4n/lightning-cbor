@@ -445,6 +445,8 @@ template <class T, class Bytes> class owning
     {
     }
     constexpr owning &operator=(owning &&from) noexcept
+        requires std::allocator_traits<typename Bytes::allocator_type>::propagate_on_container_move_assignment::value ||
+                 std::allocator_traits<typename Bytes::allocator_type>::is_always_equal::value
     {
         value = T{};
         bytes = std::move(from.bytes);
@@ -516,6 +518,11 @@ constexpr decode_result decode(const R &encoded, T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
+
+/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+template <range_of_bytes R, detail::data_item T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr decode_result decode(const R &&encoded, T &value) = delete;
 
 /// Reads the first data item of `encoded` into `value`, which then points into `encoded`. A temporary that
 /// owns its bytes does not compile as `encoded`: the view would outlive it.
