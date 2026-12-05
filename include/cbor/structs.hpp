@@ -430,13 +430,29 @@ template <class T, class Bytes> class owning
 
 namespace detail
 {
+template <byte B, data_item T>
+CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(std::span<const B> bytes, T &value)
+{
+    std::size_t passed = 0;
+    while (const cursor<B> behind = read_the_tag_number(start_at(bytes.subspan(passed)), tag_of_self_described_cbor))
+        passed = bytes.size() - behind.remaining();
+    const std::span<const B> item = bytes.subspan(passed);
+    value = T{};
+    if (passed != 0) {
+        const cursor<B> end = read(start_at(item), value);
+        if (end)
+            return {bytes.size() - end.remaining(), errc{}};
+        value = T{};
+    }
+    const decode_result of_the_item = find_the_error<T>(item);
+    return {passed + of_the_item.offset, of_the_item.ec};
+}
+
 template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
 {
     const cursor<B> end = read(start_at(bytes), value);
-    if (!end) [[unlikely]] {
-        value = T{};
-        return find_the_error<T>(bytes);
-    }
+    if (!end) [[unlikely]]
+        return decode_behind_the_tags_of_self_described_cbor(bytes, value);
     return {bytes.size() - end.remaining(), errc{}};
 }
 
@@ -455,7 +471,9 @@ namespace structs
 {
 
 /// Reads the first data item of `encoded` into `value`. After an error, `value` holds `T{}`.
-/// A `std::string` and a `std::vector<std::byte>` get a copy of the bytes.
+/// A `std::string` and a `std::vector<std::byte>` get a copy of the bytes. Every `decode` of `cbor::structs`
+/// passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at the start of `encoded` and reads the
+/// item behind it.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode(const R &encoded, T &value)

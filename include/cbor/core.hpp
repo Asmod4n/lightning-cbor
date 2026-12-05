@@ -42,9 +42,11 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #define CBOR_FLATTEN [[gnu::flatten]]
 #define CBOR_ALWAYS_INLINE [[gnu::always_inline]]
+#define CBOR_COLD [[gnu::cold]]
 #else
 #define CBOR_FLATTEN
 #define CBOR_ALWAYS_INLINE
+#define CBOR_COLD
 #endif
 
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetimebound)
@@ -85,6 +87,8 @@ using rfc8949::major_type;
 struct no_tag {
 };
 
+inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
+
 // The numbers that a struct, a class and a cbor::tagged_item do not take: the tags that a type of the standard
 // library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed arrays
 // 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
@@ -92,7 +96,7 @@ struct no_tag {
 constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 {
     constexpr std::array<std::uint64_t, 18> taken{0,    1,    2,    3,     24,    28,         29,
-                                                  100,  258,  1001, 1002,  1004,  21334,      55799,
+                                                  100,  258,  1001, 1002,  1004,  21334,      tag_of_self_described_cbor,
                                                   std::numeric_limits<std::uint16_t>::max(),
                                                   std::numeric_limits<std::uint32_t>::max(),
                                                   std::numeric_limits<std::uint64_t>::max(), 76};

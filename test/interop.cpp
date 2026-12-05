@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <variant>
 #include <optional>
+#include <ranges>
 #include <limits>
 #include <map>
 #include <set>
@@ -444,4 +445,70 @@ TEST_CASE("a variant of cbor::structs reads and writes the tagged byte strings o
     const nlohmann::json by_the_other_library =
         nlohmann::json::from_cbor(written, true, true, nlohmann::json::cbor_tag_handler_t::store);
     CHECK(by_the_other_library == nlohmann::json::binary({9, 8}, 1703));
+}
+
+// The decode of cbor::structs says that it passes tag 55799 of self-described CBOR at the start. The other
+// library writes that tag before a byte string; its head is then put before items that this library wrote,
+// once and twice. A cut inside the tags and a wrong item behind them are errors with their place.
+TEST_CASE("cbor::structs reads self-described CBOR that another library wrote")
+{
+    constexpr std::uint64_t self_described = 55799;
+    const std::vector<std::uint8_t> payload{1, 2, 3};
+    const std::vector<std::uint8_t> written =
+        nlohmann::json::to_cbor(nlohmann::json::binary(payload, self_described));
+    std::vector<std::byte> content;
+    auto as_bytes = [](std::uint8_t from) { return std::byte{from}; };
+    std::vector<std::byte> of_the_other_library(std::from_range, written | std::views::transform(as_bytes));
+    auto r = cbor::structs::decode(of_the_other_library, content);
+    REQUIRE(r);
+    CHECK(r.offset == written.size());
+    CHECK(content == std::vector<std::byte>(std::from_range, payload | std::views::transform(as_bytes)));
+
+    std::vector<std::byte> plain_payload;
+    cbor::structs::encode(plain_payload, content);
+    const std::size_t size_of_the_tag = of_the_other_library.size() - plain_payload.size();
+    const std::vector<std::byte> tag(of_the_other_library.begin(),
+                                     of_the_other_library.begin() + static_cast<std::ptrdiff_t>(size_of_the_tag));
+
+    const std::map<std::string, std::int32_t> value{{"a", -2}, {"b", 70000}};
+    std::vector<std::byte> item;
+    cbor::structs::encode(item, value);
+    for (std::size_t tags = 1; tags <= 2; ++tags) {
+        std::vector<std::byte> tagged;
+        for (std::size_t i = 0; i < tags; ++i)
+            tagged.append_range(tag);
+        tagged.append_range(item);
+        tagged.push_back(std::byte{0});
+        std::map<std::string, std::int32_t> read;
+        auto of_the_tagged = cbor::structs::decode(tagged, read);
+        REQUIRE(of_the_tagged);
+        CHECK(of_the_tagged.offset == tags * tag.size() + item.size());
+        CHECK(read == value);
+
+        // The view of a text points behind the tag into the same bytes.
+        std::vector<std::byte> text = tagged;
+        text.resize(tags * tag.size());
+        cbor::structs::encode(text, std::string_view{"self-described"});
+        std::string_view view;
+        auto of_the_text = cbor::structs::decode(text, view);
+        REQUIRE(of_the_text);
+        CHECK(view == "self-described");
+
+        // Every cut is an error at the end of the bytes, and the value is empty again.
+        for (std::size_t kept = 0; kept < tags * tag.size() + item.size(); ++kept) {
+            const std::vector<std::byte> cut(tagged.begin(), tagged.begin() + static_cast<std::ptrdiff_t>(kept));
+            std::map<std::string, std::int32_t> of_the_cut{{"old", 7}};
+            auto refused = cbor::structs::decode(cut, of_the_cut);
+            CHECK(refused.ec == cbor::errc::unexpected_end);
+            CHECK(refused.offset == kept);
+            CHECK(of_the_cut.empty());
+        }
+
+        // An item of another type behind the tags is refused at its own place.
+        std::uint32_t number = 5;
+        auto of_another_type = cbor::structs::decode(tagged, number);
+        CHECK(of_another_type.ec == cbor::errc::incorrect_type);
+        CHECK(of_another_type.offset == tags * tag.size());
+        CHECK(number == 0);
+    }
 }
