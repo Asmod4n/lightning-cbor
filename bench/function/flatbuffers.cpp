@@ -318,6 +318,32 @@ void schema_vector_unverified_walk(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
+// The same walk, and the function of the caller makes no copy of the record that it is given.
+void schema_vector_unverified_walk_with_no_copy(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(
+            message, [](const record &row) { benchmark::DoNotOptimize(row); });
+        return static_cast<bool>(r);
+    });
+}
+// The same walk, and the function of the caller takes each member, as the rows of FlatBuffers do.
+void schema_vector_unverified_walk_member_by_member(benchmark::State &state)
+{
+    record value{};
+    walk_each_message(state, [&](std::span<const std::byte> message) {
+        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [&](const record &row) {
+            value.id = row.id;
+            value.price = row.price;
+            value.ok = row.ok;
+            value.count = row.count;
+            value.kind = row.kind;
+            value.stamp = row.stamp;
+            benchmark::DoNotOptimize(value);
+        });
+        return static_cast<bool>(r);
+    });
+}
 void schema_vector_walk_one_field(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
@@ -415,6 +441,8 @@ BENCHMARK(schema_unverified_one_field_by_path);
 BENCHMARK(flatbuffers_vector_of_structs_verified);
 BENCHMARK(schema_vector_walk);
 BENCHMARK(schema_vector_unverified_walk);
+BENCHMARK(schema_vector_unverified_walk_with_no_copy);
+BENCHMARK(schema_vector_unverified_walk_member_by_member);
 BENCHMARK(schema_vector_walk_one_field);
 BENCHMARK(schema_vector_unverified_walk_one_field);
 BENCHMARK(schema_decode);
