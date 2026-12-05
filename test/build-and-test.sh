@@ -10,7 +10,7 @@ while [ $# -ge 2 ]; do
 	name=$compiler-$standard
 	start=$EPOCHSECONDS
 	if ! cmake -S /w -B "/b/$name" -G Ninja -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Debug \
-		-DWITH_UTF8CHECKS=ON -DCMAKE_CXX_STANDARD="$standard" \
+		-DWITH_UTF8CHECKS=ON -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" \
 		"-DCMAKE_CXX_FLAGS=-O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all" > "/b/$name.cmake.log" 2>&1; then
 		tail -n 5 "/b/$name.cmake.log"
 		failed=1
@@ -21,6 +21,7 @@ while [ $# -ge 2 ]; do
 	else
 		(cd "/b/$name" && ctest > "/b/$name.test.log" 2>&1) || failed=1
 		grep -E 'tests passed|Failed|\*\*\*' "/b/$name.test.log" | sed "s/^/$name: /"
+		[ "$INTEROP_TEST" = ON ] || echo "$name: interop_test was not built"
 	fi
 	echo "$name: $((EPOCHSECONDS - start)) s"
 done

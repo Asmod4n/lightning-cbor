@@ -41,8 +41,9 @@ if(PROJECT_IS_TOP_LEVEL)
     target_compile_definitions(cbor_test PRIVATE RFC8949_TEXT="${CMAKE_CURRENT_SOURCE_DIR}/refs/rfc8949.txt")
     add_test(NAME cbor_test COMMAND cbor_test)
 
-    find_package(nlohmann_json QUIET)
-    if(nlohmann_json_FOUND)
+    option(WITH_INTEROP_TEST "The test that compares with nlohmann/json is built" ON)
+    if(WITH_INTEROP_TEST)
+        find_package(nlohmann_json REQUIRED)
         add_executable(interop_test test/interop.cpp)
         target_link_libraries(interop_test PRIVATE cbor doctest::doctest nlohmann_json::nlohmann_json)
         target_compile_options(interop_test PRIVATE ${warnings})
@@ -59,79 +60,120 @@ if(PROJECT_IS_TOP_LEVEL)
     # wrong forms are built by one call that goes on after an error, and each test then finds no object file.
     set_property(GLOBAL PROPERTY wrong_uses "")
     function(the_wrong_use_does_not_compile name)
+        cmake_parse_arguments(PARSE_ARGV 1 wrong_use "" "" "SAYS;OPTIONS")
         add_library(${name}_good OBJECT test/does_not_compile/${name}.cpp)
         add_library(${name}_wrong OBJECT EXCLUDE_FROM_ALL test/does_not_compile/${name}.cpp)
         foreach(use good wrong)
             target_link_libraries(${name}_${use} PRIVATE cbor)
-            target_compile_options(${name}_${use} PRIVATE ${warnings} ${ARGN})
+            target_compile_options(${name}_${use} PRIVATE ${warnings} ${wrong_use_OPTIONS})
         endforeach()
         target_compile_definitions(${name}_wrong PRIVATE WRONG_USE)
+        set_target_properties(${name}_wrong PROPERTIES CXX_COMPILER_LAUNCHER
+                              "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keep-the-errors.sh;${CMAKE_BINARY_DIR}/${name}_wrong.errors")
+        list(JOIN wrong_use_SAYS "|" messages)
         add_test(NAME ${name}_good COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${name}_good)
         add_test(NAME ${name}_wrong COMMAND ${CMAKE_COMMAND} -DOBJECT=$<TARGET_OBJECTS:${name}_wrong>
-                                            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/the-object-does-not-exist.cmake)
+                                            -DERRORS=${CMAKE_BINARY_DIR}/${name}_wrong.errors "-DMESSAGES=${messages}"
+                                            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/the-wrong-use-gave-the-message.cmake)
         set_tests_properties(${name}_wrong PROPERTIES FIXTURES_REQUIRED the_wrong_uses_were_built)
         set_property(GLOBAL APPEND PROPERTY wrong_uses ${name}_wrong)
     endfunction()
-    the_wrong_use_does_not_compile(result_of_a_temporary)
-    the_wrong_use_does_not_compile(result_that_is_ignored)
-    the_wrong_use_does_not_compile(view_into_a_temporary)
-    the_wrong_use_does_not_compile(value_of_a_temporary_owning)
-    the_wrong_use_does_not_compile(path_that_is_not_a_query)
-    the_wrong_use_does_not_compile(path_into_a_temporary)
-    the_wrong_use_does_not_compile(wildcard_with_a_value_that_is_no_function)
-    the_wrong_use_does_not_compile(function_with_a_path_that_names_one_item)
-    the_wrong_use_does_not_compile(slice_with_a_negative_step)
-    the_wrong_use_does_not_compile(function_with_a_generic_parameter)
-    the_wrong_use_does_not_compile(wildcard_view_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_path_with_a_wildcard)
-    the_wrong_use_does_not_compile(schema_replace_with_another_type)
-    the_wrong_use_does_not_compile(schema_replace_of_a_text)
-    the_wrong_use_does_not_compile(schema_replace_behind_a_vector)
-    the_wrong_use_does_not_compile(schema_replace_in_const_bytes)
-    the_wrong_use_does_not_compile(schema_replace_of_an_element_of_numbers)
-    the_wrong_use_does_not_compile(schema_variant_with_two_alternatives_of_one_tag)
-    the_wrong_use_does_not_compile(schema_function_that_does_not_take_the_member)
-    the_wrong_use_does_not_compile(schema_wildcard_on_a_struct)
-    the_wrong_use_does_not_compile(schema_wildcard_view_into_a_temporary)
-    the_wrong_use_does_not_compile(struct_that_holds_itself)
-    the_wrong_use_does_not_compile(variant_with_two_alternatives_of_one_tag)
-    the_wrong_use_does_not_compile(variant_with_an_alternative_with_no_tag)
-    the_wrong_use_does_not_compile(variant_that_holds_itself)
-    the_wrong_use_does_not_compile(enumeration_with_no_fixed_underlying_type)
-    the_wrong_use_does_not_compile(enumeration_over_a_character)
-    the_wrong_use_does_not_compile(byte_as_a_number)
-    the_wrong_use_does_not_compile(view_into_a_const_temporary)
-    the_wrong_use_does_not_compile(path_view_into_a_const_temporary)
-    the_wrong_use_does_not_compile(schema_view_into_a_const_temporary)
-    the_wrong_use_does_not_compile(owning_moved_between_two_memory_resources)
-    the_wrong_use_does_not_compile(time_of_minutes)
-    the_wrong_use_does_not_compile(time_of_another_clock)
-    the_wrong_use_does_not_compile(duration_with_a_narrow_count)
-    the_wrong_use_does_not_compile(variant_with_two_times_of_one_tag)
-    the_wrong_use_does_not_compile(variant_with_a_view_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_member_of_another_type)
-    the_wrong_use_does_not_compile(struct_with_a_view_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_struct_that_holds_itself)
-    the_wrong_use_does_not_compile(schema_view_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_view_of_bytes_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_path_outside_a_std_array)
-    the_wrong_use_does_not_compile(schema_enumeration_with_no_fixed_type)
-    the_wrong_use_does_not_compile(schema_optional_of_an_optional)
-    the_wrong_use_does_not_compile(schema_map_with_a_floating_key)
-    the_wrong_use_does_not_compile(path_with_braces_that_are_not_empty)
-    the_wrong_use_does_not_compile(schema_index_argument_into_a_tuple)
-    the_wrong_use_does_not_compile(schema_struct_with_a_tag_of_a_standard_type)
-    the_wrong_use_does_not_compile(schema_view_in_a_container_into_a_temporary)
-    the_wrong_use_does_not_compile(schema_struct_with_no_tag)
-    the_wrong_use_does_not_compile(schema_member_struct_with_no_tag)
-    the_wrong_use_does_not_compile(struct_with_two_tags)
-    the_wrong_use_does_not_compile(struct_with_an_annotated_tag)
-    the_wrong_use_does_not_compile(tag_of_a_type_that_is_no_struct)
-    the_wrong_use_does_not_compile(tagged_item_of_a_struct)
-    the_wrong_use_does_not_compile(struct_with_a_tag_of_a_standard_type)
-    the_wrong_use_does_not_compile(struct_with_a_base_class)
+    the_wrong_use_does_not_compile(result_of_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(result_that_is_ignored SAYS "nodiscard")
+    the_wrong_use_does_not_compile(view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(value_of_a_temporary_owning SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(path_that_is_not_a_query SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(path_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(wildcard_with_a_value_that_is_no_function
+                                   SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(function_with_a_path_that_names_one_item
+                                   SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(slice_with_a_negative_step SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(function_with_a_generic_parameter SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(wildcard_view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_path_with_a_wildcard SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(schema_replace_with_another_type
+                                   SAYS "no matching function for call to 'replace_at_path")
+    the_wrong_use_does_not_compile(schema_replace_of_a_text SAYS "no matching function for call to 'replace_at_path")
+    the_wrong_use_does_not_compile(schema_replace_behind_a_vector
+                                   SAYS "no matching function for call to 'replace_at_path")
+    the_wrong_use_does_not_compile(schema_replace_in_const_bytes
+                                   SAYS "no matching function for call to 'replace_at_path")
+    the_wrong_use_does_not_compile(schema_replace_of_an_element_of_numbers
+                                   SAYS "no matching function for call to 'replace_at_path")
+    the_wrong_use_does_not_compile(schema_variant_with_two_alternatives_of_one_tag
+                                   SAYS "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number")
+    the_wrong_use_does_not_compile(schema_function_that_does_not_take_the_member
+                                   SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(schema_wildcard_on_a_struct SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(schema_wildcard_view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(struct_that_holds_itself SAYS "incomplete type")
+    the_wrong_use_does_not_compile(variant_with_two_alternatives_of_one_tag
+                                   SAYS "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number")
+    the_wrong_use_does_not_compile(variant_with_an_alternative_with_no_tag
+                                   SAYS "no matching function for call to 'encode")
+    # clang++-23 ends with a signal on this wrong use and gives no message, so the test is not made for it.
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        the_wrong_use_does_not_compile(variant_that_holds_itself SAYS "incomplete type")
+    endif()
+    the_wrong_use_does_not_compile(enumeration_with_no_fixed_underlying_type
+                                   SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(enumeration_over_a_character SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(byte_as_a_number SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(view_into_a_const_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(path_view_into_a_const_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_view_into_a_const_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(owning_moved_between_two_memory_resources
+                                   SAYS "deleted function"
+                                        "deleted operator")
+    the_wrong_use_does_not_compile(time_of_minutes SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(time_of_another_clock SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(duration_with_a_narrow_count SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(variant_with_two_times_of_one_tag
+                                   SAYS "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number")
+    the_wrong_use_does_not_compile(variant_with_a_view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_member_of_another_type SAYS "no matching function for call to 'decode")
+    the_wrong_use_does_not_compile(struct_with_a_view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_struct_that_holds_itself
+                                   SAYS "is not usable in a constant expression"
+                                        "must be initialized by a constant expression")
+    the_wrong_use_does_not_compile(schema_view_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_view_of_bytes_into_a_temporary SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(schema_path_outside_a_std_array
+                                   SAYS "cbor: the std::array has no element at the index of the path")
+    the_wrong_use_does_not_compile(schema_enumeration_with_no_fixed_type
+                                   SAYS "no matching function for call to 'decode")
+    the_wrong_use_does_not_compile(schema_optional_of_an_optional SAYS "no matching function for call to 'decode")
+    the_wrong_use_does_not_compile(schema_map_with_a_floating_key SAYS "no matching function for call to 'decode")
+    the_wrong_use_does_not_compile(path_with_braces_that_are_not_empty
+                                   SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(schema_index_argument_into_a_tuple
+                                   SAYS "cbor: the index of an element of a std::pair or of a std::tuple is written in the path")
+    the_wrong_use_does_not_compile(schema_struct_with_a_tag_of_a_standard_type
+                                   SAYS "cbor: this tag belongs to a type of the standard library")
+    the_wrong_use_does_not_compile(schema_view_in_a_container_into_a_temporary
+                                   SAYS "deleted function"
+                                        "deleted operator")
+    the_wrong_use_does_not_compile(schema_struct_with_no_tag
+                                   SAYS "cbor: a struct or a class with no tag is not processed")
+    the_wrong_use_does_not_compile(schema_member_struct_with_no_tag
+                                   SAYS "cbor: a struct or a class with no tag is not processed")
+    the_wrong_use_does_not_compile(struct_with_two_tags SAYS "cbor: a struct or a class names its tag once")
+    the_wrong_use_does_not_compile(struct_with_an_annotated_tag SAYS "cbor: an annotation names no tag" "expected ']'")
+    the_wrong_use_does_not_compile(tag_of_a_type_that_is_no_struct
+                                   SAYS "does not match any template declaration"
+                                        "constraints not satisfied for variable template 'tag_of'")
+    the_wrong_use_does_not_compile(tagged_item_of_a_struct
+                                   SAYS "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct")
+    the_wrong_use_does_not_compile(struct_with_a_tag_of_a_standard_type
+                                   SAYS "cbor: this tag belongs to a type of the standard library")
+    the_wrong_use_does_not_compile(struct_with_a_base_class
+                                   SAYS "cbor: a struct with a base class is not read"
+                                        "both it and its base class")
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        the_wrong_use_does_not_compile(view_that_outlives_its_bytes -Wlifetime-safety -Wno-lifetime-safety-invalidation)
+        the_wrong_use_does_not_compile(view_that_outlives_its_bytes
+                                   SAYS "does not live long enough"
+                                   OPTIONS -Wlifetime-safety -Wno-lifetime-safety-invalidation)
     endif()
     get_property(wrong_uses GLOBAL PROPERTY wrong_uses)
     string(REPLACE ";" "," wrong_uses_in_one_argument "${wrong_uses}")
