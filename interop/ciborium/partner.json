@@ -1,0 +1,35 @@
+{
+ "library": "enarx/ciborium (Rust), package librust-ciborium-dev",
+ "version": [
+  "dpkg-query",
+  "-W",
+  "-f",
+  "${Version}",
+  "librust-ciborium-dev"
+ ],
+ "build": [
+  "sh",
+  "build.sh"
+ ],
+ "decode": [
+  "sh",
+  "decode.sh"
+ ],
+ "encode": [
+  "sh",
+  "encode.sh"
+ ],
+ "options": {},
+ "loses": {
+  "float_width": "Value::Float holds an f64, and the decoder gives no width (ciborium src/value/mod.rs, ciborium-ll src/hdr.rs)"
+ },
+ "differences": [
+  {
+   "direction": "read",
+   "case": "undefined_into_null",
+   "class": "the partner cannot represent it",
+   "reason": "the enum Value has the variants Integer, Bytes, Float, Text, Bool, Null, Tag, Array and Map, and none for undefined, so the encoder cannot write undefined",
+   "source": "ciborium 0.2.2 src/value/mod.rs, the enum Value; src/ser/mod.rs writes only the simple values false, true and null"
+  }
+ ]
+}
