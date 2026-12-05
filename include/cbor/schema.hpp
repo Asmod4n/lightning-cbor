@@ -1487,19 +1487,35 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
     }
 }
 
+template <class S>
+concept sink_that_gives_room = requires(S &sink, std::size_t count) {
+    { sink.room_for(count) } -> std::same_as<std::span<std::byte>>;
+};
+
 template <class S, class T>
     requires has_a_fixed_size<T>
 constexpr void put_the_item_of_fixed_size(S &sink, const T &value)
 {
     constexpr std::size_t size = encoded_size_of<T>();
-    if constexpr (requires {
-                      { sink.room_for(size) } -> std::same_as<std::span<std::byte>>;
-                  }) {
+    if constexpr (sink_that_gives_room<S>) {
         const std::span<std::byte> room = sink.room_for(size);
         if (room.size() == size) [[likely]]
             store<T, 0>(room.template first<size>(), value);
     } else {
         sink.put(encoded(value));
+    }
+}
+
+template <class S, unsigned_integer T>
+constexpr void put_the_head_in_native_width_into(S &sink, major_type major, T argument)
+{
+    constexpr std::size_t size = rfc8949::size_of_initial_byte + sizeof(T);
+    if constexpr (sink_that_gives_room<S>) {
+        const std::span<std::byte> room = sink.room_for(size);
+        if (room.size() == size) [[likely]]
+            put_the_head_in_native_width(room.template first<size>(), major, argument);
+    } else {
+        sink.put(head_in_native_width(major, argument));
     }
 }
 
@@ -1516,7 +1532,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
                 sink.has_invalid_utf8 = true;
         }
 #endif
-        sink.put(head_in_native_width(major_type_of<T>, saturating_cast<std::uint32_t>(value.size())));
+        put_the_head_in_native_width_into(sink, major_type_of<T>, saturating_cast<std::uint32_t>(value.size()));
         sink.put(value);
     } else if constexpr (is_a_tagged_item<T>) {
         sink.put(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used());
@@ -1527,24 +1543,36 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             (put_schema(sink, member<I>(value)), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     } else if constexpr (structure<T>) {
-        std::array<std::byte, size_of_the_fixed_part<T>()> fixed{};
-        store<T, 0>(std::span{fixed}, value);
-        std::uint64_t offset = size_of_the_fixed_part<T>();
-        const auto store_the_entry = [&]<std::size_t I>(std::in_place_index_t<I>) {
-            if constexpr (!has_a_fixed_size<type_of_member<I, T>>) {
-                std::ranges::copy(
-                    data_item_of(saturating_cast<std::uint32_t>(offset)),
-                    std::span{fixed}.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>().begin());
-                offset = saturating_add(offset, size_of_the_encoding(member<I>(value)));
-            }
+        constexpr std::size_t size = size_of_the_fixed_part<T>();
+        const auto store_the_fixed_part = [&](std::span<std::byte, size> fixed) {
+            store<T, 0>(fixed, value);
+            std::uint64_t offset = size;
+            const auto store_the_entry = [&]<std::size_t I>(std::in_place_index_t<I>) {
+                if constexpr (!has_a_fixed_size<type_of_member<I, T>>) {
+                    put_the_head_in_native_width(fixed.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>(),
+                                                 major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
+                    offset = saturating_add(offset, size_of_the_encoding(member<I>(value)));
+                }
+            };
+            [&]<std::size_t... I>(std::index_sequence<I...>) {
+                (store_the_entry(std::in_place_index<I>), ...);
+            }(std::make_index_sequence<count_of_members<T>>{});
         };
         const auto put_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (!has_a_fixed_size<type_of_member<I, T>>)
                 put_schema(sink, member<I>(value));
         };
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (store_the_entry(std::in_place_index<I>), ...);
+        std::span<std::byte> room;
+        if constexpr (sink_that_gives_room<S>)
+            room = sink.room_for(size);
+        if (room.size() == size) [[likely]] {
+            store_the_fixed_part(room.template first<size>());
+        } else {
+            std::array<std::byte, size> fixed{};
+            store_the_fixed_part(std::span{fixed});
             sink.put(fixed);
+        }
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
             (put_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     } else if constexpr (is_an_optional<T>) {
@@ -1559,7 +1587,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         }
         if constexpr (!is_a_variant_selected_by_its_tags<T>) {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-            sink.put(data_item_of(saturating_cast<std::uint8_t>(value.index())));
+            put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint8_t>(value.index()));
         }
         const auto put_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if (value.index() == I)
@@ -1569,7 +1597,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             (put_the_alternative(std::in_place_index<I>), ...);
         }(std::make_index_sequence<std::variant_size_v<T>>{});
     } else if constexpr (map_of_fixed_pairs<T>) {
-        sink.put(head_in_native_width(major_type::map, saturating_cast<std::uint32_t>(value.size())));
+        put_the_head_in_native_width_into(sink, major_type::map, saturating_cast<std::uint32_t>(value.size()));
         for (const auto &pair : value) {
             put_the_item_of_fixed_size(sink, pair.first);
             put_the_item_of_fixed_size(sink, pair.second);
@@ -1577,65 +1605,65 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     } else if constexpr (map<T>) {
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-        sink.put(head_in_native_width(major_type::array, count));
+        put_the_head_in_native_width_into(sink, major_type::array, count);
         std::uint64_t offset =
             saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
                            saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         for (const auto &pair : value) {
-            sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+            put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
             offset = saturating_add(offset, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
         }
-        sink.put(head_in_native_width(major_type::map, count));
+        put_the_head_in_native_width_into(sink, major_type::map, count);
         for (const auto &pair : value) {
             put_schema(sink, pair.first);
             put_schema(sink, pair.second);
         }
     } else if constexpr (schema_set<T>) {
-        const auto count = head_in_native_width(major_type::array, saturating_cast<std::uint32_t>(value.size()));
+        const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         if constexpr (set_of_fixed_elements<T>) {
             sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             for (const auto &element : value)
                 put_the_item_of_fixed_size(sink, element);
         } else {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             std::uint64_t offset = saturating_add(
                 std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
                 saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
             for (const auto &element : value) {
-                sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+                put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
                 offset = saturating_add(offset, size_of_the_encoding(element));
             }
             sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             for (const auto &element : value)
                 put_schema(sink, element);
         }
     } else if constexpr (typed_vector<T>) {
         using E = typename T::value_type;
         sink.put(tag_head_of_a_typed_array<E>);
-        sink.put(head_in_native_width(
-            major_type::byte_string,
-            saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)}))));
+        put_the_head_in_native_width_into(
+            sink, major_type::byte_string,
+            saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
         put_the_elements(sink, std::span<const E>{value});
     } else {
-        const auto count = head_in_native_width(major_type::array, saturating_cast<std::uint32_t>(value.size()));
+        const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             for (const auto &element : value)
                 put_the_item_of_fixed_size(sink, element);
         } else {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             std::uint64_t offset =
                 saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
                              saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
             for (const auto &element : value) {
-                sink.put(data_item_of(saturating_cast<std::uint32_t>(offset)));
+                put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
                 offset = saturating_add(offset, size_of_the_encoding(element));
             }
-            sink.put(count);
+            put_the_head_in_native_width_into(sink, major_type::array, count);
             for (const auto &element : value)
                 put_schema(sink, element);
         }
