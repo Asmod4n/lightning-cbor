@@ -670,8 +670,8 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
     } else if constexpr (schema_null<T>) {
         std::ranges::copy(data_item_of(nullptr), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (schema_float16<T>) {
-        std::ranges::copy(head_in_native_width(major_type::simple_or_float, std::bit_cast<std::uint16_t>(value)),
-                          out.template subspan<At, encoded_size_of<T>()>().begin());
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
+                                     std::bit_cast<std::uint16_t>(value));
     } else if constexpr (tagged_wrapper<T>) {
         constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
         std::ranges::copy(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used(),
@@ -686,6 +686,20 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
             store<std::int32_t, At + size_of_the_tag_head>(
                 out, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
         }
+    } else if constexpr (schema_unsigned<T>) {
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::unsigned_integer,
+                                     value);
+    } else if constexpr (schema_signed<T>) {
+        using argument = std::make_unsigned_t<T>;
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
+                                     value < 0 ? major_type::negative_integer : major_type::unsigned_integer,
+                                     static_cast<argument>(value < 0 ? ~value : value));
+    } else if constexpr (std::same_as<T, float>) {
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
+                                     std::bit_cast<std::uint32_t>(value));
+    } else if constexpr (std::same_as<T, double>) {
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
+                                     std::bit_cast<std::uint64_t>(value));
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (typed_std_array<T>) {

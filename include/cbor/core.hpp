@@ -1299,15 +1299,20 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     }
 }
 
+template <unsigned_integer T> constexpr std::byte initial_byte_before_the_native_width(major_type major) noexcept
+{
+    const auto information = static_cast<unsigned>(rfc8949::least_information_with_following_bytes) +
+                             static_cast<unsigned>(std::countr_zero(sizeof(T)));
+    return static_cast<std::byte>(
+        (static_cast<unsigned>(std::to_underlying(major)) << rfc8949::bits_of_additional_information) | information);
+}
+
 template <unsigned_integer T>
 constexpr std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(T)>
 head_in_native_width(major_type major, T argument) noexcept
 {
     std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(T)> head{};
-    const auto information = static_cast<unsigned>(rfc8949::least_information_with_following_bytes) +
-                             static_cast<unsigned>(std::countr_zero(sizeof(T)));
-    head.front() = static_cast<std::byte>(
-        (static_cast<unsigned>(std::to_underlying(major)) << rfc8949::bits_of_additional_information) | information);
+    head.front() = initial_byte_before_the_native_width<T>(major);
     std::uint64_t rest = argument;
     for (std::byte &place : head | std::views::drop(rfc8949::size_of_initial_byte) | std::views::reverse) {
         place = static_cast<std::byte>(rest & rfc8949::mask_of_a_byte);
@@ -1416,6 +1421,21 @@ CBOR_ALWAYS_INLINE constexpr shortest_head float_in_shortest_form(std::uint64_t 
 template <unsigned_integer T> constexpr auto data_item_of(T value) noexcept
 {
     return head_in_native_width(major_type::unsigned_integer, value);
+}
+
+template <unsigned_integer T>
+constexpr void put_the_head_in_native_width(std::span<std::byte, rfc8949::size_of_initial_byte + sizeof(T)> to,
+                                            major_type major, T argument) noexcept
+{
+    if consteval {
+        std::ranges::copy(head_in_native_width(major, argument), to.begin());
+    } else {
+        to.front() = initial_byte_before_the_native_width<T>(major);
+        const std::array<T, 1> in_network_byte_order{std::endian::native == std::endian::little ? std::byteswap(argument)
+                                                                                               : argument};
+        std::ranges::copy(std::as_bytes(std::span{in_network_byte_order}),
+                          to.template subspan<rfc8949::size_of_initial_byte>().begin());
+    }
 }
 
 template <signed_integer T> constexpr auto data_item_of(T value) noexcept
