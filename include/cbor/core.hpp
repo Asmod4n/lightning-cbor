@@ -13,6 +13,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -166,6 +167,43 @@ concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 template <class T>
 concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || floating_point<T>;
 
+template <class T>
+concept enumeration_with_a_fixed_underlying_type = std::is_enum_v<T> && requires { T{0}; } && !std::same_as<T, std::byte>;
+
+template <class T>
+concept enumeration = enumeration_with_a_fixed_underlying_type<T> &&
+                      (unsigned_integer<std::underlying_type_t<T>> || signed_integer<std::underlying_type_t<T>>);
+
+// A type of the standard library that owns a tag: a point in time in whole seconds (tag 1, RFC 8949 section
+// 3.4.2) and a calendar date (tag 100, RFC 8943).
+template <class T>
+concept tagged_standard_type = std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
+
+inline constexpr std::uint64_t tag_of_an_epoch_based_time = 1;
+inline constexpr std::uint64_t tag_of_the_days_since_the_epoch = 100;
+template <tagged_standard_type T>
+inline constexpr std::uint64_t tag_of_the_standard_type =
+    std::same_as<T, std::chrono::sys_seconds> ? tag_of_an_epoch_based_time : tag_of_the_days_since_the_epoch;
+
+static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
+
+// The counts of days that a std::chrono::year_month_day holds.
+inline constexpr std::int64_t least_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
+inline constexpr std::int64_t greatest_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
+static_assert(std::in_range<std::int32_t>(least_days_of_a_date) && std::in_range<std::int32_t>(greatest_days_of_a_date));
+static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
+              std::in_range<std::chrono::days::rep>(greatest_days_of_a_date));
+
+inline constexpr const char *date_is_not_valid = "cbor: a std::chrono::year_month_day is no date of the calendar";
+
+// The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
+constexpr std::int32_t saturating_days(std::int64_t days) noexcept
+{
+    return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
+}
+
 template <class T> inline constexpr bool is_a_vector = false;
 template <class E, class A> inline constexpr bool is_a_vector<std::vector<E, A>> = true;
 
@@ -190,7 +228,8 @@ concept container = array<T> || map<T> || structure<T>;
 template <class T> inline constexpr bool is_a_tagged_data_item = false;
 
 template <class T>
-concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T>;
+concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+                    tagged_standard_type<T>;
 
 }
 
@@ -472,14 +511,31 @@ template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &
     return next;
 }
 
+template <signed_integer T> constexpr bool the_head_gives_the_signed_integer(const head &found, T &value) noexcept
+{
+    if (!takes<T>(found) || !std::in_range<T>(found.argument)) [[unlikely]]
+        return false;
+    value = found.major == major_type::negative_integer ? static_cast<T>(static_cast<std::int64_t>(~found.argument))
+                                                        : static_cast<T>(found.argument);
+    return true;
+}
+
 template <byte B, signed_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
-    if (!next || !takes<T>(found) || !std::in_range<T>(found.argument)) [[unlikely]]
+    if (!next || !the_head_gives_the_signed_integer(found, value)) [[unlikely]]
         return {};
-    value = found.major == major_type::negative_integer ? static_cast<T>(static_cast<std::int64_t>(~found.argument))
-                                                        : static_cast<T>(found.argument);
+    return next;
+}
+
+template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    std::underlying_type_t<T> number{};
+    cursor<B> next = read(std::move(at), number);
+    if (!next) [[unlikely]]
+        return {};
+    value = static_cast<T>(number);
     return next;
 }
 
@@ -554,6 +610,52 @@ template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &va
             return {};
     }
     return next;
+}
+
+// The whole seconds that a floating-point number holds: no fraction, and inside the range of std::int64_t.
+constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds) noexcept
+{
+    constexpr double two_to_the_63 = -static_cast<double>(std::numeric_limits<std::int64_t>::min());
+    if (!(wide >= -two_to_the_63 && wide < two_to_the_63)) [[unlikely]]
+        return false;
+    seconds = static_cast<std::int64_t>(wide);
+    return static_cast<double>(seconds) == wide;
+}
+
+// Reads the content of tag 1 (RFC 8949, section 3.4.2): an integer, or a floating-point number with no fraction.
+template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &value) noexcept
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next) [[unlikely]]
+        return {};
+    std::int64_t seconds{};
+    if (takes<double>(found)) {
+        if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(found)), seconds)) [[unlikely]]
+            return {};
+    } else if (!the_head_gives_the_signed_integer(found, seconds)) [[unlikely]] {
+        return {};
+    }
+    value = std::chrono::sys_seconds{std::chrono::seconds{seconds}};
+    return next;
+}
+
+// Reads the content of tag 100 (RFC 8943): the days since 1970-01-01, inside the dates that the type holds.
+template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_day &value) noexcept
+{
+    std::int64_t days{};
+    cursor<B> next = read(std::move(at), days);
+    if (!next || days < least_days_of_a_date || days > greatest_days_of_a_date) [[unlikely]]
+        return {};
+    value = std::chrono::year_month_day{std::chrono::sys_days{std::chrono::days{static_cast<std::chrono::days::rep>(days)}}};
+    return next;
+}
+
+template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept;
+
+template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    return read_behind_the_tag(read_the_tag_number(std::move(at), tag_of_the_standard_type<T>), value);
 }
 
 template <byte B, string T> constexpr void assign_string(T &value, std::span<const B> content)
@@ -838,6 +940,35 @@ template <data_item T, byte B>
     }
 }
 
+// The error of the content of tag 1 or tag 100, which starts at the start of `encoded`.
+template <tagged_standard_type T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded)
+{
+    const std::size_t place_of_the_content = 0;
+    const decode_result of_the_head = find_the_error_of_the_head(encoded);
+    if (of_the_head.ec != errc{})
+        return of_the_head;
+    head found{};
+    read_head(start_at(encoded), found);
+    const bool is_a_number = takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
+    return {place_of_the_content, is_a_number ? errc::value_out_of_range : errc::incorrect_type};
+}
+
+template <tagged_standard_type T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_of_a_standard_type(std::span<const B> encoded)
+{
+    const std::size_t place_of_the_tag = 0;
+    const decode_result of_the_head = find_the_error_of_the_head(encoded);
+    if (of_the_head.ec != errc{})
+        return of_the_head;
+    const cursor<B> content = read_the_tag_number(start_at(encoded), tag_of_the_standard_type<T>);
+    if (!content)
+        return {place_of_the_tag, errc::incorrect_type};
+    const std::size_t place_of_the_content = encoded.size() - content.remaining();
+    const decode_result inside = find_the_error_behind_the_tag<T>(encoded.subspan(place_of_the_content));
+    return {place_of_the_content + inside.offset, inside.ec};
+}
+
 template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
 {
     if constexpr (structure<T>) {
@@ -847,6 +978,10 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return find_the_error_of_a_tagged_item(encoded, std::type_identity<T>{});
+    } else if constexpr (enumeration<T>) {
+        return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
+    } else if constexpr (tagged_standard_type<T>) {
+        return find_the_error_of_a_standard_type<T>(encoded);
     } else if constexpr (is_a_variant<T>) {
         T probe{};
         report_of_the_error report;
@@ -950,6 +1085,7 @@ template <byte B, class A> struct growing_sink {
     std::vector<B, A> &destination;
     bool has_invalid_utf8 = false;
     bool has_a_variant_with_no_value = false;
+    bool has_a_date_that_is_no_date = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
         destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
@@ -962,6 +1098,7 @@ template <byte B> struct fixed_sink {
     bool is_too_small = false;
     bool has_invalid_utf8 = false;
     bool has_a_variant_with_no_value = false;
+    bool has_a_date_that_is_no_date = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
         if (is_too_small || destination.size() - size < std::ranges::size(bytes)) [[unlikely]] {
@@ -977,6 +1114,27 @@ template <byte B> struct fixed_sink {
 template <class S, scalar T> constexpr void append(S &sink, const T &value)
 {
     sink.put(data_item_of(value));
+}
+
+template <class S, enumeration T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(data_item_of(std::to_underlying(value)));
+}
+
+template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds &value)
+{
+    sink.put(head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time).used());
+    sink.put(data_item_of(std::int64_t{value.time_since_epoch().count()}));
+}
+
+template <class S> constexpr void append(S &sink, const std::chrono::year_month_day &value)
+{
+    if (!value.ok()) [[unlikely]] {
+        sink.has_a_date_that_is_no_date = true;
+        return;
+    }
+    sink.put(head_in_shortest_form(major_type::tag, tag_of_the_days_since_the_epoch).used());
+    sink.put(data_item_of(saturating_days(std::chrono::sys_days{value}.time_since_epoch().count())));
 }
 
 template <class S, string T> constexpr void append(S &sink, const T &value)

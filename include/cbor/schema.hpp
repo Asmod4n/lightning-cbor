@@ -56,7 +56,7 @@ concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::mo
 // An enumeration whose underlying type is fixed, so that every value of that type is a value of the
 // enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
-concept schema_enumeration = std::is_enum_v<T> && requires { T{0}; } &&
+concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> &&
                              (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
 
 template <class T> struct type_on_the_wire : std::type_identity<T> {
@@ -84,19 +84,9 @@ concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<
 template <class T>
 concept struct_with_a_tag = structure<T>;
 
-static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
-
-// A type of the standard library that owns a tag, with content of a fixed size: a point in time in whole
-// seconds (tag 1, RFC 8949 section 3.4.2) and a calendar date (tag 100, RFC 8943).
-template <class T>
-concept tagged_standard_type = std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
-
 // A type that is a tag and then its content, where the content is another type.
 template <class T>
 concept tagged_wrapper = is_a_tagged_item<T> || tagged_standard_type<T>;
-
-inline constexpr std::uint64_t tag_of_an_epoch_based_time = 1;
-inline constexpr std::uint64_t tag_of_the_days_since_the_epoch = 100;
 
 template <class T> struct content_of {
 };
@@ -133,15 +123,6 @@ template <std::uint64_t Number> struct tag_head_with {
 };
 struct days_of_a_date {
 };
-
-// The counts of days that a std::chrono::year_month_day holds.
-inline constexpr std::int64_t least_days_of_a_date =
-    std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
-inline constexpr std::int64_t greatest_days_of_a_date =
-    std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
-static_assert(std::in_range<std::int32_t>(least_days_of_a_date) && std::in_range<std::int32_t>(greatest_days_of_a_date));
-
-inline constexpr const char *date_is_not_valid = "cbor: a std::chrono::year_month_day is no date of the calendar";
 
 template <class T> inline constexpr bool is_a_std_array = false;
 template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::array<E, N>> = true;
@@ -678,12 +659,6 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
             (load_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
-}
-
-// The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
-constexpr std::int32_t saturating_days(std::int64_t days) noexcept
-{
-    return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
 }
 
 template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value)

@@ -284,12 +284,16 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
         append_the_member_at(sink, which, std::span{names}[which], value, indices);
 }
 
-// An alternative of a std::variant that its tag selects: a struct that names a tag, or a cbor::tagged_item.
-template <class T> inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T>;
+// An alternative of a std::variant that its tag selects: a struct that names a tag, a cbor::tagged_item, or a
+// type of the standard library that owns a tag.
+template <class T> inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T> || tagged_standard_type<T>;
 template <std::uint64_t Number, class T> inline constexpr bool is_selected_by_its_tag<tagged_item<Number, T>> = true;
 
 template <class T> struct tag_number_of_the_alternative {
     static constexpr std::uint64_t value = tag_number_of_the_struct<T>();
+};
+template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
+    static constexpr std::uint64_t value = tag_of_the_standard_type<T>;
 };
 template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<tagged_item<Number, T>> {
     static constexpr std::uint64_t value = Number;
@@ -343,6 +347,16 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
         Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
         if constexpr (structure<Alternative>) {
             at = read_the_map_of_a_structure(std::move(at), alternative, encoded, report);
+        } else if constexpr (tagged_standard_type<Alternative>) {
+            const std::size_t place_of_the_content = encoded.size() - at.remaining();
+            at = read_behind_the_tag(std::move(at), alternative);
+            if constexpr (Report::is_wanted) {
+                if (!at) {
+                    const decode_result inside =
+                        find_the_error_behind_the_tag<Alternative>(encoded.subspan(place_of_the_content));
+                    report(inside.ec, place_of_the_content + inside.offset);
+                }
+            }
         } else {
             const std::size_t place_of_the_content = encoded.size() - at.remaining();
             at = read(std::move(at), alternative.content);
@@ -376,8 +390,10 @@ constexpr void append(S &sink, const std::variant<Ts...> &value)
 {
     static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
                   "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
-    if (value.valueless_by_exception()) [[unlikely]]
-        throw_invalid_argument(variant_holds_no_value);
+    if (value.valueless_by_exception()) [[unlikely]] {
+        sink.has_a_variant_with_no_value = true;
+        return;
+    }
     const auto append_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
         if (const auto *alternative = std::get_if<I>(&value))
             append(sink, *alternative);
@@ -473,7 +489,10 @@ namespace structs
 /// Reads the first data item of `encoded` into `value`. After an error, `value` holds `T{}`.
 /// A `std::string` and a `std::vector<std::byte>` get a copy of the bytes. Every `decode` of `cbor::structs`
 /// passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at the start of `encoded` and reads the
-/// item behind it.
+/// item behind it. An enumeration is read as its underlying type, and every value of that type is taken: the
+/// value need not be an enumerator. A `std::chrono::sys_seconds` is tag 1 with an integer, or with a
+/// floating-point number that has no fraction; a `std::chrono::year_month_day` is tag 100 with the days since
+/// 1970-01-01.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode(const R &encoded, T &value)
@@ -509,7 +528,8 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 
 /// Writes `value` to the start of `destination` as one data item. An integer and a floating-point number
 /// are written in the width of their type, and a length in its shortest form. It throws `std::invalid_argument`
-/// for a `std::u8string` whose content is not UTF-8.
+/// for a `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
+/// calendar and for a `std::variant` that holds no value.
 template <byte B, std::size_t N, detail::data_item T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
@@ -517,6 +537,10 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
     detail::append(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);
+    if (sink.has_a_date_that_is_no_date) [[unlikely]]
+        detail::throw_invalid_argument(detail::date_is_not_valid);
+    if (sink.has_a_variant_with_no_value) [[unlikely]]
+        detail::throw_invalid_argument(detail::variant_holds_no_value);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
     return {sink.size, errc{}};
@@ -524,7 +548,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 
 /// Appends `value` to `destination` as one data item. An integer and a floating-point number are written in
 /// the width of their type, and a length in its shortest form. It throws `std::invalid_argument` for a
-/// `std::u8string` whose content is not UTF-8, and `destination` then holds what it held before.
+/// `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
+/// calendar and for a `std::variant` that holds no value; `destination` then holds what it held before.
 template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
     const std::size_t size_before = destination.size();
@@ -533,6 +558,14 @@ template <byte B, class A, detail::data_item T> constexpr void encode(std::vecto
     if (sink.has_invalid_utf8) [[unlikely]] {
         destination.resize(size_before);
         detail::throw_invalid_argument(detail::text_is_not_utf8);
+    }
+    if (sink.has_a_date_that_is_no_date) [[unlikely]] {
+        destination.resize(size_before);
+        detail::throw_invalid_argument(detail::date_is_not_valid);
+    }
+    if (sink.has_a_variant_with_no_value) [[unlikely]] {
+        destination.resize(size_before);
+        detail::throw_invalid_argument(detail::variant_holds_no_value);
     }
 }
 
