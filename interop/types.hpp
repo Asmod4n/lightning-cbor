@@ -1,0 +1,68 @@
+// The C++ types and values of the interop cases, for interop/write.cpp and interop/read.cpp.
+#ifndef INTEROP_TYPES_HPP
+#define INTEROP_TYPES_HPP
+
+#include <cbor/path.hpp>
+#include <cbor/schema.hpp>
+#include <cbor/structs.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+struct rec {
+    std::uint32_t id;
+    std::string name;
+    bool ok;
+    std::optional<std::int16_t> extra;
+    bool operator==(const rec &) const = default;
+};
+struct tagged_rec {
+    static constexpr cbor::tag tag{3601};
+    std::uint32_t id;
+    std::string name;
+    bool operator==(const tagged_rec &) const = default;
+};
+struct other_rec {
+    static constexpr cbor::tag tag{3604};
+    double weight;
+    bool operator==(const other_rec &) const = default;
+};
+enum class color : std::uint8_t { red, green, blue };
+struct outer {
+    std::vector<rec> a;
+};
+struct fixed_part {
+    static constexpr cbor::tag tag{3605};
+    std::uint32_t cc;
+    bool turbo;
+    bool operator==(const fixed_part &) const = default;
+};
+struct schema_rec {
+    static constexpr cbor::tag tag{3603};
+    std::uint16_t id;
+    std::string name;
+    fixed_part motor;
+    std::vector<std::uint16_t> sizes;
+    std::int64_t stamp;
+    double price;
+    color paint;
+    std::chrono::sys_seconds built;
+    std::chrono::year_month_day sold;
+    std::optional<std::uint8_t> seats;
+    std::vector<std::string> tags;
+    bool operator==(const schema_rec &) const = default;
+};
+using label = cbor::tagged_item<3602, std::string>;
+using std::chrono::year, std::chrono::month, std::chrono::day;
+
+inline const schema_rec a_schema_rec{7, "a name", {1600, true}, {1, 2, 300}, -9, 1.5, color::blue,
+                              std::chrono::sys_seconds{std::chrono::seconds{1363896240}}, year{1980} / month{12} / day{8},
+                              std::nullopt, {"x", "yz"}};
+
+
+#endif

@@ -1,0 +1,21 @@
+# The image of the interop tests: the image compiler and the other CBOR libraries, each at a named version.
+# The packages come from the snapshot of Debian sid that the image compiler was built from. QCBOR and cbor-x have
+# no package; interop/image.sh fetches them from their origin and checks what it fetched.
+FROM localhost/compiler
+ARG SNAPSHOT=20261123T000000Z
+RUN sed -i "s|^URIs: .*|URIs: http://snapshot.debian.org/archive/debian/${SNAPSHOT}|" /etc/apt/sources.list.d/*.sources \
+    && apt-get -o Acquire::Check-Valid-Until=false update \
+    && apt-get install -y --no-install-recommends \
+        golang-go golang-github-fxamacker-cbor-dev \
+        cargo librust-ciborium-dev librust-serde-dev librust-serde-json-dev \
+        nodejs node-cbor \
+        python3 python3-cbor2 \
+        ruby ruby-cbor \
+        libcbor-dev libtinycbor-dev libjsoncons-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && dpkg-query -W -f '${Package} ${Version}\n' golang-go golang-github-fxamacker-cbor-dev cargo librust-ciborium-dev \
+        nodejs node-cbor python3-cbor2 ruby ruby-cbor libcbor-dev libtinycbor-dev libjsoncons-dev > /interop-packages
+COPY qcbor /opt/qcbor
+RUN make -C /opt/qcbor libqcbor.a CC=gcc && install -D /opt/qcbor/libqcbor.a /usr/local/lib/libqcbor.a \
+    && cp -r /opt/qcbor/inc/qcbor /usr/local/include/qcbor
+COPY cbor-x /opt/cbor-x

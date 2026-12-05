@@ -1,0 +1,121 @@
+// Reads the items that another library wrote for the cases of interop/cases.json whose direction is "read", from
+// lines "name hex", and prints for each case "name ok" or "name FAIL" with what the library gave.
+#include "types.hpp"
+
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <print>
+#include <string_view>
+
+std::vector<std::byte> bytes_of_hex(const std::string &hex)
+{
+    std::vector<std::byte> bytes;
+    for (std::size_t at = 0; at + 2 <= hex.size(); at += 2)
+        bytes.push_back(static_cast<std::byte>(std::stoul(hex.substr(at, 2), nullptr, 16)));
+    return bytes;
+}
+
+template <class T> std::function<std::string(const std::vector<std::byte> &)> gives(const T &expected)
+{
+    return [expected](const std::vector<std::byte> &bytes) {
+        T value{};
+        auto r = cbor::structs::decode(bytes, value);
+        if (!r)
+            return std::format("FAIL error {} at {}", static_cast<int>(r.ec), r.offset);
+        if (r.offset != bytes.size())
+            return std::format("FAIL read {} of {} bytes", r.offset, bytes.size());
+        return std::string{value == expected ? "ok" : "FAIL another value"};
+    };
+}
+
+template <class T> std::function<std::string(const std::vector<std::byte> &)> is_refused_as(cbor::errc code)
+{
+    return [code](const std::vector<std::byte> &bytes) {
+        T value{};
+        auto r = cbor::structs::decode(bytes, value);
+        return r.ec == code ? std::string{"ok refused"} : std::format("FAIL error {} at {}", static_cast<int>(r.ec), r.offset);
+    };
+}
+
+int main(int, char **argv)
+{
+    const std::map<std::string, std::function<std::string(const std::vector<std::byte> &)>> cases{
+        {"u0", gives(std::uint8_t{0})},
+        {"u23", gives(std::uint8_t{23})},
+        {"u24", gives(std::uint8_t{24})},
+        {"u255", gives(std::uint8_t{255})},
+        {"u256_into_u8", is_refused_as<std::uint8_t>(cbor::errc::value_out_of_range)},
+        {"u256", gives(std::uint16_t{256})},
+        {"u65536", gives(std::uint32_t{65536})},
+        {"u2_32", gives(std::uint64_t{4294967296})},
+        {"umax", gives(std::numeric_limits<std::uint64_t>::max())},
+        {"small_into_u64", gives(std::uint64_t{5})},
+        {"n1", gives(std::int8_t{-1})},
+        {"n25", gives(std::int8_t{-25})},
+        {"n_min64", gives(std::numeric_limits<std::int64_t>::min())},
+        {"n_below_min64", is_refused_as<std::int64_t>(cbor::errc::value_out_of_range)},
+        {"pos_into_signed", gives(std::int64_t{1000000})},
+        {"neg_into_unsigned", is_refused_as<std::uint32_t>(cbor::errc::incorrect_type)},
+        {"bignum_into_u64", is_refused_as<std::uint64_t>(cbor::errc::incorrect_type)},
+        {"float_1_5", gives(1.5)},
+        {"float_1_5_into_float", gives(1.5F)},
+        {"float_0_1", gives(0.1)},
+        {"float_0_1_into_float", is_refused_as<float>(cbor::errc::value_out_of_range)},
+        {"float_inf", gives(std::numeric_limits<double>::infinity())},
+        {"float_into_int", is_refused_as<std::int32_t>(cbor::errc::incorrect_type)},
+        {"true", gives(true)},
+        {"false", gives(false)},
+        {"nil", gives(nullptr)},
+        {"text", gives(std::string{"h\xc3\xa4llo"})},
+        {"text_as_view", gives(std::string_view{"h\xc3\xa4llo"})},
+        {"bytes", gives(std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}})},
+        {"bytes_into_text", is_refused_as<std::string>(cbor::errc::incorrect_type)},
+        {"array_of_texts", gives(std::vector<std::string>{"a", "", "bc"})},
+        {"nested", gives(std::vector<std::vector<std::string>>{{"a"}, {}})},
+        {"map_text_keys", gives(std::map<std::string, std::uint32_t>{{"b", 2}, {"a", 1}, {"aa", 3}})},
+        {"map_int_keys", gives(std::map<std::int32_t, std::string>{{1, "x"}, {-2, "y"}, {300, "z"}})},
+        {"struct_any_key_order", gives(rec{7, "n", true, std::nullopt})},
+        {"struct_with_optional", gives(rec{7, "n", false, std::int16_t{-3}})},
+        {"struct_with_a_missing_key", is_refused_as<rec>(cbor::errc::key_not_found)},
+        {"tagged_struct", gives(tagged_rec{9, "t"})},
+        {"tagged_struct_with_another_tag", is_refused_as<tagged_rec>(cbor::errc::incorrect_type)},
+        {"tagged_item", gives(label{"lbl"})},
+        {"enum", gives(color::blue)},
+        {"time_integer", gives(std::chrono::sys_seconds{std::chrono::seconds{1363896240}})},
+        {"time_with_a_fraction", is_refused_as<std::chrono::sys_seconds>(cbor::errc::value_out_of_range)},
+        {"time_as_a_float_with_no_fraction", gives(std::chrono::sys_seconds{std::chrono::seconds{1363896240}})},
+        {"date", gives(std::chrono::year_month_day{year{1980} / month{12} / day{8}})},
+        {"self_described", gives(std::string{"x"})},
+        {"variant_second", gives(std::variant<tagged_rec, other_rec>{other_rec{2.5}})},
+        {"map_with_a_key_twice", is_refused_as<std::map<std::string, std::uint32_t>>(cbor::errc::duplicate_key)},
+        {"undefined_into_null", is_refused_as<std::nullptr_t>(cbor::errc::incorrect_type)},
+        {"float_negative_zero", [](const std::vector<std::byte> &bytes) {
+             double value = 1.0;
+             auto r = cbor::structs::decode(bytes, value);
+             return std::string{r && value == 0.0 && std::signbit(value) ? "ok" : "FAIL"};
+         }},
+        {"float_half", gives(1.5F)},
+        {"float_single", gives(1.5)},
+        {"etime_shortest", gives(std::chrono::sys_time<std::chrono::milliseconds>{std::chrono::milliseconds{851042397250}})},
+        {"etime_with_hints", gives(std::chrono::sys_time<std::chrono::nanoseconds>{std::chrono::seconds{851042397}})},
+        {"etime_tai", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::value_out_of_range)},
+        {"etime_decimal_fraction", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::incorrect_type)},
+        {"duration_negative", gives(std::chrono::milliseconds{-1500})},
+        {"path", [](const std::vector<std::byte> &bytes) {
+             std::uint32_t id = 0;
+             auto r = cbor::at_path<"$.a[1].id">(bytes, id);
+             return std::string{r && id == 5 ? "ok" : "FAIL"};
+         }},
+    };
+    std::ifstream in{argv[1]};
+    std::string name, hex;
+    while (in >> name >> hex) {
+        const auto found = cases.find(name);
+        std::println("{} {}", name, found == cases.end() ? std::string{"FAIL no such case"} : found->second(bytes_of_hex(hex)));
+    }
+    for (const auto &[known, check] : cases)
+        std::println("case {}", known);
+}

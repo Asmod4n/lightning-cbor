@@ -1,0 +1,1538 @@
+{
+ "form": "A value is JSON true, false or null, or one object: int (decimal text), float16, float32 or float64 (the bits in hex; a decoder that keeps no width gives float with the bits of a double), bstr (hex), tstr, array, map (pairs in their order), tag (decimal text) with value, undefined, simple (number). The names are those of RFC 8610.",
+ "cases": [
+  {
+   "name": "u8_5",
+   "direction": "write",
+   "diagnostic": "5",
+   "value": {
+    "int": "5"
+   }
+  },
+  {
+   "name": "u64_5",
+   "direction": "write",
+   "diagnostic": "5",
+   "value": {
+    "int": "5"
+   }
+  },
+  {
+   "name": "u64_max",
+   "direction": "write",
+   "diagnostic": "18446744073709551615",
+   "value": {
+    "int": "18446744073709551615"
+   }
+  },
+  {
+   "name": "i8_m1",
+   "direction": "write",
+   "diagnostic": "-1",
+   "value": {
+    "int": "-1"
+   }
+  },
+  {
+   "name": "i64_min",
+   "direction": "write",
+   "diagnostic": "-9223372036854775808",
+   "value": {
+    "int": "-9223372036854775808"
+   }
+  },
+  {
+   "name": "i32_pos",
+   "direction": "write",
+   "diagnostic": "70000",
+   "value": {
+    "int": "70000"
+   }
+  },
+  {
+   "name": "f32",
+   "direction": "write",
+   "diagnostic": "1.5_2",
+   "value": {
+    "float32": "3fc00000"
+   }
+  },
+  {
+   "name": "f64",
+   "direction": "write",
+   "diagnostic": "-0.1",
+   "value": {
+    "float64": "bfb999999999999a"
+   }
+  },
+  {
+   "name": "f64_inf",
+   "direction": "write",
+   "diagnostic": "Infinity",
+   "value": {
+    "float64": "7ff0000000000000"
+   }
+  },
+  {
+   "name": "f64_negative_zero",
+   "direction": "write",
+   "diagnostic": "-0.0",
+   "value": {
+    "float64": "8000000000000000"
+   }
+  },
+  {
+   "name": "t",
+   "direction": "write",
+   "diagnostic": "true",
+   "value": true
+  },
+  {
+   "name": "f",
+   "direction": "write",
+   "diagnostic": "false",
+   "value": false
+  },
+  {
+   "name": "null",
+   "direction": "write",
+   "diagnostic": "null",
+   "value": null
+  },
+  {
+   "name": "text",
+   "direction": "write",
+   "diagnostic": "\"hällo\"",
+   "value": {
+    "tstr": "hällo"
+   }
+  },
+  {
+   "name": "empty_text",
+   "direction": "write",
+   "diagnostic": "\"\"",
+   "value": {
+    "tstr": ""
+   }
+  },
+  {
+   "name": "bytes",
+   "direction": "write",
+   "diagnostic": "h'0102ff'",
+   "value": {
+    "bstr": "0102ff"
+   }
+  },
+  {
+   "name": "array_of_texts",
+   "direction": "write",
+   "diagnostic": "[\"a\", \"\", \"bc\"]",
+   "value": {
+    "array": [
+     {
+      "tstr": "a"
+     },
+     {
+      "tstr": ""
+     },
+     {
+      "tstr": "bc"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nested",
+   "direction": "write",
+   "diagnostic": "[[\"a\"], []]",
+   "value": {
+    "array": [
+     {
+      "array": [
+       {
+        "tstr": "a"
+       }
+      ]
+     },
+     {
+      "array": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "map_text_keys",
+   "direction": "write",
+   "diagnostic": "{\"a\": 1, \"aa\": 3, \"b\": 2}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "a"
+      },
+      {
+       "int": "1"
+      }
+     ],
+     [
+      {
+       "tstr": "aa"
+      },
+      {
+       "int": "3"
+      }
+     ],
+     [
+      {
+       "tstr": "b"
+      },
+      {
+       "int": "2"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "map_int_keys",
+   "direction": "write",
+   "diagnostic": "{-2: \"y\", 1: \"x\", 300: \"z\"}",
+   "value": {
+    "map": [
+     [
+      {
+       "int": "-2"
+      },
+      {
+       "tstr": "y"
+      }
+     ],
+     [
+      {
+       "int": "1"
+      },
+      {
+       "tstr": "x"
+      }
+     ],
+     [
+      {
+       "int": "300"
+      },
+      {
+       "tstr": "z"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "struct",
+   "direction": "write",
+   "diagnostic": "{\"id\": 7, \"ok\": true, \"name\": \"n\"}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "id"
+      },
+      {
+       "int": "7"
+      }
+     ],
+     [
+      {
+       "tstr": "ok"
+      },
+      true
+     ],
+     [
+      {
+       "tstr": "name"
+      },
+      {
+       "tstr": "n"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "struct_with_optional",
+   "direction": "write",
+   "diagnostic": "{\"id\": 7, \"ok\": false, \"name\": \"n\", \"extra\": -3}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "id"
+      },
+      {
+       "int": "7"
+      }
+     ],
+     [
+      {
+       "tstr": "ok"
+      },
+      false
+     ],
+     [
+      {
+       "tstr": "name"
+      },
+      {
+       "tstr": "n"
+      }
+     ],
+     [
+      {
+       "tstr": "extra"
+      },
+      {
+       "int": "-3"
+      }
+     ]
+    ]
+   }
+  },
+  {
+   "name": "tagged_struct",
+   "direction": "write",
+   "diagnostic": "3601({\"id\": 9, \"name\": \"t\"})",
+   "value": {
+    "tag": "3601",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "id"
+       },
+       {
+        "int": "9"
+       }
+      ],
+      [
+       {
+        "tstr": "name"
+       },
+       {
+        "tstr": "t"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "tagged_item",
+   "direction": "write",
+   "diagnostic": "3602(\"lbl\")",
+   "value": {
+    "tag": "3602",
+    "value": {
+     "tstr": "lbl"
+    }
+   }
+  },
+  {
+   "name": "enum",
+   "direction": "write",
+   "diagnostic": "2",
+   "value": {
+    "int": "2"
+   }
+  },
+  {
+   "name": "time",
+   "direction": "write",
+   "diagnostic": "1(1363896240)",
+   "value": {
+    "tag": "1",
+    "value": {
+     "int": "1363896240"
+    }
+   }
+  },
+  {
+   "name": "date",
+   "direction": "write",
+   "diagnostic": "100(3994)",
+   "value": {
+    "tag": "100",
+    "value": {
+     "int": "3994"
+    }
+   }
+  },
+  {
+   "name": "variant_first",
+   "direction": "write",
+   "diagnostic": "3601({\"id\": 1, \"name\": \"v\"})",
+   "value": {
+    "tag": "3601",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "id"
+       },
+       {
+        "int": "1"
+       }
+      ],
+      [
+       {
+        "tstr": "name"
+       },
+       {
+        "tstr": "v"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "variant_second",
+   "direction": "write",
+   "diagnostic": "3604({\"weight\": 2.5})",
+   "value": {
+    "tag": "3604",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "weight"
+       },
+       {
+        "float64": "4004000000000000"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "etime_ms",
+   "direction": "write",
+   "diagnostic": "1001({1: -2, -3: 500})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "-2"
+       }
+      ],
+      [
+       {
+        "int": "-3"
+       },
+       {
+        "int": "500"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "etime_ns",
+   "direction": "write",
+   "diagnostic": "1001({1: 851042397, -9: 7})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "851042397"
+       }
+      ],
+      [
+       {
+        "int": "-9"
+       },
+       {
+        "int": "7"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "duration_us",
+   "direction": "write",
+   "diagnostic": "1002({1: 2, -6: 500001})",
+   "value": {
+    "tag": "1002",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "2"
+       }
+      ],
+      [
+       {
+        "int": "-6"
+       },
+       {
+        "int": "500001"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "duration_s",
+   "direction": "write",
+   "diagnostic": "1002({1: -90})",
+   "value": {
+    "tag": "1002",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "-90"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "schema_struct",
+   "direction": "write",
+   "diagnostic": "3603([7, 3605([1600, true]), -9, 1.5, 2, 1(1363896240), 100(3994), offsets, members])",
+   "value": {
+    "tag": "3603",
+    "value": {
+     "array": [
+      {
+       "int": "7"
+      },
+      {
+       "tag": "3605",
+       "value": {
+        "array": [
+         {
+          "int": "1600"
+         },
+         true
+        ]
+       }
+      },
+      {
+       "int": "-9"
+      },
+      {
+       "float64": "3ff8000000000000"
+      },
+      {
+       "int": "2"
+      },
+      {
+       "tag": "1",
+       "value": {
+        "int": "1363896240"
+       }
+      },
+      {
+       "tag": "100",
+       "value": {
+        "int": "3994"
+       }
+      },
+      {
+       "offset": 0
+      },
+      {
+       "offset": 1
+      },
+      {
+       "offset": 2
+      },
+      {
+       "offset": 3
+      },
+      {
+       "tstr": "a name"
+      },
+      {
+       "tag": "69",
+       "value": {
+        "bstr": "010002002c01"
+       }
+      },
+      null,
+      {
+       "array": [
+        {
+         "array": [
+          {
+           "offset_inside": 0
+          },
+          {
+           "offset_inside": 1
+          }
+         ]
+        },
+        {
+         "array": [
+          {
+           "tstr": "x"
+          },
+          {
+           "tstr": "yz"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "u0",
+   "direction": "read",
+   "diagnostic": "0",
+   "value": {
+    "int": "0"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u23",
+   "direction": "read",
+   "diagnostic": "23",
+   "value": {
+    "int": "23"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u24",
+   "direction": "read",
+   "diagnostic": "24",
+   "value": {
+    "int": "24"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u255",
+   "direction": "read",
+   "diagnostic": "255",
+   "value": {
+    "int": "255"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u256_into_u8",
+   "direction": "read",
+   "diagnostic": "256",
+   "value": {
+    "int": "256"
+   },
+   "outcome": "value_out_of_range"
+  },
+  {
+   "name": "u256",
+   "direction": "read",
+   "diagnostic": "256",
+   "value": {
+    "int": "256"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u65536",
+   "direction": "read",
+   "diagnostic": "65536",
+   "value": {
+    "int": "65536"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "u2_32",
+   "direction": "read",
+   "diagnostic": "4294967296",
+   "value": {
+    "int": "4294967296"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "umax",
+   "direction": "read",
+   "diagnostic": "18446744073709551615",
+   "value": {
+    "int": "18446744073709551615"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "small_into_u64",
+   "direction": "read",
+   "diagnostic": "5",
+   "value": {
+    "int": "5"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "n1",
+   "direction": "read",
+   "diagnostic": "-1",
+   "value": {
+    "int": "-1"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "n25",
+   "direction": "read",
+   "diagnostic": "-25",
+   "value": {
+    "int": "-25"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "n_min64",
+   "direction": "read",
+   "diagnostic": "-9223372036854775808",
+   "value": {
+    "int": "-9223372036854775808"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "n_below_min64",
+   "direction": "read",
+   "diagnostic": "-9223372036854775809",
+   "value": {
+    "int": "-9223372036854775809"
+   },
+   "outcome": "value_out_of_range"
+  },
+  {
+   "name": "pos_into_signed",
+   "direction": "read",
+   "diagnostic": "1000000",
+   "value": {
+    "int": "1000000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "neg_into_unsigned",
+   "direction": "read",
+   "diagnostic": "-1",
+   "value": {
+    "int": "-1"
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "float_1_5",
+   "direction": "read",
+   "diagnostic": "1.5",
+   "value": {
+    "float64": "3ff8000000000000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_1_5_into_float",
+   "direction": "read",
+   "diagnostic": "1.5",
+   "value": {
+    "float64": "3ff8000000000000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_0_1",
+   "direction": "read",
+   "diagnostic": "0.1",
+   "value": {
+    "float64": "3fb999999999999a"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_0_1_into_float",
+   "direction": "read",
+   "diagnostic": "0.1",
+   "value": {
+    "float64": "3fb999999999999a"
+   },
+   "outcome": "value_out_of_range"
+  },
+  {
+   "name": "float_inf",
+   "direction": "read",
+   "diagnostic": "Infinity",
+   "value": {
+    "float64": "7ff0000000000000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_negative_zero",
+   "direction": "read",
+   "diagnostic": "-0.0",
+   "value": {
+    "float64": "8000000000000000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_half",
+   "direction": "read",
+   "diagnostic": "1.5_1",
+   "value": {
+    "float16": "3e00"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_single",
+   "direction": "read",
+   "diagnostic": "1.5_2",
+   "value": {
+    "float32": "3fc00000"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "float_into_int",
+   "direction": "read",
+   "diagnostic": "2.5",
+   "value": {
+    "float64": "4004000000000000"
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "true",
+   "direction": "read",
+   "diagnostic": "true",
+   "value": true,
+   "outcome": "value"
+  },
+  {
+   "name": "false",
+   "direction": "read",
+   "diagnostic": "false",
+   "value": false,
+   "outcome": "value"
+  },
+  {
+   "name": "nil",
+   "direction": "read",
+   "diagnostic": "null",
+   "value": null,
+   "outcome": "value"
+  },
+  {
+   "name": "text",
+   "direction": "read",
+   "diagnostic": "\"hällo\"",
+   "value": {
+    "tstr": "hällo"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "text_as_view",
+   "direction": "read",
+   "diagnostic": "\"hällo\"",
+   "value": {
+    "tstr": "hällo"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "bytes",
+   "direction": "read",
+   "diagnostic": "h'0102ff'",
+   "value": {
+    "bstr": "0102ff"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "bytes_into_text",
+   "direction": "read",
+   "diagnostic": "h'01'",
+   "value": {
+    "bstr": "01"
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "array_of_texts",
+   "direction": "read",
+   "diagnostic": "[\"a\", \"\", \"bc\"]",
+   "value": {
+    "array": [
+     {
+      "tstr": "a"
+     },
+     {
+      "tstr": ""
+     },
+     {
+      "tstr": "bc"
+     }
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "nested",
+   "direction": "read",
+   "diagnostic": "[[\"a\"], []]",
+   "value": {
+    "array": [
+     {
+      "array": [
+       {
+        "tstr": "a"
+       }
+      ]
+     },
+     {
+      "array": []
+     }
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "map_text_keys",
+   "direction": "read",
+   "diagnostic": "{\"b\": 2, \"a\": 1, \"aa\": 3}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "b"
+      },
+      {
+       "int": "2"
+      }
+     ],
+     [
+      {
+       "tstr": "a"
+      },
+      {
+       "int": "1"
+      }
+     ],
+     [
+      {
+       "tstr": "aa"
+      },
+      {
+       "int": "3"
+      }
+     ]
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "map_int_keys",
+   "direction": "read",
+   "diagnostic": "{1: \"x\", -2: \"y\", 300: \"z\"}",
+   "value": {
+    "map": [
+     [
+      {
+       "int": "1"
+      },
+      {
+       "tstr": "x"
+      }
+     ],
+     [
+      {
+       "int": "-2"
+      },
+      {
+       "tstr": "y"
+      }
+     ],
+     [
+      {
+       "int": "300"
+      },
+      {
+       "tstr": "z"
+      }
+     ]
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "struct_any_key_order",
+   "direction": "read",
+   "diagnostic": "{\"ok\": true, \"name\": \"n\", \"id\": 7}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "ok"
+      },
+      true
+     ],
+     [
+      {
+       "tstr": "name"
+      },
+      {
+       "tstr": "n"
+      }
+     ],
+     [
+      {
+       "tstr": "id"
+      },
+      {
+       "int": "7"
+      }
+     ]
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "struct_with_optional",
+   "direction": "read",
+   "diagnostic": "{\"extra\": -3, \"id\": 7, \"name\": \"n\", \"ok\": false}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "extra"
+      },
+      {
+       "int": "-3"
+      }
+     ],
+     [
+      {
+       "tstr": "id"
+      },
+      {
+       "int": "7"
+      }
+     ],
+     [
+      {
+       "tstr": "name"
+      },
+      {
+       "tstr": "n"
+      }
+     ],
+     [
+      {
+       "tstr": "ok"
+      },
+      false
+     ]
+    ]
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "struct_with_a_missing_key",
+   "direction": "read",
+   "diagnostic": "{\"id\": 7, \"ok\": true}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "id"
+      },
+      {
+       "int": "7"
+      }
+     ],
+     [
+      {
+       "tstr": "ok"
+      },
+      true
+     ]
+    ]
+   },
+   "outcome": "key_not_found"
+  },
+  {
+   "name": "tagged_struct",
+   "direction": "read",
+   "diagnostic": "3601({\"name\": \"t\", \"id\": 9})",
+   "value": {
+    "tag": "3601",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "name"
+       },
+       {
+        "tstr": "t"
+       }
+      ],
+      [
+       {
+        "tstr": "id"
+       },
+       {
+        "int": "9"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "tagged_struct_with_another_tag",
+   "direction": "read",
+   "diagnostic": "3600({\"name\": \"t\", \"id\": 9})",
+   "value": {
+    "tag": "3600",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "name"
+       },
+       {
+        "tstr": "t"
+       }
+      ],
+      [
+       {
+        "tstr": "id"
+       },
+       {
+        "int": "9"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "tagged_item",
+   "direction": "read",
+   "diagnostic": "3602(\"lbl\")",
+   "value": {
+    "tag": "3602",
+    "value": {
+     "tstr": "lbl"
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "enum",
+   "direction": "read",
+   "diagnostic": "2",
+   "value": {
+    "int": "2"
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "time_integer",
+   "direction": "read",
+   "diagnostic": "1(1363896240)",
+   "value": {
+    "tag": "1",
+    "value": {
+     "int": "1363896240"
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "time_with_a_fraction",
+   "direction": "read",
+   "diagnostic": "1(1363896240.5)",
+   "value": {
+    "tag": "1",
+    "value": {
+     "float64": "41d452d9ec200000"
+    }
+   },
+   "outcome": "value_out_of_range"
+  },
+  {
+   "name": "time_as_a_float_with_no_fraction",
+   "direction": "read",
+   "diagnostic": "1(1363896240.0)",
+   "value": {
+    "tag": "1",
+    "value": {
+     "float64": "41d452d9ec000000"
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "date",
+   "direction": "read",
+   "diagnostic": "100(3994)",
+   "value": {
+    "tag": "100",
+    "value": {
+     "int": "3994"
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "self_described",
+   "direction": "read",
+   "diagnostic": "55799(\"x\")",
+   "value": {
+    "tag": "55799",
+    "value": {
+     "tstr": "x"
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "variant_second",
+   "direction": "read",
+   "diagnostic": "3604({\"weight\": 2.5})",
+   "value": {
+    "tag": "3604",
+    "value": {
+     "map": [
+      [
+       {
+        "tstr": "weight"
+       },
+       {
+        "float64": "4004000000000000"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "etime_shortest",
+   "direction": "read",
+   "diagnostic": "1001({1: 851042397, -3: 250})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "851042397"
+       }
+      ],
+      [
+       {
+        "int": "-3"
+       },
+       {
+        "int": "250"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "etime_with_hints",
+   "direction": "read",
+   "diagnostic": "1001({-10: \"America/Los_Angeles\", 1: 851042397, -11: {\"u-ca\": \"hebrew\"}})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "-10"
+       },
+       {
+        "tstr": "America/Los_Angeles"
+       }
+      ],
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "851042397"
+       }
+      ],
+      [
+       {
+        "int": "-11"
+       },
+       {
+        "map": [
+         [
+          {
+           "tstr": "u-ca"
+          },
+          {
+           "tstr": "hebrew"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "etime_tai",
+   "direction": "read",
+   "diagnostic": "1001({1: 851042397, 13: 1})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "851042397"
+       }
+      ],
+      [
+       {
+        "int": "13"
+       },
+       {
+        "int": "1"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value_out_of_range"
+  },
+  {
+   "name": "etime_decimal_fraction",
+   "direction": "read",
+   "diagnostic": "1001({4: [-1, 8510423975]})",
+   "value": {
+    "tag": "1001",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "4"
+       },
+       {
+        "array": [
+         {
+          "int": "-1"
+         },
+         {
+          "int": "8510423975"
+         }
+        ]
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "duration_negative",
+   "direction": "read",
+   "diagnostic": "1002({1: -2, -3: 500})",
+   "value": {
+    "tag": "1002",
+    "value": {
+     "map": [
+      [
+       {
+        "int": "1"
+       },
+       {
+        "int": "-2"
+       }
+      ],
+      [
+       {
+        "int": "-3"
+       },
+       {
+        "int": "500"
+       }
+      ]
+     ]
+    }
+   },
+   "outcome": "value"
+  },
+  {
+   "name": "map_with_a_key_twice",
+   "direction": "read",
+   "diagnostic": "{\"a\": 1, \"a\": 2}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "a"
+      },
+      {
+       "int": "1"
+      }
+     ],
+     [
+      {
+       "tstr": "a"
+      },
+      {
+       "int": "2"
+      }
+     ]
+    ]
+   },
+   "outcome": "duplicate_key"
+  },
+  {
+   "name": "bignum_into_u64",
+   "direction": "read",
+   "diagnostic": "2(h'010000000000000000')",
+   "value": {
+    "tag": "2",
+    "value": {
+     "bstr": "010000000000000000"
+    }
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "undefined_into_null",
+   "direction": "read",
+   "diagnostic": "undefined",
+   "value": {
+    "undefined": true
+   },
+   "outcome": "incorrect_type"
+  },
+  {
+   "name": "path",
+   "direction": "read",
+   "diagnostic": "{\"a\": [{\"id\": 4, \"name\": \"p\", \"ok\": true}, {\"id\": 5, \"name\": \"q\", \"ok\": false}]}",
+   "value": {
+    "map": [
+     [
+      {
+       "tstr": "a"
+      },
+      {
+       "array": [
+        {
+         "map": [
+          [
+           {
+            "tstr": "id"
+           },
+           {
+            "int": "4"
+           }
+          ],
+          [
+           {
+            "tstr": "name"
+           },
+           {
+            "tstr": "p"
+           }
+          ],
+          [
+           {
+            "tstr": "ok"
+           },
+           true
+          ]
+         ]
+        },
+        {
+         "map": [
+          [
+           {
+            "tstr": "id"
+           },
+           {
+            "int": "5"
+           }
+          ],
+          [
+           {
+            "tstr": "name"
+           },
+           {
+            "tstr": "q"
+           }
+          ],
+          [
+           {
+            "tstr": "ok"
+           },
+           false
+          ]
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "outcome": "value"
+  }
+ ]
+}
