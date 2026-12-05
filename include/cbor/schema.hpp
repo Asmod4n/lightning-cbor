@@ -674,7 +674,8 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
                                      std::bit_cast<std::uint16_t>(value));
     } else if constexpr (tagged_wrapper<T>) {
         constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
-        std::ranges::copy(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used(),
+        constexpr shortest_head tag_head = head_in_shortest_form(major_type::tag, tag_number_of<T>());
+        std::ranges::copy(std::span{tag_head.bytes}.template first<size_of_the_tag_head>(),
                           out.template subspan<At, size_of_the_tag_head>().begin());
         if constexpr (is_a_tagged_item<T>) {
             store<content_of_t<T>, At + size_of_the_tag_head>(out, value.content);
@@ -717,18 +718,21 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
                  value, out.template subspan<At + size_of_the_heads, size_of_the_bytes>() | std::views::chunk(sizeof(E))))
             std::ranges::copy(little_endian_bytes_of(element), std::ranges::begin(bytes));
     } else if constexpr (is_a_std_array<T>) {
-        const shortest_head head = head_in_shortest_form(major_type::array, std::tuple_size_v<T>);
-        std::ranges::copy(head.used(), out.template subspan<At, offset_of_the_element<T, 0>()>().begin());
+        constexpr shortest_head head = head_in_shortest_form(major_type::array, std::tuple_size_v<T>);
+        std::ranges::copy(std::span{head.bytes}.template first<offset_of_the_element<T, 0>()>(),
+                          out.template subspan<At, offset_of_the_element<T, 0>()>().begin());
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (store<typename T::value_type, At + offset_of_the_element<T, I>()>(out, std::get<I>(value)), ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
         constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
-        if constexpr (struct_with_a_tag<T>)
-            std::ranges::copy(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used(),
+        if constexpr (struct_with_a_tag<T>) {
+            constexpr shortest_head tag_head = head_in_shortest_form(major_type::tag, tag_number_of<T>());
+            std::ranges::copy(std::span{tag_head.bytes}.template first<size_of_the_tag_head>(),
                               out.template subspan<At, size_of_the_tag_head>().begin());
-        const shortest_head head = head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
-        std::ranges::copy(head.used(),
+        }
+        constexpr shortest_head head = head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
+        std::ranges::copy(std::span{head.bytes}.template first<size_of_the_head_of_the_array<T>()>(),
                           out.template subspan<At + size_of_the_tag_head, size_of_the_head_of_the_array<T>()>().begin());
         const auto store_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
