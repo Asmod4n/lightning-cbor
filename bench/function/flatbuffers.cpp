@@ -319,6 +319,25 @@ void schema_vector_unverified_walk(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
+// The same walk, and the function of the caller takes the record as a value.
+void schema_vector_unverified_walk_by_value(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [](record row) {
+            benchmark::DoNotOptimize(row);
+        });
+        return static_cast<bool>(r);
+    });
+}
+void schema_vector_walk_by_value(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*]">(message, [](record row) {
+            benchmark::DoNotOptimize(row);
+        });
+        return static_cast<bool>(r);
+    });
+}
 // The same walk, and the function of the caller makes no copy of the record that it is given.
 void schema_vector_unverified_walk_with_no_copy(benchmark::State &state)
 {
@@ -555,6 +574,8 @@ BENCHMARK(schema_unverified_one_field_by_path);
 BENCHMARK(flatbuffers_vector_of_structs_verified);
 BENCHMARK(schema_vector_walk);
 BENCHMARK(schema_vector_unverified_walk);
+BENCHMARK(schema_vector_unverified_walk_by_value);
+BENCHMARK(schema_vector_walk_by_value);
 BENCHMARK(schema_vector_unverified_walk_with_no_copy);
 BENCHMARK(schema_vector_unverified_walk_member_by_member);
 BENCHMARK(schema_vector_walk_one_field);
