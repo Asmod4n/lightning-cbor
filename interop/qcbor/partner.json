@@ -1,0 +1,25 @@
+{
+ "library": "laurencelundblade/QCBOR (C), built from its origin at /opt/qcbor",
+ "version": ["git", "-C", "/opt/qcbor", "describe", "--tags"],
+ "build": ["sh", "build.sh"],
+ "decode": ["sh", "decode.sh"],
+ "encode": ["sh", "encode.sh"],
+ "options": {
+  "QCBOR_DECODE_MODE_NORMAL": "the decode driver gives QCBORDecode_Init the normal mode, which is the default; the two other modes change only how map labels are read",
+  "QCBOREncode_AddDoubleNoPreferred and QCBOREncode_AddFloatNoPreferred": "the encode driver writes a float64 and a float32 of a case with these functions, because the default QCBOREncode_AddDouble writes the shortest width that loses nothing and a case names its width; a float16 comes from QCBOREncode_AddDouble, the one function that writes a half float"
+ },
+ "loses": {
+  "float_width": "QCBORDecode_GetNext gives every float as QCBOR_TYPE_DOUBLE: 'All floating-point values (double, single and half-precision) are returned as a double except when the library is built with QCBOR_DISABLE_PREFERRED_FLOAT' (QCBOR 1.7.0 inc/qcbor/qcbor_decode.h, QCBORItem.val.dfnum; src/qcbor_decode.c, QCBOR_Private_DecodeType7)",
+  "tag_1_as_a_time": "QCBORDecode_GetNext turns tag 1 into QCBOR_TYPE_DATE_EPOCH with int64 seconds and a double fraction, and takes the tag number from uTags; QCBORDecodeMode has no mode that leaves a tag alone (QCBOR 1.7.0 src/qcbor_decode.c, QCBORDecode_Private_GetNextTagContent and QCBOR_Private_DecodeDateEpoch; inc/qcbor/qcbor_decode.h, QCBORDecodeMode)",
+  "tag_100_as_a_date": "QCBORDecode_GetNext turns tag 100 into QCBOR_TYPE_DAYS_EPOCH with int64 days, and takes the tag number from uTags (QCBOR 1.7.0 src/qcbor_decode.c, QCBORDecode_Private_GetNextTagContent and QCBOR_Private_DecodeDaysEpoch)"
+ },
+ "differences": [
+  {
+   "direction": "read",
+   "case": "n_below_min64",
+   "class": "the partner cannot represent it",
+   "reason": "the encoder writes a negative integer only with QCBOREncode_AddInt64, which takes an int64_t, so it cannot write -9223372036854775809",
+   "source": "QCBOR 1.7.0 inc/qcbor/qcbor_encode.h: QCBOREncode_AddInt64(QCBOREncodeContext *, int64_t) and QCBOREncode_AddUInt64 are the only functions for an integer"
+  }
+ ]
+}
