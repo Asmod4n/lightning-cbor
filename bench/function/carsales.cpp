@@ -160,10 +160,10 @@ std::vector<std::byte> structs_message()
     return message;
 }
 
-std::vector<std::uint8_t> flatbuffers_message()
+// Writes the lot into the builder, which the caller has cleared. FlatBuffers has no write from a struct of
+// the user, so the caller of the library writes this code for each type.
+void write_the_lot_with_flatbuffers(flatbuffers::FlatBufferBuilder &builder)
 {
-    flatbuffers::FlatBufferBuilder builder;
-    builder.ForceDefaults(true);
     std::vector<flatbuffers::Offset<fbcar::Car>> cars;
     for (const Car &c : the_lot().cars) {
         const auto make = builder.CreateString(c.make);
@@ -180,6 +180,13 @@ std::vector<std::uint8_t> flatbuffers_message()
                                         c.cup_holders, c.has_nav_system));
     }
     builder.Finish(fbcar::CreateParkingLot(builder, builder.CreateVector(cars)));
+}
+
+std::vector<std::uint8_t> flatbuffers_message()
+{
+    flatbuffers::FlatBufferBuilder builder;
+    builder.ForceDefaults(true);
+    write_the_lot_with_flatbuffers(builder);
     const auto message = builder.GetBufferSpan();
     return {message.begin(), message.end()};
 }
@@ -461,6 +468,50 @@ void structs_every_member(benchmark::State &state)
     });
 }
 
+// The writes: each row writes the lot as many times as the rows above read it, into memory that it uses again.
+void schema_write(benchmark::State &state)
+{
+    const ParkingLot &lot = the_lot();
+    const std::size_t count = copies();
+    std::vector<std::byte> destination;
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            destination.clear();
+            cbor::schema::encode(destination, lot);
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+}
+void structs_write(benchmark::State &state)
+{
+    const ParkingLot &lot = the_lot();
+    const std::size_t count = copies();
+    std::vector<std::byte> destination;
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            destination.clear();
+            cbor::structs::encode(destination, lot);
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+}
+void flatbuffers_write(benchmark::State &state)
+{
+    const std::size_t count = copies();
+    flatbuffers::FlatBufferBuilder builder;
+    builder.ForceDefaults(true);
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            builder.Clear();
+            write_the_lot_with_flatbuffers(builder);
+            benchmark::DoNotOptimize(builder.GetBufferPointer());
+        }
+    }
+}
+
+BENCHMARK(schema_write);
+BENCHMARK(structs_write);
+BENCHMARK(flatbuffers_write);
 BENCHMARK(schema_one_member);
 BENCHMARK(schema_one_member_unverified);
 BENCHMARK(flatbuffers_one_member_verified);
