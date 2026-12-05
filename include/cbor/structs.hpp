@@ -576,25 +576,21 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 /// an integer, a length and a floating-point number in the shortest form that keeps the value. So the size of
 /// the item depends on the value. It throws `std::invalid_argument` for a
 /// `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
-/// calendar and for a `std::variant` that holds no value; `destination` then holds what it held before.
+/// calendar and for a `std::variant` that holds no value. After any exception, also one of the allocator,
+/// `destination` holds what it held before.
 template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
-    const std::size_t size_before = destination.size();
+    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
     detail::blocked_sink<B, A> sink{destination};
     detail::append(sink, value);
     sink.flush();
-    if (sink.has_invalid_utf8) [[unlikely]] {
-        destination.resize(size_before);
+    if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);
-    }
-    if (sink.has_a_date_that_is_no_date) [[unlikely]] {
-        destination.resize(size_before);
+    if (sink.has_a_date_that_is_no_date) [[unlikely]]
         detail::throw_invalid_argument(detail::date_is_not_valid);
-    }
-    if (sink.has_a_variant_with_no_value) [[unlikely]] {
-        destination.resize(size_before);
+    if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
-    }
+    guard.is_kept = true;
 }
 
 }

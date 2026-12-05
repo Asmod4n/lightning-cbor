@@ -1461,6 +1461,17 @@ template <byte B, class A> struct blocked_sink {
     }
 };
 
+template <class V> struct size_that_comes_back_after_a_throw {
+    V &destination;
+    std::size_t size;
+    bool is_kept = false;
+    constexpr ~size_that_comes_back_after_a_throw()
+    {
+        if (!is_kept) [[unlikely]]
+            destination.resize(size);
+    }
+};
+
 template <byte B> struct fixed_sink {
     std::span<B> destination;
     std::size_t size = 0;

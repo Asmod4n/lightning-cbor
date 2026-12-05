@@ -1673,18 +1673,6 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     }
 }
 
-// Gives a std::vector the size back that it had, when an encode into it ends with a throw.
-template <class V> struct size_that_comes_back_after_a_throw {
-    V &destination;
-    std::size_t size;
-    bool is_kept = false;
-    constexpr ~size_that_comes_back_after_a_throw()
-    {
-        if (!is_kept) [[unlikely]]
-            destination.resize(size);
-    }
-};
-
 // The bytes of `item` from `offset` on. For an offset outside of `item` it gives no bytes, and the read that
 // follows finds the end of the message.
 template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
