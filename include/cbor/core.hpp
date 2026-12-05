@@ -238,6 +238,17 @@ static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
 inline constexpr const char *date_is_not_valid = "cbor: a std::chrono::year_month_day is no date of the calendar";
 
 // The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
+template <std::size_t N> constexpr bool no_two_numbers_are_equal(std::array<std::uint64_t, N> numbers) noexcept
+{
+    std::ranges::sort(numbers);
+    return std::ranges::adjacent_find(numbers) == numbers.end();
+}
+
+constexpr bool the_days_give_a_date(std::int64_t days) noexcept
+{
+    return days >= least_days_of_a_date && days <= greatest_days_of_a_date;
+}
+
 constexpr std::int32_t saturating_days(std::int64_t days) noexcept
 {
     return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
@@ -707,7 +718,7 @@ template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chr
 {
     std::int64_t days{};
     cursor<B> next = read(std::move(at), days);
-    if (!next || days < least_days_of_a_date || days > greatest_days_of_a_date) [[unlikely]]
+    if (!next || !the_days_give_a_date(days)) [[unlikely]]
         return {};
     value = std::chrono::year_month_day{std::chrono::sys_days{std::chrono::days{static_cast<std::chrono::days::rep>(days)}}};
     return next;
@@ -817,6 +828,14 @@ struct report_of_the_error {
     decode_result found{0, errc{}};
     constexpr void operator()(errc ec, std::size_t offset) noexcept { found = {offset, ec}; }
 };
+
+template <class Report>
+constexpr bool the_key_is_new_or_report(bool is_new, std::size_t place_of_the_key, Report &report) noexcept
+{
+    if (!is_new) [[unlikely]]
+        report(errc::duplicate_key, place_of_the_key);
+    return is_new;
+}
 
 template <byte B, class Report>
 constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64_t count, std::span<const B> encoded,
@@ -968,10 +987,8 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
             (key.major == major_type::negative_integer && (key.argument == argument_of_the_key_of_the_timescale ||
                                                            key.argument == argument_of_the_second_key_of_the_timescale));
         if (key.major == major_type::unsigned_integer && key.argument == key_of_the_base_time) [[likely]] {
-            if (has_a_base_time) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_key);
+            if (!the_key_is_new_or_report(!has_a_base_time, place_of_the_key, report)) [[unlikely]]
                 return {};
-            }
             has_a_base_time = true;
             const std::size_t place_of_the_value = encoded.size() - at.remaining();
             head value{};
@@ -990,10 +1007,8 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
                 return {};
             }
         } else if (is_a_fraction) {
-            if (parts.digits_of_the_fraction != 0) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_key);
+            if (!the_key_is_new_or_report(parts.digits_of_the_fraction == 0, place_of_the_key, report)) [[unlikely]]
                 return {};
-            }
             const std::size_t place_of_the_value = encoded.size() - at.remaining();
             head value{};
             at = read_head_or_report(std::move(at), value, encoded, report);
@@ -1006,10 +1021,8 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
             parts.fraction = value.argument;
             parts.digits_of_the_fraction = static_cast<unsigned>(key.argument) + 1;
         } else if (is_a_timescale) {
-            if (has_a_timescale) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_key);
+            if (!the_key_is_new_or_report(!has_a_timescale, place_of_the_key, report)) [[unlikely]]
                 return {};
-            }
             has_a_timescale = true;
             const std::size_t place_of_the_value = encoded.size() - at.remaining();
             head value{};

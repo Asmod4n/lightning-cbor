@@ -220,10 +220,8 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
             continue;
         }
         bool &was_seen = std::span{seen}[which];
-        if (was_seen) [[unlikely]] {
-            report(errc::duplicate_key, place_of_the_key);
+        if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
             return {};
-        }
         was_seen = true;
         at = read_the_member_at(which, std::move(at), value, encoded, report, indices);
         if (!at) [[unlikely]]
@@ -310,9 +308,7 @@ template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<ta
 
 template <class... Ts> constexpr bool the_tag_numbers_of_the_alternatives_differ() noexcept
 {
-    std::array<std::uint64_t, sizeof...(Ts)> numbers{tag_number_of_the_alternative<Ts>::value...};
-    std::ranges::sort(numbers);
-    return std::ranges::adjacent_find(numbers) == numbers.end();
+    return no_two_numbers_are_equal(std::array<std::uint64_t, sizeof...(Ts)>{tag_number_of_the_alternative<Ts>::value...});
 }
 
 template <class... Ts>

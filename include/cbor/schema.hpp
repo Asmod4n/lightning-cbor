@@ -516,6 +516,11 @@ template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
         return to_uint8(data_item_of(type_on_the_wire_t<T>{}).front());
 }
 
+template <byte B> constexpr bool is_the_head_of_null(B initial_byte) noexcept
+{
+    return to_uint8(initial_byte) == head_of<std::nullptr_t>();
+}
+
 // The bits of the head that are the same for every value of T. A signed integer has the head of major type 0
 // or 1, and a bool is false or true, so one bit of each is free.
 template <schema_leaf T> constexpr std::uint8_t mask_of_the_head_of() noexcept
@@ -594,7 +599,7 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
         const std::int64_t magnitude = argument_after_the_head_at<argument, At>(all);
         const bool is_negative = (byte_at<At>(all) & bit_of_the_negative_major_type) != 0;
         const std::int64_t days = is_negative ? -magnitude - 1 : magnitude;
-        return days >= least_days_of_a_date && days <= greatest_days_of_a_date;
+        return the_days_give_a_date(days);
     }
 };
 
@@ -638,8 +643,7 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         // The checked mode has refused a count outside of the dates; the trusted mode gives the nearest date.
         std::int32_t days{};
         load<std::int32_t, At + size_of_the_tag_head_of<T>()>(all, days);
-        value = T{std::chrono::sys_days{
-            std::chrono::days{std::clamp(std::int64_t{days}, least_days_of_a_date, greatest_days_of_a_date)}}};
+        value = T{std::chrono::sys_days{std::chrono::days{saturating_days(days)}}};
     } else if constexpr (boolean<T>) {
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
     } else if constexpr (schema_null<T> || undefined<T>) {
@@ -1056,7 +1060,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
     front_and_rest<B> initial = split_at_or_report_the_end(start_at(rest), rfc8949::size_of_initial_byte, encoded, report);
     if (!initial.rest) [[unlikely]]
         return {};
-    if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) {
+    if (is_the_head_of_null(initial.front.front())) {
         value.reset();
         return std::move(initial.rest);
     }
@@ -1073,9 +1077,7 @@ inline constexpr bool is_a_variant_selected_by_its_tags<std::variant<Ts...>> =
 
 template <class... Ts> constexpr bool the_tags_of_the_alternatives_differ() noexcept
 {
-    std::array<std::uint64_t, sizeof...(Ts)> numbers{tag_number_of<Ts>()...};
-    std::ranges::sort(numbers);
-    return std::ranges::adjacent_find(numbers) == numbers.end();
+    return no_two_numbers_are_equal(std::array<std::uint64_t, sizeof...(Ts)>{tag_number_of<Ts>()...});
 }
 
 template <class... Ts>
@@ -1217,10 +1219,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                         place_of_the_element, report)) [[unlikely]]
                 return {};
-            if (!value.insert(std::move(element)).second) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_element);
+            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element, report)) [[unlikely]]
                 return {};
-            }
         }
         return std::move(content.rest);
     } else {
@@ -1244,10 +1244,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
             if (!next) [[unlikely]]
                 return {};
-            if (!value.insert(std::move(element)).second) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_element);
+            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element, report)) [[unlikely]]
                 return {};
-            }
         }
         return next;
     }
@@ -1285,10 +1283,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
                                                         report)) [[unlikely]]
                 return {};
             const auto [position, is_new] = value.try_emplace(std::move(key));
-            if (!is_new) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_pair);
+            if (!the_key_is_new_or_report(is_new, place_of_the_pair, report)) [[unlikely]]
                 return {};
-            }
             if (!load_the_fixed_part<types_are_checked>(pair.template last<size_of_the_mapped>(), position->second,
                                                         place_of_the_pair + size_of_the_key, report)) [[unlikely]]
                 return {};
@@ -1314,10 +1310,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             if (!next) [[unlikely]]
                 return {};
             const auto [position, is_new] = value.try_emplace(std::move(key));
-            if (!is_new) [[unlikely]] {
-                report(errc::duplicate_key, place_of_the_key);
+            if (!the_key_is_new_or_report(is_new, place_of_the_key, report)) [[unlikely]]
                 return {};
-            }
             next = read_schema<types_are_checked>(std::move(next), position->second, encoded, report);
             if (!next) [[unlikely]]
                 return {};
@@ -1699,7 +1693,7 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
         if (!initial.rest) [[unlikely]]
             return {};
-        if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>())
+        if (is_the_head_of_null(initial.front.front()))
             return std::move(initial.rest);
         return skip_schema<typename T::value_type>(start_at(item));
     } else if constexpr (is_a_variant_selected_by_its_tags<T>) {
@@ -1921,7 +1915,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         front_and_rest<B> initial = split_at_or_report_the_end(start_at(item), rfc8949::size_of_initial_byte, encoded, report);
         if (!initial.rest) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
-        if (to_uint8(initial.front.front()) == head_of<std::nullptr_t>()) [[unlikely]]
+        if (is_the_head_of_null(initial.front.front())) [[unlikely]]
             return failed(errc::path_not_found, place);
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K, typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
@@ -2263,6 +2257,12 @@ constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
     }
 }
 
+template <class T> constexpr void throw_a_length_error_unless_a_uint32_counts_the_bytes_of(const T &value)
+{
+    if (!std::in_range<std::uint32_t>(size_of_the_encoding(value))) [[unlikely]]
+        throw_length_error(message_is_too_large);
+}
+
 }
 
 namespace schema
@@ -2304,8 +2304,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
-    if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
-        detail::throw_length_error(detail::message_is_too_large);
+    detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::fixed_sink<B> sink{destination};
     detail::put_schema(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
@@ -2324,8 +2323,7 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
-    if (!std::in_range<std::uint32_t>(detail::size_of_the_encoding(value))) [[unlikely]]
-        detail::throw_length_error(detail::message_is_too_large);
+    detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
     detail::growing_sink<B, A> sink{destination};
     detail::put_schema(sink, value);
