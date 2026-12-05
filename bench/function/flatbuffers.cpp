@@ -28,6 +28,7 @@
 #include <cbor/schema.hpp>
 #include <record_generated.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -436,6 +437,116 @@ void flatbuffers_struct(benchmark::State &state)
     });
 }
 
+// The writes. Each row writes the same records, from the native form of its library, into memory that it uses again.
+const std::vector<record> &the_records()
+{
+    static const std::vector<record> made = [] {
+        std::vector<record> all;
+        for (std::size_t i = 0; i < records(); ++i)
+            all.push_back(the_record(static_cast<std::uint32_t>(i)));
+        return all;
+    }();
+    return made;
+}
+
+void schema_encode_into_a_span(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    std::array<std::byte, 64> destination{};
+    for (auto _ : state) {
+        for (const record &one : all) {
+            auto r = cbor::schema::encode(std::span{destination}, one);
+            if (!r) [[unlikely]]
+                throw std::logic_error("bench: a record was not written");
+            benchmark::DoNotOptimize(destination);
+        }
+    }
+}
+void schema_encode_into_a_vector(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    std::vector<std::byte> destination;
+    for (auto _ : state) {
+        for (const record &one : all) {
+            destination.clear();
+            cbor::schema::encode(destination, one);
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+}
+void flatbuffers_table_build(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    flatbuffers::FlatBufferBuilder builder;
+    builder.ForceDefaults(true);
+    for (auto _ : state) {
+        for (const record &r : all) {
+            builder.Clear();
+            builder.Finish(bench_of_flatbuffers::CreateRecordTable(builder, r.id, r.price, r.ok, r.count, r.kind, r.stamp));
+            benchmark::DoNotOptimize(builder.GetBufferPointer());
+        }
+    }
+}
+void flatbuffers_struct_build(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    flatbuffers::FlatBufferBuilder builder;
+    builder.ForceDefaults(true);
+    for (auto _ : state) {
+        for (const record &r : all) {
+            builder.Clear();
+            const bench_of_flatbuffers::RecordStruct in_a_struct{r.price, r.stamp, r.id, r.count, r.kind, r.ok};
+            builder.Finish(bench_of_flatbuffers::CreateRecordInAStruct(builder, &in_a_struct));
+            benchmark::DoNotOptimize(builder.GetBufferPointer());
+        }
+    }
+}
+// 1000 records in one message. cbor::schema writes them from a std::vector of the record; FlatBuffers writes
+// them from a std::vector of its own struct, which already has the layout of the wire.
+void schema_encode_a_vector_of_records(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    std::vector<records_in_one_message> messages;
+    for (std::size_t first = 0; first < all.size(); first += records_of_a_vector)
+        messages.push_back({{all.begin() + static_cast<std::ptrdiff_t>(first),
+                             all.begin() + static_cast<std::ptrdiff_t>(first + records_of_a_vector)}});
+    std::vector<std::byte> destination;
+    for (auto _ : state) {
+        for (const records_in_one_message &message : messages) {
+            destination.clear();
+            cbor::schema::encode(destination, message);
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+}
+void flatbuffers_vector_of_structs_build(benchmark::State &state)
+{
+    const std::vector<record> &all = the_records();
+    std::vector<std::vector<bench_of_flatbuffers::RecordStruct>> messages;
+    for (std::size_t first = 0; first < all.size(); first += records_of_a_vector) {
+        std::vector<bench_of_flatbuffers::RecordStruct> rows;
+        for (std::size_t i = first; i < first + records_of_a_vector; ++i) {
+            const record &r = all[i];
+            rows.emplace_back(r.price, r.stamp, r.id, r.count, r.kind, r.ok);
+        }
+        messages.push_back(std::move(rows));
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    for (auto _ : state) {
+        for (const std::vector<bench_of_flatbuffers::RecordStruct> &rows : messages) {
+            builder.Clear();
+            builder.Finish(bench_of_flatbuffers::CreateRecords(builder, builder.CreateVectorOfStructs(rows)));
+            benchmark::DoNotOptimize(builder.GetBufferPointer());
+        }
+    }
+}
+
+BENCHMARK(schema_encode_into_a_span);
+BENCHMARK(schema_encode_into_a_vector);
+BENCHMARK(flatbuffers_table_build);
+BENCHMARK(flatbuffers_struct_build);
+BENCHMARK(schema_encode_a_vector_of_records);
+BENCHMARK(flatbuffers_vector_of_structs_build);
 BENCHMARK(flatbuffers_vector_of_structs);
 BENCHMARK(flatbuffers_vector_one_field);
 BENCHMARK(schema_trusted_one_field_of_each);
