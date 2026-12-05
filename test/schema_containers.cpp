@@ -7,7 +7,10 @@
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(
     holds_fixed_arrays{{1, 2, 255}, {{{-1, 2}, {3, -32768}}}, {{{1.5F, -2.5F}, {0.0F, 4.0F}}}, nullptr, {}, {}, -3}));
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_byte_strings{some_bytes(), 9, {}}));
-static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_two_texts_in_an_array{{"a", ""}}));
+static_assert([] {
+    holds_two_texts_in_an_array value{{"a", ""}};
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(value);
+}());
 
 static_assert(a_path_reads_an_element_of_a_std_array());
 
@@ -199,10 +202,24 @@ static_assert(a_path_goes_through_an_optional());
 
 // A variant is its index and the item of its alternative. The compiler runs the round trip and every cut for
 // each alternative.
-static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::uint8_t{200}, {true, 1.5}}));
-static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::string{"ab"}, {}}));
-static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{point{-1, 2}, {false}}));
-static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_variants{std::monostate{}, {}}));
+// Each value is a named local: gcc 15 gives no constant expression for a temporary that holds a std::string or a
+// std::variant and stands inside the static_assert.
+static_assert([] {
+    holds_variants value{std::uint8_t{200}, {true, 1.5}};
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(value);
+}());
+static_assert([] {
+    holds_variants value{std::string{"ab"}, {}};
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(value);
+}());
+static_assert([] {
+    holds_variants value{point{-1, 2}, {false}};
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(value);
+}());
+static_assert([] {
+    holds_variants value{std::monostate{}, {}};
+    return the_struct_comes_back_and_every_cut_fails_in_both_modes(value);
+}());
 
 // The declaration says that both modes refuse an index that the type does not have, because the index
 // selects the read that runs. The message comes from a variant of four alternatives.

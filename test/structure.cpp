@@ -510,7 +510,12 @@ static_assert(it_comes_back_and_every_cut_fails(some_tagged_structs()));
 static_assert(it_comes_back_and_every_cut_fails(every_scalar{}));
 #endif
 static_assert(it_comes_back_and_every_cut_fails(texts_and_optionals{}));
-static_assert(it_comes_back_and_every_cut_fails(std::vector<inner_with_a_tag>{{5, {{"d"}}}, {6, {{"e"}}}}));
+// The value is a named local: gcc 15 gives no constant expression for a temporary std::vector inside the
+// static_assert.
+static_assert([] {
+    std::vector<inner_with_a_tag> value{{5, {{"d"}}}, {6, {{"e"}}}};
+    return it_comes_back_and_every_cut_fails(value);
+}());
 
 // A view of a text and a view of bytes point into the bytes of the input, so the round trip compares what they
 // point at; after a cut both are empty. A view of a text into bytes of the type std::byte is no constant
