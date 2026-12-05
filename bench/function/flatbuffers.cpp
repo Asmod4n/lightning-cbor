@@ -11,7 +11,11 @@
 // flatbuffers_vector_of_structs: one message holds 1000 records as a vector of structs, the form in which
 //   FlatBuffers reads with no step for each record; no Verifier. The row reads the same count of records.
 // flatbuffers_vector_one_field and schema_trusted_one_field_of_each: only the count of each record is read and
-//   added; cbor::schema has no read of one member yet, so its row decodes the record and takes the member.
+//   added; the row of cbor::schema decodes the record and takes the member.
+// schema_one_field_by_path and schema_unverified_one_field_by_path: the count of each record through at_path.
+// schema_vector_walk and schema_vector_unverified_walk: one message of cbor::schema holds 1000 records, and a
+//   path with a wildcard gives each record to a function; the two rows with one_field give only the count.
+// flatbuffers_vector_of_structs_verified: the vector of structs after its Verifier accepted the message.
 // The header of the FlatBuffers record is made by flatc from bench/function/record.fbs into bench/generated/.
 // g++ reports a possible null pointer in a function of the FlatBuffers header where that function is inlined
 // into this file, and the bench builds with that warning as an error.
@@ -223,6 +227,137 @@ void schema_trusted_one_field_of_each(benchmark::State &state)
     }
 }
 
+// One member of each record, read through its path with no decode of the record.
+template <class Read> void read_one_member_of_each_record(benchmark::State &state, Read read)
+{
+    const input<std::byte> &in = schema_input();
+    for (auto _ : state) {
+        std::uint64_t sum = 0;
+        std::span<const std::byte> rest{in.bytes};
+        while (!rest.empty()) {
+            std::uint32_t count = 0;
+            if (!read(rest.first(in.size_of_a_message), count)) [[unlikely]]
+                throw std::logic_error("bench: a record was refused");
+            sum += count;
+            rest = rest.subspan(in.size_of_a_message);
+        }
+        benchmark::DoNotOptimize(sum);
+    }
+}
+void schema_one_field_by_path(benchmark::State &state)
+{
+    read_one_member_of_each_record(state, [](std::span<const std::byte> from, std::uint32_t &count) {
+        auto r = cbor::schema::at_path<record, "$.count">(from, count);
+        return static_cast<bool>(r);
+    });
+}
+void schema_unverified_one_field_by_path(benchmark::State &state)
+{
+    read_one_member_of_each_record(state, [](std::span<const std::byte> from, std::uint32_t &count) {
+        auto r = cbor::schema::unverified_at_path<record, "$.count">(from, count);
+        return static_cast<bool>(r);
+    });
+}
+
+// The form of cbor::schema that matches the vector of structs: one message holds 1000 records.
+struct records_in_one_message {
+    static constexpr cbor::tag tag{2003};
+    std::vector<record> records;
+};
+
+const input<std::byte> &schema_vector_input()
+{
+    static const input<std::byte> made = [] {
+        input<std::byte> in;
+        for (std::size_t first = 0; first < records(); first += records_of_a_vector) {
+            records_in_one_message message;
+            for (std::size_t i = first; i < first + records_of_a_vector; ++i)
+                message.records.push_back(the_record(static_cast<std::uint32_t>(i)));
+            const std::size_t size_before = in.bytes.size();
+            cbor::schema::encode(in.bytes, message);
+            if (in.size_of_a_message == 0)
+                in.size_of_a_message = in.bytes.size() - size_before;
+            if (in.bytes.size() - size_before != in.size_of_a_message)
+                throw std::logic_error("bench: the messages of cbor::schema do not have one size");
+        }
+        return in;
+    }();
+    return made;
+}
+
+template <class Walk> void walk_each_message(benchmark::State &state, Walk walk)
+{
+    const input<std::byte> &in = schema_vector_input();
+    for (auto _ : state) {
+        std::span<const std::byte> rest{in.bytes};
+        while (!rest.empty()) {
+            if (!walk(rest.first(in.size_of_a_message))) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            rest = rest.subspan(in.size_of_a_message);
+        }
+    }
+    state.counters["bytes_of_a_record"] = static_cast<double>(in.size_of_a_message) / records_of_a_vector;
+}
+void schema_vector_walk(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*]">(message, [](const record &row) {
+            record value = row;
+            benchmark::DoNotOptimize(value);
+        });
+        return static_cast<bool>(r);
+    });
+}
+void schema_vector_unverified_walk(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [](const record &row) {
+            record value = row;
+            benchmark::DoNotOptimize(value);
+        });
+        return static_cast<bool>(r);
+    });
+}
+void schema_vector_walk_one_field(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        std::uint64_t sum = 0;
+        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*].count">(message, [&](std::uint32_t count) { sum += count; });
+        benchmark::DoNotOptimize(sum);
+        return static_cast<bool>(r);
+    });
+}
+void schema_vector_unverified_walk_one_field(benchmark::State &state)
+{
+    walk_each_message(state, [](std::span<const std::byte> message) {
+        std::uint64_t sum = 0;
+        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*].count">(message, [&](std::uint32_t count) { sum += count; });
+        benchmark::DoNotOptimize(sum);
+        return static_cast<bool>(r);
+    });
+}
+
+// The vector of structs after its Verifier accepted the message.
+void flatbuffers_vector_of_structs_verified(benchmark::State &state)
+{
+    const input<std::uint8_t> &in = vector_input();
+    record value{};
+    for (auto _ : state) {
+        std::span<const std::uint8_t> rest{in.bytes};
+        while (!rest.empty()) {
+            flatbuffers::Verifier verifier{rest.data(), in.size_of_a_message};
+            if (!verifier.VerifyBuffer<bench_of_flatbuffers::Records>(nullptr)) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            const auto *rows = flatbuffers::GetRoot<bench_of_flatbuffers::Records>(rest.data())->records();
+            for (const bench_of_flatbuffers::RecordStruct *row : *rows) {
+                take(*row, value);
+                benchmark::DoNotOptimize(value);
+            }
+            rest = rest.subspan(in.size_of_a_message);
+        }
+    }
+}
+
 void schema_decode(benchmark::State &state)
 {
     read_each_record(state, schema_input(), [](std::span<const std::byte> from, record &to) {
@@ -275,6 +410,13 @@ void flatbuffers_struct(benchmark::State &state)
 BENCHMARK(flatbuffers_vector_of_structs);
 BENCHMARK(flatbuffers_vector_one_field);
 BENCHMARK(schema_trusted_one_field_of_each);
+BENCHMARK(schema_one_field_by_path);
+BENCHMARK(schema_unverified_one_field_by_path);
+BENCHMARK(flatbuffers_vector_of_structs_verified);
+BENCHMARK(schema_vector_walk);
+BENCHMARK(schema_vector_unverified_walk);
+BENCHMARK(schema_vector_walk_one_field);
+BENCHMARK(schema_vector_unverified_walk_one_field);
 BENCHMARK(schema_decode);
 BENCHMARK(schema_unverified_decode);
 BENCHMARK(flatbuffers_table_verified);
