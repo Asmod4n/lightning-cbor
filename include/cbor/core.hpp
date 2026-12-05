@@ -1484,9 +1484,26 @@ template <byte B, class A> struct growing_sink {
     bool has_a_date_that_is_no_date = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
-        destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+        if constexpr (std::same_as<std::ranges::range_value_t<R>, B>) {
+            destination.append_range(bytes);
+        } else {
+            if consteval {
+                destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+            } else {
+                if constexpr (std::same_as<B, std::byte>)
+                    destination.append_range(std::as_bytes(std::span{bytes}));
+                else
+                    destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+            }
+        }
     }
     constexpr void put_head(const shortest_head &head) { put(head.used()); }
+    constexpr std::span<B> room_for(std::size_t count)
+    {
+        const std::size_t size_before = destination.size();
+        destination.resize(size_before + count);
+        return std::span{destination}.subspan(size_before);
+    }
 };
 
 // A sink that gathers small pieces in a block of a fixed size and appends the block to the std::vector when it
@@ -1568,6 +1585,16 @@ template <byte B> struct fixed_sink {
         std::ranges::transform(bytes, destination.subspan(size).begin(),
                                [](auto from) { return static_cast<B>(from); });
         size += std::ranges::size(bytes);
+    }
+    constexpr std::span<B> room_for(std::size_t count) noexcept
+    {
+        if (is_too_small || the_room_is_less_than(count, destination.size(), size)) [[unlikely]] {
+            is_too_small = true;
+            return {};
+        }
+        const std::span<B> room = destination.subspan(size, count);
+        size += count;
+        return room;
     }
     constexpr void put_head(const shortest_head &head) noexcept
     {

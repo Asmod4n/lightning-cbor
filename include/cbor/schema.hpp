@@ -1483,12 +1483,28 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
     }
 }
 
+template <class S, class T>
+    requires has_a_fixed_size<T>
+constexpr void put_the_item_of_fixed_size(S &sink, const T &value)
+{
+    constexpr std::size_t size = encoded_size_of<T>();
+    if constexpr (requires {
+                      { sink.room_for(size) } -> std::same_as<std::span<std::byte>>;
+                  }) {
+        const std::span<std::byte> room = sink.room_for(size);
+        if (room.size() == size) [[likely]]
+            store<T, 0>(room.template first<size>(), value);
+    } else {
+        sink.put(encoded(value));
+    }
+}
+
 // The caller has checked that the size of the whole message is a uint32, so each count and each offset
 // inside it is one too.
 template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 {
     if constexpr (has_a_fixed_size<T>) {
-        sink.put(encoded(value));
+        put_the_item_of_fixed_size(sink, value);
     } else if constexpr (string<T>) {
 #if defined(WITH_UTF8CHECKS)
         if constexpr (is_a_checked_text_string<T>) {
@@ -1551,8 +1567,8 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     } else if constexpr (map_of_fixed_pairs<T>) {
         sink.put(head_in_native_width(major_type::map, saturating_cast<std::uint32_t>(value.size())));
         for (const auto &pair : value) {
-            sink.put(encoded(pair.first));
-            sink.put(encoded(pair.second));
+            put_the_item_of_fixed_size(sink, pair.first);
+            put_the_item_of_fixed_size(sink, pair.second);
         }
     } else if constexpr (map<T>) {
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
@@ -1576,7 +1592,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
             sink.put(count);
             for (const auto &element : value)
-                sink.put(encoded(element));
+                put_the_item_of_fixed_size(sink, element);
         } else {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
             sink.put(count);
@@ -1604,7 +1620,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
             sink.put(count);
             for (const auto &element : value)
-                sink.put(encoded(element));
+                put_the_item_of_fixed_size(sink, element);
         } else {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
             sink.put(count);
