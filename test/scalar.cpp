@@ -121,7 +121,8 @@ TEST_CASE("decode refuses an integer that the type cannot hold")
 TEST_CASE("decode reads each floating-point number of RFC 8949 Appendix A")
 {
     std::size_t rows = 0;
-    for (const example &row : examples_of_appendix_a()) {
+    const std::vector<example> examples = examples_of_appendix_a();
+    for (const example &row : examples) {
         double expected = 0;
         if (!is_a_floating_point_number(row, expected))
             continue;
@@ -136,16 +137,21 @@ TEST_CASE("decode reads each floating-point number of RFC 8949 Appendix A")
         else
             CHECK(bits_of(value) == bits_of(expected));
 
-        // The library writes a number in the width of its type, so only an example of that width comes back
-        // as the same bytes.
+        // The library writes the shortest floating-point encoding that preserves the value (RFC 8949,
+        // section 4.1). The appendix gives Infinity, NaN and -Infinity in three widths; the shortest example
+        // of a value is its preferred form, and every example of the value is written as that one.
+        const std::vector<std::byte> *shortest = &row.encoded;
+        for (const example &other : examples)
+            if (other.diagnostic == row.diagnostic && other.encoded.size() < shortest->size())
+                shortest = &other.encoded;
         std::vector<std::byte> written;
-        if (row.encoded.size() == 1 + sizeof(double) && row.diagnostic != "NaN") {
-            cbor::structs::encode(written, expected);
-            CHECK(written == row.encoded);
-        }
-        if (row.encoded.size() == 1 + sizeof(float) && row.diagnostic != "NaN") {
-            cbor::structs::encode(written, static_cast<float>(expected));
-            CHECK(written == row.encoded);
+        cbor::structs::encode(written, value);
+        CHECK(written == *shortest);
+        const auto narrow = static_cast<float>(value);
+        if (bits_of(static_cast<double>(narrow)) == bits_of(value)) {
+            std::vector<std::byte> of_a_float;
+            cbor::structs::encode(of_a_float, narrow);
+            CHECK(of_a_float == *shortest);
         }
     }
     // 13 numbers with a point, and Infinity, NaN and -Infinity in each of the three widths.

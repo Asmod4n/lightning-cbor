@@ -1267,30 +1267,94 @@ struct shortest_head {
     constexpr std::span<const std::byte> used() const noexcept { return std::span{bytes}.first(size); }
 };
 
+// The head with the shortest argument (RFC 8949, section 3). The count of following bytes comes from the count
+// of bits of the argument with no chain of branches, and the bytes of the argument are stored whole.
 CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type major, std::uint64_t argument) noexcept
 {
+    constexpr unsigned bits_of_a_byte = 8;
+    constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
     const unsigned shifted_major = static_cast<unsigned>(std::to_underlying(major))
                                    << rfc8949::bits_of_additional_information;
+    const auto bits = static_cast<unsigned>(std::bit_width(argument));
+    const unsigned doublings = static_cast<unsigned>(bits > std::numeric_limits<std::uint8_t>::digits) +
+                               static_cast<unsigned>(bits > std::numeric_limits<std::uint16_t>::digits) +
+                               static_cast<unsigned>(bits > std::numeric_limits<std::uint32_t>::digits);
+    const bool stands_in_the_initial_byte = argument < rfc8949::least_information_with_following_bytes;
+    const unsigned information = stands_in_the_initial_byte
+                                     ? static_cast<unsigned>(argument)
+                                     : rfc8949::least_information_with_following_bytes + doublings;
+    const std::uint64_t first_at_the_top = argument << (bits_of_the_argument - (bits_of_a_byte << doublings));
     shortest_head head{};
-    if (argument < rfc8949::least_information_with_following_bytes) {
-        head.bytes.front() = static_cast<std::byte>(shifted_major | argument);
-        head.size = rfc8949::size_of_initial_byte;
-        return head;
+    head.bytes.front() = static_cast<std::byte>(shifted_major | information);
+    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
+                          std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
+                      std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
+    head.size = rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings);
+    return head;
+}
+
+// The bits of a floating-point number in a narrower format, where that format has a number of the same class;
+// zero where it has none. Its caller accepts the bits only where bits_in_a_wider_format gives the number again.
+constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_format from, binary_format to) noexcept
+{
+    const std::uint64_t sign = bits >> (from.bits_of_exponent + from.bits_of_significand);
+    const std::uint64_t exponent = (bits >> from.bits_of_significand) & from.greatest_exponent();
+    const std::uint64_t significand = bits & from.mask_of_significand();
+    const unsigned fewer_bits_of_significand = from.bits_of_significand - to.bits_of_significand;
+    const std::uint64_t narrower_sign = sign << (to.bits_of_exponent + to.bits_of_significand);
+    const std::uint64_t least_exponent_of_a_normal_number = from.bias() - to.bias() + 1;
+    if (exponent == from.greatest_exponent())
+        return narrower_sign | (to.greatest_exponent() << to.bits_of_significand) |
+               (significand >> fewer_bits_of_significand);
+    if (exponent >= least_exponent_of_a_normal_number) {
+        const std::uint64_t narrower_exponent = exponent - (from.bias() - to.bias());
+        if (narrower_exponent >= to.greatest_exponent())
+            return 0;
+        return narrower_sign | (narrower_exponent << to.bits_of_significand) | (significand >> fewer_bits_of_significand);
     }
-    const auto place = [&](const auto &wide) {
-        std::ranges::copy(wide, head.bytes.begin());
-        head.bytes.front() = static_cast<std::byte>(shifted_major | (std::to_integer<unsigned>(wide.front()) &
-                                                                     rfc8949::mask_of_additional_information));
-        head.size = wide.size();
-    };
-    if (std::in_range<std::uint8_t>(argument))
-        place(head_in_native_width(major, static_cast<std::uint8_t>(argument)));
-    else if (std::in_range<std::uint16_t>(argument))
-        place(head_in_native_width(major, static_cast<std::uint16_t>(argument)));
-    else if (std::in_range<std::uint32_t>(argument))
-        place(head_in_native_width(major, static_cast<std::uint32_t>(argument)));
-    else
-        place(head_in_native_width(major, argument));
+    const std::uint64_t places_below_the_normal_numbers = least_exponent_of_a_normal_number - exponent;
+    if (exponent == 0 || places_below_the_normal_numbers > to.bits_of_significand)
+        return narrower_sign;
+    const std::uint64_t with_the_leading_one = (std::uint64_t{1} << from.bits_of_significand) | significand;
+    return narrower_sign | ((with_the_leading_one >> fewer_bits_of_significand) >> places_below_the_normal_numbers);
+}
+
+// The shortest floating-point encoding that preserves the value (RFC 8949, section 4.1). A number with a bit
+// in the part of its significand that a narrower format drops keeps its width after one test of those bits.
+CBOR_ALWAYS_INLINE constexpr shortest_head float_in_shortest_form(std::uint64_t bits_of_double_precision) noexcept
+{
+    constexpr unsigned bits_of_a_byte = 8;
+    constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
+    constexpr std::uint64_t dropped_by_single_precision =
+        (std::uint64_t{1} << (binary64.bits_of_significand - binary32.bits_of_significand)) - 1;
+    constexpr std::uint64_t dropped_by_half_precision =
+        (std::uint64_t{1} << (binary32.bits_of_significand - binary16.bits_of_significand)) - 1;
+    std::uint64_t bits = bits_of_double_precision;
+    unsigned information = rfc8949::information_of_double_precision;
+    unsigned bytes_of_the_number = sizeof(std::uint64_t);
+    if ((bits & dropped_by_single_precision) == 0) {
+        const std::uint64_t single = bits_in_a_narrower_format(bits, binary64, binary32);
+        if (bits_in_a_wider_format(single, binary32, binary64) == bits) {
+            bits = single;
+            information = rfc8949::information_of_single_precision;
+            bytes_of_the_number = sizeof(std::uint32_t);
+            const std::uint64_t half = bits_in_a_narrower_format(single, binary32, binary16);
+            if ((single & dropped_by_half_precision) == 0 && bits_in_a_wider_format(half, binary16, binary32) == single) {
+                bits = half;
+                information = rfc8949::information_of_half_precision;
+                bytes_of_the_number = sizeof(std::uint16_t);
+            }
+        }
+    }
+    const std::uint64_t first_at_the_top = bits << (bits_of_the_argument - bits_of_a_byte * bytes_of_the_number);
+    shortest_head head{};
+    head.bytes.front() = static_cast<std::byte>(
+        (static_cast<unsigned>(std::to_underlying(major_type::simple_or_float)) << rfc8949::bits_of_additional_information) |
+        information);
+    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
+                          std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
+                      std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
+    head.size = rfc8949::size_of_initial_byte + bytes_of_the_number;
     return head;
 }
 
@@ -1342,6 +1406,59 @@ template <byte B, class A> struct growing_sink {
     {
         destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
     }
+    constexpr void put_head(const shortest_head &head) { put(head.used()); }
+};
+
+// A sink that gathers small pieces in a block of a fixed size and appends the block to the std::vector when it
+// is full, so that a head costs one store into the block and no growth of the std::vector. Its user calls
+// flush() before it reads the std::vector.
+inline constexpr std::size_t size_of_the_block_of_a_sink = 256;
+
+// Copies bytes of one byte type to the start of bytes of another: one copy of the whole at run time, and one
+// cast for each byte where the compiler evaluates it.
+template <byte To, byte From> constexpr void copy_as(std::span<const From> from, std::span<To> to) noexcept
+{
+    if consteval {
+        std::ranges::transform(from, to.begin(), [](From one) { return static_cast<To>(one); });
+    } else {
+        std::ranges::copy(view_as<To>(from), to.begin());
+    }
+}
+template <byte B, class A> struct blocked_sink {
+    std::vector<B, A> &destination;
+    std::array<B, size_of_the_block_of_a_sink> block{};
+    std::size_t held = 0;
+    bool has_invalid_utf8 = false;
+    bool has_a_variant_with_no_value = false;
+    bool has_a_date_that_is_no_date = false;
+    constexpr void flush()
+    {
+        destination.append_range(std::span{block}.first(held));
+        held = 0;
+    }
+    constexpr void put_head(const shortest_head &head)
+    {
+        if (held > block.size() - head.bytes.size()) [[unlikely]]
+            flush();
+        copy_as(std::span<const std::byte>{head.bytes}, std::span{block}.subspan(held));
+        held += head.size;
+    }
+    template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
+    {
+        const std::size_t count = std::ranges::size(bytes);
+        if (count > block.size() - held) [[unlikely]] {
+            flush();
+            if (count > block.size()) {
+                destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+                return;
+            }
+        }
+        if constexpr (byte<std::ranges::range_value_t<R>>)
+            copy_as(std::span<const std::ranges::range_value_t<R>>{bytes}, std::span{block}.subspan(held));
+        else
+            std::ranges::transform(bytes, std::span{block}.subspan(held).begin(), [](auto from) { return static_cast<B>(from); });
+        held += count;
+    }
 };
 
 template <byte B> struct fixed_sink {
@@ -1361,22 +1478,45 @@ template <byte B> struct fixed_sink {
                                [](auto from) { return static_cast<B>(from); });
         size += std::ranges::size(bytes);
     }
+    constexpr void put_head(const shortest_head &head) noexcept
+    {
+        if (is_too_small || destination.size() - size < head.bytes.size()) [[unlikely]] {
+            put(head.used());
+            return;
+        }
+        std::ranges::transform(head.bytes, destination.subspan(size).begin(),
+                               [](std::byte from) { return static_cast<B>(from); });
+        size += head.size;
+    }
 };
 
 template <class S, scalar T> constexpr void append(S &sink, const T &value)
 {
-    sink.put(data_item_of(value));
+    if constexpr (unsigned_integer<T>) {
+        sink.put_head(head_in_shortest_form(major_type::unsigned_integer, value));
+    } else if constexpr (signed_integer<T>) {
+        using argument = std::make_unsigned_t<T>;
+        const bool is_negative = value < 0;
+        sink.put_head(head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer,
+                                            static_cast<argument>(is_negative ? ~value : value)));
+    } else if constexpr (std::same_as<T, double>) {
+        sink.put_head(float_in_shortest_form(std::bit_cast<std::uint64_t>(value)));
+    } else if constexpr (std::same_as<T, float>) {
+        sink.put_head(float_in_shortest_form(bits_in_a_wider_format(std::bit_cast<std::uint32_t>(value), binary32, binary64)));
+    } else {
+        sink.put(data_item_of(value));
+    }
 }
 
 template <class S, enumeration T> constexpr void append(S &sink, const T &value)
 {
-    sink.put(data_item_of(std::to_underlying(value)));
+    append(sink, std::to_underlying(value));
 }
 
 template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds &value)
 {
     sink.put(head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time).used());
-    sink.put(data_item_of(std::int64_t{value.time_since_epoch().count()}));
+    append(sink, std::int64_t{value.time_since_epoch().count()});
 }
 
 // Writes tag 1001 or 1002 with a map: key 1 with the whole seconds, and for a type finer than a second the key
@@ -1395,7 +1535,7 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
     sink.put(head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).used());
     sink.put(head_in_shortest_form(major_type::map, has_a_fraction ? 2U : 1U).used());
     sink.put(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used());
-    sink.put(data_item_of(std::int64_t{std::chrono::floor<std::chrono::seconds>(since).count()}));
+    append(sink, std::int64_t{std::chrono::floor<std::chrono::seconds>(since).count()});
     if constexpr (!std::same_as<D, std::chrono::seconds>) {
         D fraction = since % one_second;
         if (fraction < D::zero())
@@ -1403,8 +1543,8 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
         constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
             std::views::iota(0U) | std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
         sink.put(head_in_shortest_form(major_type::negative_integer, digits - 1).used());
-        sink.put(data_item_of(static_cast<std::uint32_t>(
-            std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1))));
+        append(sink, static_cast<std::uint32_t>(
+                         std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1)));
     }
 }
 
@@ -1415,7 +1555,7 @@ template <class S> constexpr void append(S &sink, const std::chrono::year_month_
         return;
     }
     sink.put(head_in_shortest_form(major_type::tag, tag_of_the_days_since_the_epoch).used());
-    sink.put(data_item_of(saturating_days(std::chrono::sys_days{value}.time_since_epoch().count())));
+    append(sink, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
 }
 
 template <class S, string T> constexpr void append(S &sink, const T &value)

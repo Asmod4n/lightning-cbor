@@ -239,24 +239,31 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
     return at;
 }
 
-template <class S, class M> constexpr void append_member(S &sink, std::string_view name, const M &value)
+template <structure T> inline constexpr auto order_of_the_keys = members_in_the_order_of_their_keys<T>();
+
+// The key of member I as it stands on the wire: the head of a text string of the length of the name, and the
+// name. The compiler makes it once, so the write of a key is one copy of a known size.
+template <structure T, std::size_t I>
+inline constexpr auto key_on_the_wire = [] {
+    constexpr shortest_head head = head_in_shortest_form(major_type::text_string, size_of_the_name<T, I>);
+    std::array<std::byte, head.size + size_of_the_name<T, I>> bytes{};
+    std::ranges::copy(head.used(), bytes.begin());
+    std::ranges::copy(name_in_bytes<T, I, std::byte>, std::span{bytes}.subspan(head.size).begin());
+    return bytes;
+}();
+
+template <class S, structure T, std::size_t I> constexpr void append_the_member(S &sink, const T &value)
 {
-    if constexpr (is_an_optional<M>) {
-        if (value) {
-            append(sink, name);
-            append(sink, *value);
+    const auto &one = member<I>(value);
+    if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>) {
+        if (one) {
+            sink.put(key_on_the_wire<T, I>);
+            append(sink, *one);
         }
     } else {
-        append(sink, name);
-        append(sink, value);
+        sink.put(key_on_the_wire<T, I>);
+        append(sink, one);
     }
-}
-
-template <class S, structure T, std::size_t... I>
-constexpr void append_the_member_at(S &sink, std::size_t which, std::string_view name, const T &value,
-                                    std::index_sequence<I...>)
-{
-    static_cast<void>(((which == I ? (append_member(sink, name, member<I>(value)), true) : false) || ...));
 }
 
 template <structure T, std::size_t... I>
@@ -275,13 +282,12 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
 {
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
-    constexpr auto names = names_of_members<T>();
-    constexpr auto order = members_in_the_order_of_their_keys<T>();
     if constexpr (struct_that_names_a_tag<T>)
         sink.put(head_in_shortest_form(major_type::tag, tag_number_of_the_struct<T>()).used());
     sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
-    for (const std::size_t which : order)
-        append_the_member_at(sink, which, std::span{names}[which], value, indices);
+    [&]<std::size_t... K>(std::index_sequence<K...>) {
+        (append_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
+    }(indices);
 }
 
 // An alternative of a std::variant that its tag selects: a struct that names a tag, a cbor::tagged_item, or a
@@ -537,8 +543,10 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
     return detail::decode_into_owning(std::move(encoded), value);
 }
 
-/// Writes `value` to the start of `destination` as one data item. An integer and a floating-point number
-/// are written in the width of their type, and a length in its shortest form. It throws `std::invalid_argument`
+/// Writes `value` to the start of `destination` as one data item in the preferred serialization of RFC 8949,
+/// section 4.1: an integer, a length and a floating-point number in the shortest form that keeps the value. So
+/// the size of the item depends on the value; a number takes at most the bytes of its type and one more. It
+/// throws `std::invalid_argument`
 /// for a `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value.
 template <byte B, std::size_t N, detail::data_item T>
@@ -557,15 +565,17 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
     return {sink.size, errc{}};
 }
 
-/// Appends `value` to `destination` as one data item. An integer and a floating-point number are written in
-/// the width of their type, and a length in its shortest form. It throws `std::invalid_argument` for a
+/// Appends `value` to `destination` as one data item in the preferred serialization of RFC 8949, section 4.1:
+/// an integer, a length and a floating-point number in the shortest form that keeps the value. So the size of
+/// the item depends on the value. It throws `std::invalid_argument` for a
 /// `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value; `destination` then holds what it held before.
 template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
     const std::size_t size_before = destination.size();
-    detail::growing_sink<B, A> sink{destination};
+    detail::blocked_sink<B, A> sink{destination};
     detail::append(sink, value);
+    sink.flush();
     if (sink.has_invalid_utf8) [[unlikely]] {
         destination.resize(size_before);
         detail::throw_invalid_argument(detail::text_is_not_utf8);

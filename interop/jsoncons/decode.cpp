@@ -49,7 +49,6 @@ std::string neutral_without_its_semantic_tag(const jsoncons::ojson &value)
     case jsoncons::json_type::uint64:
         return std::format("{{\"int\": \"{}\"}}", value.as<std::uint64_t>());
     case jsoncons::json_type::float16:
-        return std::format("{{\"float16\": \"{:04x}\"}}", jsoncons::binary::encode_half(value.as_double()));
     case jsoncons::json_type::float64:
         return std::format("{{\"float\": \"{:016x}\"}}", std::bit_cast<std::uint64_t>(value.as_double()));
     case jsoncons::json_type::string:

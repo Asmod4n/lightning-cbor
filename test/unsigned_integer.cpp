@@ -22,7 +22,7 @@ template <class T> constexpr bool the_value_comes_back(T value)
     auto written = cbor::structs::encode(std::span{encoded}, value);
     T decoded{};
     auto read = cbor::structs::decode(encoded, decoded);
-    return written && read && decoded == value && read.offset == encoded.size();
+    return written && read && decoded == value && read.offset == written.size;
 }
 
 // Every cut of an encoded integer is read at compile time: each one must give unexpected_end and read no
@@ -33,7 +33,7 @@ template <class T> constexpr bool every_cut_is_an_unexpected_end(T value)
     auto written = cbor::structs::encode(std::span{encoded}, value);
     if (!written)
         return false;
-    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+    for (std::size_t kept = 0; kept < written.size; ++kept) {
         T decoded = value;
         auto read = cbor::structs::decode(std::span{encoded}.first(kept), decoded);
         if (read || read.ec != cbor::errc::unexpected_end || read.offset != kept || decoded != T{})
