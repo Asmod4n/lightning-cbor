@@ -78,7 +78,7 @@ concept schema_floating = floating_point<T> || schema_float16<T>;
 
 template <class T>
 concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
-                      schema_enumeration<T>;
+                      undefined<T> || schema_enumeration<T>;
 
 // Every struct and every class names a tag. A type with no tag does not compile where its tag number is read.
 template <class T>
@@ -403,7 +403,7 @@ template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept
 {
-    if constexpr (boolean<T> || schema_null<T>)
+    if constexpr (boolean<T> || schema_null<T> || undefined<T>)
         return rfc8949::size_of_initial_byte;
     else if constexpr (schema_leaf<T>)
         return rfc8949::size_of_initial_byte + sizeof(T);
@@ -508,6 +508,8 @@ template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
 {
     if constexpr (schema_null<T>)
         return to_uint8(data_item_of(nullptr).front());
+    else if constexpr (undefined<T>)
+        return to_uint8(data_item_of(cbor::undefined).front());
     else if constexpr (schema_float16<T>)
         return to_uint8(head_in_native_width(major_type::simple_or_float, std::uint16_t{0}).front());
     else
@@ -640,7 +642,7 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
             std::chrono::days{std::clamp(std::int64_t{days}, least_days_of_a_date, greatest_days_of_a_date)}}};
     } else if constexpr (boolean<T>) {
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
-    } else if constexpr (schema_null<T>) {
+    } else if constexpr (schema_null<T> || undefined<T>) {
         value = T{};
     } else if constexpr (typed_std_array<T>) {
         copy_the_elements_from(

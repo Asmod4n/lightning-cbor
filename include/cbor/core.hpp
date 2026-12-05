@@ -79,6 +79,15 @@ struct tag {
     constexpr bool operator==(const tag &) const = default;
 };
 
+/// The simple value undefined (RFC 8949, section 3.3). A destination of this type takes the item where a peer
+/// sends undefined, and takes no other item; no other type takes undefined.
+struct undefined_t {
+    constexpr bool operator==(const undefined_t &) const = default;
+};
+
+/// The one value of `cbor::undefined_t`, as `std::nullopt` is the one value of `std::nullopt_t`.
+inline constexpr undefined_t undefined{};
+
 
 namespace detail
 {
@@ -162,10 +171,13 @@ template <class T>
 concept null = std::same_as<T, std::nullptr_t>;
 
 template <class T>
+concept undefined = std::same_as<T, undefined_t>;
+
+template <class T>
 concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 
 template <class T>
-concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || floating_point<T>;
+concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> || floating_point<T>;
 
 template <class T>
 concept enumeration_with_a_fixed_underlying_type = std::is_enum_v<T> && requires { T{0}; } && !std::same_as<T, std::byte>;
@@ -247,7 +259,7 @@ concept map = requires(T &value, typename T::key_type key) {
 };
 
 template <class T>
-concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T>;
+concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T> && !undefined<T>;
 
 template <class T>
 concept container = array<T> || map<T> || structure<T>;
@@ -343,6 +355,10 @@ template <boolean T> constexpr bool takes(const head &found) noexcept
 template <null T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::simple_or_float && found.information == rfc8949::information_of_null;
+}
+template <undefined T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::simple_or_float && found.information == rfc8949::information_of_undefined;
 }
 template <floating_point T> constexpr bool takes(const head &found) noexcept
 {
@@ -583,6 +599,15 @@ template <byte B, null T> constexpr cursor<B> read(cursor<B> at, T &value) noexc
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     value = nullptr;
+    return next;
+}
+
+template <byte B, undefined T> constexpr cursor<B> read(cursor<B> at, T &) noexcept
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
     return next;
 }
 
@@ -1385,6 +1410,11 @@ template <boolean T> constexpr auto data_item_of(T value) noexcept
 template <null T> constexpr auto data_item_of(T) noexcept
 {
     return simple_value(rfc8949::information_of_null);
+}
+
+template <undefined T> constexpr auto data_item_of(T) noexcept
+{
+    return simple_value(rfc8949::information_of_undefined);
 }
 
 constexpr auto data_item_of(float value) noexcept

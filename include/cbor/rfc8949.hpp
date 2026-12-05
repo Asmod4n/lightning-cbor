@@ -28,6 +28,7 @@ inline constexpr std::uint8_t information_of_indefinite_length = 31;
 inline constexpr std::uint8_t information_of_false = 20;
 inline constexpr std::uint8_t information_of_true = 21;
 inline constexpr std::uint8_t information_of_null = 22;
+inline constexpr std::uint8_t information_of_undefined = 23;
 inline constexpr std::uint8_t information_of_half_precision = 25;
 inline constexpr std::uint8_t information_of_single_precision = 26;
 inline constexpr std::uint8_t information_of_double_precision = 27;
