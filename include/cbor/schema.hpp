@@ -2241,7 +2241,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
 template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {
 };
 template <class Current, path_expression Path, std::size_t K>
-    requires(K == Path.count)
+    requires(K == Path.count && has_a_fixed_size<Current>)
 struct item_at_the_path<Current, Path, K> : std::type_identity<Current> {
     static constexpr std::size_t place = 0;
 };
@@ -2250,7 +2250,8 @@ inline constexpr std::size_t index_of_the_member_at_the_segment =
     index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
 template <structure Current, path_expression Path, std::size_t K>
     requires(K < Path.count && Path.segments[K].is_a_name &&
-             index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> && requires {
+             index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> &&
+             has_a_fixed_size<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>> && requires {
                  typename item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>,
                                            Path, K + 1>::type;
              })
@@ -2274,6 +2275,34 @@ struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K
 
 template <class T, auto Path>
 concept names_an_item_of_fixed_place = requires { typename item_at_the_path<T, Path, 0>::type; };
+
+// Gives to `give` the heads that the checked read of the path compares: of each struct and std::array on the
+// way, and every head of the item that the path names. `At` is the place of the Current. It stops at the first
+// call that gives false.
+template <class Current, path_expression Path, std::size_t K, std::size_t At, class Give>
+constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
+{
+    if constexpr (K == Path.count) {
+        return visit_the_layout<Current, At>(give);
+    } else if constexpr (structure<Current>) {
+        constexpr std::size_t I = index_of_the_member_at_the_segment<Current, Path, K>;
+        if constexpr (struct_with_a_tag<Current>) {
+            if (!give(tag_head_with<tag_number_of<Current>()>{}, place_at<At>{}))
+                return false;
+        }
+        if (!give(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<At + size_of_the_tag_head_of<Current>()>{}))
+            return false;
+        return visit_the_heads_on_the_way<type_of_member<I, Current>, Path, K + 1,
+                                          At + offset_of_the_member<Current, I>()>(give);
+    } else {
+        constexpr std::size_t count = std::tuple_size_v<Current>;
+        constexpr std::size_t I = static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count));
+        if (!give(array_of<count>{}, place_at<At>{}))
+            return false;
+        return visit_the_heads_on_the_way<typename Current::value_type, Path, K + 1,
+                                          At + offset_of_the_element<Current, I>()>(give);
+    }
+}
 
 template <class T, path_expression Path, std::size_t N>
 constexpr typename item_at_the_path<T, Path, 0>::type load_the_item_at_the_path(std::span<const std::byte, N> all) noexcept
@@ -2722,6 +2751,53 @@ constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indic
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
                                                                          std::tuple<Indices...>{indices...});
+}
+
+/// Overwrites the one member that `path` names in the `T` at the start of `encoded` with `member`, where the
+/// bytes stand: `cbor::schema::replace_at_path<car, "$.engine.cc">(encoded, cc)`. No other byte changes, and
+/// the bytes keep their size. `path` holds names of members of a fixed size and written indices into a
+/// `std::array` of items, and the member that it names has a fixed size; a path through a text, a
+/// `std::vector`, a `std::optional` or a `std::variant`, and an element of a `std::array` of numbers, do not
+/// compile. `member` has the type of the member exactly. It checks that the fixed part of `T` lies inside
+/// `encoded`, and the heads that the checked read of the same path compares: of each struct and `std::array` on
+/// the way, and of the member; it does not check the other members. After an error nothing was written. After
+/// a success, the offset of the result is the place of the member. It throws `std::invalid_argument` for a
+/// `std::chrono::year_month_day` that is no date of the calendar, and then nothing was written. A `std::span`
+/// of a fixed extent below the size of the fixed part of `T` does not compile.
+template <detail::schema_struct T, path_expression path, byte B, std::size_t N, class V>
+    requires detail::names_an_item_of_fixed_place<T, path> &&
+             std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
+constexpr decode_result replace_at_path(std::span<B, N> encoded, const V &member)
+{
+    constexpr std::size_t size = detail::size_of_the_fixed_part<T>();
+    constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
+    constexpr std::size_t size_of_the_member = detail::encoded_size_of<V>();
+    detail::front_and_rest<B> fixed = detail::split_at(detail::start_at(std::span<const B>{encoded}), size);
+    if (!fixed.rest) [[unlikely]]
+        return {encoded.size(), errc::unexpected_end};
+    detail::heads_are_compared<B, size> heads{fixed.front.template first<size>()};
+    if (!detail::visit_the_heads_on_the_way<T, path, 0, 0>(heads)) [[unlikely]] {
+        detail::first_place_that_fails<detail::heads_are_compared<B, size>> first_wrong_head{heads};
+        detail::visit_the_heads_on_the_way<T, path, 0, 0>(first_wrong_head);
+        return {first_wrong_head.found, errc::incorrect_type};
+    }
+    const std::array<std::byte, size_of_the_member> bytes = detail::encoded(member);
+    const std::span<B, size_of_the_member> at_the_member =
+        encoded.template first<size>().template subspan<place, size_of_the_member>();
+    if constexpr (std::same_as<B, std::byte>)
+        std::ranges::copy(bytes, at_the_member.begin());
+    else
+        std::ranges::transform(bytes, at_the_member.begin(), [](std::byte from) { return static_cast<B>(from); });
+    return {place, errc{}};
+}
+
+/// The same for the bytes of a `std::vector`, which keeps its size.
+template <detail::schema_struct T, path_expression path, byte B, class A, class V>
+    requires detail::names_an_item_of_fixed_place<T, path> &&
+             std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
+constexpr decode_result replace_at_path(std::vector<B, A> &encoded, const V &member)
+{
+    return replace_at_path<T, path>(std::span<B>{encoded}, member);
 }
 
 /// Reads the data item at the start of `encoded` into `destination`, and checks that each member has the type
