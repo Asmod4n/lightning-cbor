@@ -91,14 +91,23 @@ struct input {
     std::size_t messages = 0;
 };
 
-const input &the_input()
+const std::vector<record<std::string_view>> &the_rows()
 {
-    static const input made = [] {
+    static const std::vector<record<std::string_view>> made = [] {
         std::vector<record<std::string_view>> rows;
         for (std::size_t i = 0; i < records_of_a_message; ++i)
             rows.push_back({static_cast<std::uint32_t>(i) * step_of_the_id, "a name of some length",
                             1.5 + static_cast<double>(i), i % 2 == 0, static_cast<std::uint32_t>(i),
                             static_cast<std::uint16_t>(i % kinds)});
+        return rows;
+    }();
+    return made;
+}
+
+const input &the_input()
+{
+    static const input made = [] {
+        const std::vector<record<std::string_view>> &rows = the_rows();
         input in;
         const std::size_t wanted = cold_bytes();
         while (in.bytes.size() < wanted) {
@@ -207,6 +216,23 @@ void glaze_decode_records_string(benchmark::State &state)
                             static_cast<benchmark::IterationCount>(in.messages * records_of_a_message));
 }
 
+// structs_encode_records: cbor::structs::encode of the message of the decode rows, as many times as the buffer
+// of the decode rows holds messages, into one std::vector that keeps its memory.
+void structs_encode_records(benchmark::State &state)
+{
+    const std::vector<record<std::string_view>> &rows = the_rows();
+    const std::size_t messages = the_input().messages;
+    std::vector<char> bytes;
+    bytes.reserve(the_input().bytes.size());
+    for (auto _ : state) {
+        bytes.clear();
+        for (std::size_t i = 0; i < messages; ++i)
+            cbor::structs::encode(bytes, rows);
+        benchmark::DoNotOptimize(bytes.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(messages * records_of_a_message));
+}
+BENCHMARK(structs_encode_records);
 BENCHMARK(structs_decode_records_string);
 BENCHMARK(structs_decode_records_view);
 BENCHMARK(glaze_decode_records_string);
