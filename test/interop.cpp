@@ -280,21 +280,6 @@ TEST_CASE("another library reads the content of each tagged item of what cbor::s
     CHECK(read[3] == nlohmann::json::array({7, 65535}));
 }
 
-// The bytes of an archived struct are one data item that another library reads as the same array.
-TEST_CASE("another library reads the bytes of an archived struct")
-{
-    const cbor::schema::archived<outer> archived{outer{70000, {65535, -128, true}, 1.5, -9000000000}};
-    const std::span<const std::byte> bytes = archived.as_bytes();
-    std::vector<std::uint8_t> encoded(bytes.size());
-    std::ranges::transform(bytes, encoded.begin(), [](std::byte from) { return std::to_integer<std::uint8_t>(from); });
-    const nlohmann::json read = read_by_the_other_library(encoded);
-    REQUIRE(read.is_array());
-    REQUIRE(read.size() == 4);
-    CHECK(read[0] == 70000);
-    CHECK(read[1][1] == -128);
-    CHECK(read[3] == -9000000000);
-}
-
 namespace
 {
 

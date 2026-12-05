@@ -16,7 +16,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <limits>
 #include <numeric>
 #include <ranges>
@@ -2304,127 +2303,10 @@ constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
     }
 }
 
-template <class T, path_expression Path, std::size_t N>
-constexpr typename item_at_the_path<T, Path, 0>::type load_the_item_at_the_path(std::span<const std::byte, N> all) noexcept
-{
-    using item = item_at_the_path<T, Path, 0>;
-    typename item::type loaded{};
-    load<typename item::type, item::place>(all, loaded);
-    return loaded;
-}
-
 }
 
 namespace schema
 {
-
-/// An object whose bytes are the CBOR data item of a `T` of fixed size, as `cbor::schema::encode` writes it.
-/// The write of the object is a copy of its bytes, and the read is one compare of the heads and a copy. A
-/// member is loaded from its place when the program asks for it: `archived.get<"$.engine.cc">()`. The object
-/// always holds the valid encoding of a `T`.
-template <detail::schema_struct_of_fixed_size T> class archived
-{
-    static constexpr std::size_t size = detail::encoded_size_of<T>();
-    std::array<std::byte, size> bytes;
-
-    template <range_of_bytes R, detail::schema_struct_of_fixed_size U>
-    friend constexpr decode_result decode(const R &encoded, archived<U> &destination) noexcept;
-
-  public:
-    /// Holds the encoding of `from`. It throws `std::invalid_argument` for a `std::chrono::year_month_day` in
-    /// `from` that is no date of the calendar.
-    constexpr explicit archived(const T &from) : bytes{detail::encoded(from)} {}
-
-    /// The member that `path` names, loaded from its place. A name selects a member of a struct, and an index
-    /// selects an element of a `std::array`. A path that names no such member does not compile.
-    template <path_expression path>
-        requires detail::names_an_item_of_fixed_place<T, path>
-    CBOR_FLATTEN constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
-    {
-        return detail::load_the_item_at_the_path<T, path>(std::span<const std::byte, size>{bytes});
-    }
-
-    /// Stores `member` at the place of the member that `path` names. A `member` of another type than that
-    /// member does not compile. It throws `std::invalid_argument` for a `std::chrono::year_month_day` that is
-    /// no date of the calendar, and the object then holds what it held before.
-    template <path_expression path, class V>
-        requires detail::names_an_item_of_fixed_place<T, path> &&
-                 std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-    constexpr void set(const V &member)
-    {
-        constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
-        const std::array<std::byte, detail::encoded_size_of<V>()> encoded_member = detail::encoded(member);
-        std::ranges::copy(encoded_member,
-                          std::span<std::byte, size>{bytes}.template subspan<place, detail::encoded_size_of<V>()>().begin());
-    }
-
-    /// Every member, loaded into a `T`.
-    CBOR_FLATTEN constexpr T value() const noexcept
-    {
-        T loaded{};
-        detail::load<T, 0>(std::span<const std::byte, size>{bytes}, loaded);
-        return loaded;
-    }
-
-    /// The bytes of the object: one CBOR data item.
-    constexpr std::span<const std::byte, size> as_bytes() const noexcept
-    {
-        static_assert(sizeof(archived) == size && std::is_trivially_copyable_v<archived>);
-        return std::span<const std::byte, size>{bytes};
-    }
-};
-
-template <detail::schema_struct_of_fixed_size T> class archived_view;
-}
-
-namespace detail
-{
-template <class T>
-constexpr std::expected<schema::archived_view<T>, decode_result>
-view_the_item_at_the_start(std::span<const std::byte> all_bytes) noexcept;
-}
-
-namespace schema
-{
-
-/// A view of the bytes of one CBOR data item of a `T` of fixed size, where they stand: it owns nothing and
-/// copies nothing. A member is loaded from its place when the program asks for it:
-/// `view.get<"$.engine.cc">()`. `cbor::schema::access` makes it from checked bytes, and a
-/// `cbor::schema::archived` converts to it. The bytes must live and stay unchanged as long as the view is used.
-template <detail::schema_struct_of_fixed_size T> class archived_view
-{
-    static constexpr std::size_t size = detail::encoded_size_of<T>();
-    std::span<const std::byte, size> bytes;
-
-    constexpr explicit archived_view(std::span<const std::byte, size> checked) noexcept : bytes{checked} {}
-    template <class U>
-    friend constexpr std::expected<archived_view<U>, decode_result>
-    detail::view_the_item_at_the_start(std::span<const std::byte> all_bytes) noexcept;
-
-  public:
-    constexpr archived_view(const archived<T> &from CBOR_LIFETIMEBOUND) noexcept : bytes{from.as_bytes()} {}
-    archived_view(const archived<T> &&) = delete;
-
-    /// The member that `path` names, loaded from its place. A name selects a member of a struct, and an index
-    /// selects an element of a `std::array`. A path that names no such member does not compile.
-    template <path_expression path>
-        requires detail::names_an_item_of_fixed_place<T, path>
-    CBOR_FLATTEN constexpr typename detail::item_at_the_path<T, path, 0>::type get() const noexcept
-    {
-        return detail::load_the_item_at_the_path<T, path>(bytes);
-    }
-
-    /// Every member, loaded into a `T`.
-    CBOR_FLATTEN constexpr T value() const noexcept
-    {
-        T loaded{};
-        detail::load<T, 0>(bytes, loaded);
-        return loaded;
-    }
-
-    /// The bytes that the view points at: one CBOR data item.
-    constexpr std::span<const std::byte, size> as_bytes() const noexcept { return bytes; }
-};
 
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
 /// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar.
@@ -2800,87 +2682,6 @@ constexpr decode_result replace_at_path(std::vector<B, A> &encoded, const V &mem
     return replace_at_path<T, path>(std::span<B>{encoded}, member);
 }
 
-/// Reads the data item at the start of `encoded` into `destination`, and checks that each member has the type
-/// that `T` states: one compare of the heads and one copy of the bytes. `encoded` may be longer than the item.
-/// After an error, `destination` holds what it held before.
-template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-constexpr decode_result decode(const R &encoded, archived<T> &destination) noexcept
-{
-    using B = std::ranges::range_value_t<R>;
-    constexpr std::size_t size = detail::encoded_size_of<T>();
-    const std::span<const B> all_bytes = detail::bytes_of(encoded);
-    detail::front_and_rest<B> item = detail::split_at(detail::start_at(all_bytes), size);
-    if (!item.rest) [[unlikely]]
-        return {all_bytes.size(), errc::unexpected_end};
-    const std::span<const B, size> all = item.front.template first<size>();
-    if (!detail::the_layout_is_the_one_of<T>(all)) [[unlikely]]
-        return detail::find_the_error_of_the_layout<T>(all);
-    if constexpr (std::same_as<B, std::byte>)
-        std::ranges::copy(all, destination.bytes.begin());
-    else
-        std::ranges::transform(all, destination.bytes.begin(), [](B from) { return static_cast<std::byte>(from); });
-    return {size, errc{}};
-}
-
-/// Writes the bytes of `value` to the start of `destination`.
-template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
-constexpr encode_result encode(std::span<B, N> destination, const archived<T> &value)
-{
-    detail::fixed_sink<B> sink{destination};
-    sink.put(value.as_bytes());
-    if (sink.is_too_small) [[unlikely]]
-        return {0, errc::output_too_small};
-    return {sink.size, errc{}};
-}
-
-/// Appends the bytes of `value` to `destination`.
-template <byte B, class A, detail::schema_struct_of_fixed_size T>
-constexpr void encode(std::vector<B, A> &destination, const archived<T> &value)
-{
-    detail::growing_sink<B, A> sink{destination};
-    sink.put(value.as_bytes());
-}
-
-}
-
-namespace detail
-{
-template <class T>
-CBOR_FLATTEN constexpr std::expected<schema::archived_view<T>, decode_result>
-view_the_item_at_the_start(std::span<const std::byte> all_bytes) noexcept
-{
-    constexpr std::size_t size = encoded_size_of<T>();
-    front_and_rest<std::byte> item = split_at(start_at(all_bytes), size);
-    if (!item.rest) [[unlikely]]
-        return std::unexpected(decode_result{all_bytes.size(), errc::unexpected_end});
-    const std::span<const std::byte, size> all = item.front.template first<size>();
-    if (!the_layout_is_the_one_of<T>(all)) [[unlikely]]
-        return std::unexpected(find_the_error_of_the_layout<T>(all));
-    return schema::archived_view<T>{all};
-}
-}
-
-namespace schema
-{
-
-/// Checks the data item at the start of `encoded` as `decode` checks it for a `T`, and gives a view of its
-/// bytes; nothing is copied. `encoded` may be longer than the item. The error is the one that `decode` gives
-/// for the same bytes. A temporary that owns its bytes does not compile as `encoded`: the view would outlive it.
-template <detail::schema_struct_of_fixed_size T, range_of_bytes R>
-    requires std::same_as<std::ranges::range_value_t<R>, std::byte> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr std::expected<archived_view<T>, decode_result> access(R &encoded CBOR_LIFETIMEBOUND) noexcept
-{
-    return detail::view_the_item_at_the_start<T>(std::span<const std::byte>{encoded});
-}
-
-/// The same check for the bytes that the view `encoded` points at.
-template <detail::schema_struct_of_fixed_size T, range_of_bytes R>
-    requires std::same_as<std::ranges::range_value_t<R>, std::byte> && std::ranges::view<R> &&
-             std::ranges::borrowed_range<R>
-constexpr std::expected<archived_view<T>, decode_result> access(R encoded) noexcept
-{
-    return detail::view_the_item_at_the_start<T>(std::span<const std::byte>{encoded});
-}
 }
 }
 

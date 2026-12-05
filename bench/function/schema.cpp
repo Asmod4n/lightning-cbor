@@ -9,8 +9,6 @@
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
-#include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -106,113 +104,82 @@ void structs_decode(benchmark::State &state)
                      [](std::span<const std::byte> from, record &to) { return cbor::structs::decode(from, to); });
 }
 
-// One arm for each binary: the macro of the build names the object that a record is read into. With no macro
-// it is the struct itself, read by cbor::schema::decode. ARM_ARCHIVED reads into cbor::schema::archived, and
-// ARM_COPY copies the bytes of the record after the same bounds check, with no compare of the heads. ARM_VIEW
-// checks the record with cbor::schema::access and loads from the bytes where they stand.
-#if defined(ARM_COPY)
-constexpr std::size_t size_of_a_record = 3 + 1 + 5 + 9 + 1 + 5 + 3 + 9;
-constexpr std::size_t place_of_the_count = 3 + 1 + 5 + 9 + 1 + 1;
-using object = std::array<std::byte, size_of_a_record>;
-object an_object() { return {}; }
-cbor::decode_result read_into(std::span<const std::byte> from, object &to)
+// change_one_member and change_three_members: give one member (count) or three members (id, count, kind) of each
+// record in a buffer new values, where the bytes stand. A macro of the build chooses how. No macro: the program
+// holds every struct in a std::vector that is filled at run time, changes the struct and encodes it whole.
+// ARM_REPLACE: cbor::schema::replace_at_path, once for each member, with no struct held.
+// ARM_DECODE_AND_ENCODE: cbor::schema::decode into the struct, the change, and cbor::schema::encode back.
+template <std::size_t Members> void change_members(benchmark::State &state)
 {
-    if (from.size() < size_of_a_record) [[unlikely]]
-        return {from.size(), cbor::errc::unexpected_end};
-    std::ranges::copy(from.first<size_of_a_record>(), to.begin());
-    return {size_of_a_record, cbor::errc{}};
-}
-std::uint32_t count_of(const object &from)
-{
-    std::array<std::byte, sizeof(std::uint32_t)> bytes{};
-    std::ranges::copy(std::span{from}.subspan<place_of_the_count, sizeof(std::uint32_t)>(), bytes.begin());
-    return std::byteswap(std::bit_cast<std::uint32_t>(bytes));
-}
-#elif defined(ARM_VIEW)
-using object = cbor::schema::archived_view<record>;
-std::uint32_t count_of(const object &from) { return from.get<"$.count">(); }
-double sum_of_every_member(const object &from)
-{
-    return static_cast<double>(from.get<"$.id">()) + from.get<"$.price">() + (from.get<"$.ok">() ? 1.0 : 0.0) +
-           static_cast<double>(from.get<"$.count">()) + static_cast<double>(from.get<"$.kind">()) +
-           static_cast<double>(from.get<"$.stamp">());
-}
-#elif defined(ARM_ARCHIVED)
-using object = cbor::schema::archived<record>;
-object an_object() { return object{record{}}; }
-cbor::decode_result read_into(std::span<const std::byte> from, object &to) { return cbor::schema::decode(from, to); }
-std::uint32_t count_of(const object &from) { return from.get<"$.count">(); }
-double sum_of_every_member(const object &from)
-{
-    return static_cast<double>(from.get<"$.id">()) + from.get<"$.price">() + (from.get<"$.ok">() ? 1.0 : 0.0) +
-           static_cast<double>(from.get<"$.count">()) + static_cast<double>(from.get<"$.kind">()) +
-           static_cast<double>(from.get<"$.stamp">());
-}
-#else
-using object = record;
-object an_object() { return {}; }
-cbor::decode_result read_into(std::span<const std::byte> from, object &to) { return cbor::schema::decode(from, to); }
-std::uint32_t count_of(const object &from) { return from.count; }
-double sum_of_every_member(const object &from)
-{
-    return static_cast<double>(from.id) + from.price + (from.ok ? 1.0 : 0.0) + static_cast<double>(from.count) +
-           static_cast<double>(from.kind) + static_cast<double>(from.stamp);
-}
-#endif
-
-template <class Use> void read_each_record_into_the_object(benchmark::State &state, Use use)
-{
-    const input &in = schema_input();
-#if !defined(ARM_VIEW)
-    object value = an_object();
+    std::vector<std::byte> bytes = schema_input().bytes;
+    const std::size_t records = schema_input().records;
+    constexpr std::size_t size_of_a_record = 36;
+    if (bytes.size() != records * size_of_a_record)
+        throw std::logic_error("bench: a record has another size");
+    std::uint32_t round = 0;
+    constexpr bool three = Members == 3;
+#if !defined(ARM_REPLACE) && !defined(ARM_DECODE_AND_ENCODE)
+    std::vector<record> held;
+    for (std::size_t i = 0; i < records; ++i)
+        held.push_back(the_record(static_cast<std::uint32_t>(i)));
 #endif
     for (auto _ : state) {
-        std::span<const std::byte> rest{in.bytes};
-        for (std::size_t i = 0; i < in.records; ++i) {
-#if defined(ARM_VIEW)
-            const auto value = cbor::schema::access<record>(rest);
-            if (!value) [[unlikely]]
-                throw std::logic_error("bench: a record did not decode");
-            use(*value);
-            rest = rest.subspan(value->as_bytes().size());
-#else
-            auto r = read_into(rest, value);
+        ++round;
+        for (std::size_t i = 0; i < records; ++i) {
+            const std::span<std::byte, size_of_a_record> one =
+                std::span{bytes}.subspan(i * size_of_a_record).first<size_of_a_record>();
+            const std::uint32_t count = round + static_cast<std::uint32_t>(i);
+            const std::uint32_t id = count * step_of_the_id;
+            const std::uint16_t kind = static_cast<std::uint16_t>(count % kinds);
+#if defined(ARM_REPLACE)
+            auto r = cbor::schema::replace_at_path<record, "$.count">(one, count);
+            if (!r) [[unlikely]]
+                throw std::logic_error("bench: a record was refused");
+            if constexpr (three) {
+                auto of_the_id = cbor::schema::replace_at_path<record, "$.id">(one, id);
+                auto of_the_kind = cbor::schema::replace_at_path<record, "$.kind">(one, kind);
+                if (!of_the_id || !of_the_kind) [[unlikely]]
+                    throw std::logic_error("bench: a record was refused");
+            }
+#elif defined(ARM_DECODE_AND_ENCODE)
+            record value{};
+            auto r = cbor::schema::decode(std::span<const std::byte>{one}, value);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a record did not decode");
-            use(value);
-            rest = rest.subspan(r.offset);
+            value.count = count;
+            if constexpr (three) {
+                value.id = id;
+                value.kind = kind;
+            }
+            auto w = cbor::schema::encode(one, value);
+            if (!w) [[unlikely]]
+                throw std::logic_error("bench: a record was not written");
+#else
+            record &mine = held[i];
+            mine.count = count;
+            if constexpr (three) {
+                mine.id = id;
+                mine.kind = kind;
+            }
+            auto w = cbor::schema::encode(one, mine);
+            if (!w) [[unlikely]]
+                throw std::logic_error("bench: a record was not written");
 #endif
         }
+        benchmark::DoNotOptimize(bytes.data());
     }
-    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(in.records));
-    state.counters["records"] = static_cast<double>(in.records);
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(records));
 }
-
-#if !defined(ARM_VIEW)
-void keep_the_object(benchmark::State &state)
+void change_one_member(benchmark::State &state)
 {
-    read_each_record_into_the_object(state, [](object &value) { benchmark::DoNotOptimize(value); });
+    change_members<1>(state);
 }
-BENCHMARK(keep_the_object);
-#endif
-void use_one_member(benchmark::State &state)
+void change_three_members(benchmark::State &state)
 {
-    read_each_record_into_the_object(state, [](const object &value) {
-        std::uint32_t count = count_of(value);
-        benchmark::DoNotOptimize(count);
-    });
+    change_members<3>(state);
 }
-#if !defined(ARM_COPY)
-void use_every_member(benchmark::State &state)
-{
-    read_each_record_into_the_object(state, [](const object &value) {
-        double sum = sum_of_every_member(value);
-        benchmark::DoNotOptimize(sum);
-    });
-}
-BENCHMARK(use_every_member);
-#endif
-BENCHMARK(use_one_member);
+BENCHMARK(change_three_members);
+BENCHMARK(change_one_member);
 BENCHMARK(schema_decode);
 BENCHMARK(schema_unverified_decode);
 BENCHMARK(structs_decode);
