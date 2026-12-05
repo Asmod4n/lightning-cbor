@@ -2285,8 +2285,16 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr void encode(std::vector<B, A> &destination, const T &value)
 {
-    detail::growing_sink<B, A> sink{destination};
-    sink.put(detail::encoded(value));
+    if constexpr (std::same_as<B, std::byte>) {
+        constexpr std::size_t size = detail::encoded_size_of<T>();
+        detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
+        detail::growing_sink<B, A> sink{destination};
+        detail::store<T, 0>(sink.room_for(size).template first<size>(), value);
+        guard.is_kept = true;
+    } else {
+        detail::growing_sink<B, A> sink{destination};
+        sink.put(detail::encoded(value));
+    }
 }
 
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
