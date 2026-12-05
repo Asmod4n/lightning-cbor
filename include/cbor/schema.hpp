@@ -754,7 +754,7 @@ template <class T, byte B, std::size_t N> constexpr bool the_layout_is_the_one_o
 // Loads the fixed members of T from the fixed part `all`, which starts at `place` of the message. Where
 // the types are checked, it loads nothing when a head or a signed number is not the one that T states.
 template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
-constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, [[maybe_unused]] std::size_t place,
+constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::size_t place,
                                    Report &report) noexcept
 {
     if constexpr (types_are_checked) {
@@ -786,7 +786,7 @@ template <bool types_are_checked, major_type Major, byte B, class Report>
 constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &count, std::span<const B> encoded,
                                                Report &report) noexcept
 {
-    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> item = split_at(std::move(at), size_of_an_offset);
     if (!item.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
@@ -823,7 +823,6 @@ template <bool types_are_checked, byte B, string T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     std::uint32_t length = 0;
-    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
     cursor<B> after_the_head =
         read_a_count_of_four_bytes<types_are_checked, major_type_of<T>>(std::move(at), length, encoded, report);
     if (!after_the_head) [[unlikely]]
@@ -836,7 +835,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 #if defined(WITH_UTF8CHECKS)
     if constexpr (types_are_checked && is_a_checked_text_string<T>) {
         if (!is_valid_utf8(content.front)) [[unlikely]] {
-            report(errc::invalid_utf8, place);
+            report(errc::invalid_utf8, encoded.size() - content.rest.remaining() - length - size_of_an_offset);
             return {};
         }
     }
@@ -880,7 +879,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
 template <bool types_are_checked, byte B, typed_array_element E, class A, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
 {
-    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> tag = split_at(std::move(at), size_of_the_tag_head_of_a_typed_array);
     if (!tag.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
@@ -924,7 +923,7 @@ template <bool types_are_checked, byte B, sequence_of_dynamic_elements T, class 
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     const std::size_t remaining_at_the_start = at.remaining();
-    [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+    const std::size_t place = encoded.size() - remaining_at_the_start;
     front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
     if (!initial.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
@@ -948,7 +947,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         report(errc::unexpected_end, encoded.size());
         return {};
     }
-    [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
+    const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
     std::uint32_t count_of_elements = 0;
     cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
         std::move(table.rest), count_of_elements, encoded, report);
@@ -992,7 +991,7 @@ template <bool types_are_checked, byte B, std::uint64_t Number, class T, class R
 constexpr cursor<B> read_schema(cursor<B> at, tagged_item<Number, T> &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = size_of_the_tag_head_of<tagged_item<Number, T>>();
-    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> head = split_at(std::move(at), size);
     if (!head.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
@@ -1143,10 +1142,10 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 {
     using element_type = typename T::key_type;
     const std::size_t remaining_at_the_start = at.remaining();
-    [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+    const std::size_t place = encoded.size() - remaining_at_the_start;
     value.clear();
     const auto after_the_tag_of_a_set = [&](cursor<B> from) -> cursor<B> {
-        [[maybe_unused]] const std::size_t place_of_the_tag = encoded.size() - from.remaining();
+        const std::size_t place_of_the_tag = encoded.size() - from.remaining();
         front_and_rest<B> tag = split_at(std::move(from), size_of_the_tag_head_of_a_set);
         if (!tag.rest) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
@@ -1221,7 +1220,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         cursor<B> at_the_second_count = after_the_tag_of_a_set(std::move(table.rest));
         if (!at_the_second_count) [[unlikely]]
             return {};
-        [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - at_the_second_count.remaining();
+        const std::size_t place_of_the_second_count = encoded.size() - at_the_second_count.remaining();
         std::uint32_t count_of_elements = 0;
         cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
             std::move(at_the_second_count), count_of_elements, encoded, report);
@@ -1304,7 +1303,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return std::move(content.rest);
     } else {
         const std::size_t remaining_at_the_start = at.remaining();
-        [[maybe_unused]] const std::size_t place = encoded.size() - remaining_at_the_start;
+        const std::size_t place = encoded.size() - remaining_at_the_start;
         front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
         if (!initial.rest) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
@@ -1328,7 +1327,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             report(errc::unexpected_end, encoded.size());
             return {};
         }
-        [[maybe_unused]] const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
+        const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
         std::uint32_t count_of_pairs = 0;
         cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::map>(
             std::move(table.rest), count_of_pairs, encoded, report);
@@ -1376,7 +1375,7 @@ template <bool types_are_checked, byte B, tuple_in_order T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = size_of_the_head_of_a_tuple<T>;
-    [[maybe_unused]] const std::size_t place = encoded.size() - at.remaining();
+    const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> head = split_at(std::move(at), size);
     if (!head.rest) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
