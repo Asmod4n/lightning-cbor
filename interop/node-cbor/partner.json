@@ -1,0 +1,51 @@
+{
+ "library": "hildjj/node-cbor (JavaScript), package node-cbor",
+ "version": [
+  "dpkg-query",
+  "-W",
+  "-f",
+  "${Version}",
+  "node-cbor"
+ ],
+ "decode": [
+  "node",
+  "decode.js"
+ ],
+ "encode": [
+  "node",
+  "encode.js"
+ ],
+ "options": {
+  "decode": {},
+  "encode": {
+   "collapseBigIntegers": "true. JavaScript needs a BigInt for an integer above 2^53. The default writes each BigInt as a bignum of tag 2 or 3, and the cases ask for an integer of major type 0 or 1 (lib/encoder.js, EncodingOptions)"
+  }
+ },
+ "loses": {
+  "float_width": "a JavaScript number is a double, and the decoder gives no width; the encoder chooses the width itself (lib/encoder.js, _pushFloat)",
+  "tag_1_as_a_time": "the decoder turns tag 1 into a Date (README of node-cbor, Supported types)"
+ },
+ "differences": [
+  {
+   "direction": "write",
+   "case": "schema_struct",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder turns tag 69 into a Uint16Array, and the neutral form has no typed array",
+   "source": "README of node-cbor, Supported types, the row of tag 69; lib/tagged.js, TYPED_ARRAY_TAGS"
+  },
+  {
+   "direction": "read",
+   "case": "time_as_a_float_with_no_fraction",
+   "class": "the partner cannot represent it",
+   "reason": "a JavaScript number is the same value with and without a fraction part of zero, and the encoder writes a number with no fraction as an integer",
+   "source": "ECMAScript language specification, the Number type; lib/encoder.js of node-cbor, _pushNumber"
+  },
+  {
+   "direction": "read",
+   "case": "map_with_a_key_twice",
+   "class": "the partner cannot represent it",
+   "reason": "a JavaScript Map and an object hold each key once, and the encoder takes a whole Map or object and has no call that writes one pair",
+   "source": "ECMAScript language specification, Map objects; README of node-cbor, Supported types"
+  }
+ ]
+}

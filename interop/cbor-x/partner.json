@@ -1,0 +1,67 @@
+{
+ "library": "kriszyp/cbor-x (JavaScript), release of npm in /opt/cbor-x, without the native part cbor-extract",
+ "version": [
+  "node",
+  "-p",
+  "require('/opt/cbor-x/package.json').version"
+ ],
+ "decode": [
+  "node",
+  "decode.mjs"
+ ],
+ "encode": [
+  "node",
+  "encode.mjs"
+ ],
+ "options": {
+  "decode": {
+   "useRecords": "false. It is the value of the export decode, which the README names for standard CBOR",
+   "mapsAsObjects": "false. The default gives an object, which holds text keys only and puts keys that are integers first; a Map keeps every key type and the order (README of cbor-x, Options)"
+  },
+  "encode": {
+   "useRecords": "false. It is the value of the export encode, which the README names for standard CBOR",
+   "useTag259ForMaps": "false. A map with a key that is no text needs a Map, and the default writes tag 259 before each Map; the cases hold no tag 259 (README of cbor-x, Options)"
+  }
+ },
+ "loses": {
+  "float_width": "a JavaScript number is a double, and the decoder gives no width; the encoder writes each float as a double (README of cbor-x, 32-bit Float Options)",
+  "tag_1_as_a_time": "the decoder turns tag 1 into a Date (README of cbor-x, List of supported tags for decoding)"
+ },
+ "differences": [
+  {
+   "direction": "write",
+   "case": "time",
+   "class": "the partner acts against the RFC",
+   "reason": "the library writes the time as an integer with an argument of 8 bytes. The decoder gives a BigInt for each integer of 8 bytes, and its function for tag 1 multiplies the BigInt with a number, which throws a TypeError. RFC 8949 section 3.4.2 allows an integer of any width in tag 1",
+   "source": "decode.js of cbor-x 1.6.9, read, case 0x1b, and currentExtensions[1]; README of cbor-x, option int64AsNumber"
+  },
+  {
+   "direction": "write",
+   "case": "schema_struct",
+   "class": "the partner acts against the RFC",
+   "reason": "the struct holds tag 1 with an integer of 8 bytes, which the decoder refuses as in the case time. The decoder also turns tag 69 into a Uint16Array, and the neutral form has no typed array",
+   "source": "decode.js of cbor-x 1.6.9, read, case 0x1b, and currentExtensions[1]; README of cbor-x, List of supported tags for decoding, 69"
+  },
+  {
+   "direction": "read",
+   "case": "float_negative_zero",
+   "class": "the partner cannot represent it",
+   "reason": "the encoder writes each number that is equal to its 32-bit integer as an integer, and -0.0 is equal to 0, so it writes the integer 0",
+   "source": "encode.js of cbor-x 1.6.9, encode, the branch of type number (value >>> 0 === value); README of cbor-x, option alwaysUseFloat"
+  },
+  {
+   "direction": "read",
+   "case": "time_as_a_float_with_no_fraction",
+   "class": "the partner cannot represent it",
+   "reason": "a JavaScript number is the same value with and without a fraction part of zero, and the encoder writes a number with no fraction as an integer",
+   "source": "ECMAScript language specification, the Number type; encode.js of cbor-x 1.6.9, encode, the branch of type number"
+  },
+  {
+   "direction": "read",
+   "case": "map_with_a_key_twice",
+   "class": "the partner cannot represent it",
+   "reason": "a JavaScript Map and an object hold each key once, and the encoder takes a whole Map or object and has no call that writes one pair",
+   "source": "ECMAScript language specification, Map objects; README of cbor-x, Basic Usage"
+  }
+ ]
+}
