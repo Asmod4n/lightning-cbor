@@ -5,6 +5,8 @@
 // structs_decode: cbor::structs::decode of the same record as a map of six text keys, which checks every head,
 //   finds each member by its name and refuses a repeated and a missing key.
 // Each iteration reads every record of a buffer of COLD_BYTES bytes, one after the other, into one value.
+#include "memory_probe.hpp"
+
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -184,6 +186,11 @@ BENCHMARK(schema_decode);
 BENCHMARK(schema_unverified_decode);
 BENCHMARK(structs_decode);
 
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

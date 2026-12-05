@@ -5,6 +5,8 @@
 // decode: cbor::schema::decode, which checks each head. unverified_decode: only the bounds.
 // one_element: cbor::schema::at_path of $.values[500]. encode: cbor::schema::encode into a std::vector that
 // keeps its memory.
+#include "memory_probe.hpp"
+
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
@@ -121,6 +123,11 @@ BENCHMARK(unverified_decode);
 BENCHMARK(one_element);
 BENCHMARK(encode);
 
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

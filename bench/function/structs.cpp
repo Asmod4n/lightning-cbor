@@ -9,6 +9,8 @@
 // ARM_VARIANT_OF_TWO a std::vector of a std::variant with one other alternative before the struct;
 // ARM_VARIANT_OF_EIGHT with seven other alternatives before it, so the struct is the last that is compared.
 // Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again.
+#include "memory_probe.hpp"
+
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 #include <glaze/cbor.hpp>
@@ -211,6 +213,11 @@ BENCHMARK(glaze_decode_records_string);
 BENCHMARK(structs_decode_tagged_records_string);
 BENCHMARK(structs_decode_tagged_records_view);
 
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

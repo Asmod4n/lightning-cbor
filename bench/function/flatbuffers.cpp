@@ -18,6 +18,8 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
+#include "memory_probe.hpp"
+
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #include <record_generated.h>
@@ -280,6 +282,11 @@ BENCHMARK(flatbuffers_table);
 BENCHMARK(flatbuffers_struct_verified);
 BENCHMARK(flatbuffers_struct);
 
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

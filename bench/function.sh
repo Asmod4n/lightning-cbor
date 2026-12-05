@@ -3,7 +3,9 @@
 # Measures the functions of bench/function/<block>.cpp for two commits with g++ and clang++ in podman.
 # The method stands in the state of the repository, topic bench. OTHERS_DIR names a directory with the
 # libraries that a block compares against; it is mounted at /others. FLAGS_OF_B names build flags that only
-# commit b gets, after the flags of both.
+# commit b gets, after the flags of both. ROWS names the rows that run, as a regular expression of Google
+# Benchmark; with no ROWS every row of the block runs. A run ends when each pair of arms has STEADY_PAIRS pairs
+# of starts at one speed of the machine, after ROUND_SECONDS, or after ROUNDS rounds.
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 <commit-a> <commit-b> <block>" >&2; exit 2; }
 commit_a=$1
@@ -17,11 +19,13 @@ root=${CBOR_BUILD_ROOT:-/home/user/lightning-cbor-build}
 cache=${CCACHE_HOST_DIR:-/home/user/.ccache}
 image=${BENCH_IMAGE:-compiler}
 RESULTS_DIR=${RESULTS_DIR:-$here/results}
-ROUNDS=${ROUNDS:-9}
+ROUNDS=${ROUNDS:-60}
+ROUND_SECONDS=${ROUND_SECONDS:-180}
+STEADY_PAIRS=${STEADY_PAIRS:-9}
 MIN_TIME=${MIN_TIME:-0.05s}
 level_two=$(cat /sys/devices/system/cpu/cpu0/cache/index2/size)
 COLD_BYTES=${COLD_BYTES:-$((2 * ${level_two%K} * 1024))}
-[ -n "${NOISE_FLOOR_PERCENT:-}" ] || { echo "NOISE_FLOOR_PERCENT: the largest deviation of B/A from 1 with commit a as commit b on this machine" >&2; exit 2; }
+NOISE_FLOOR_PERCENT=${NOISE_FLOOR_PERCENT:-3}
 GATE_SECONDS=${GATE_SECONDS:-2}
 
 for tool in podman git flock vmstat ps python3 tar; do
@@ -43,13 +47,14 @@ for v in a b; do
 	git -C "$repo" rev-parse --verify "${!c}^{commit}" > "$run/src/$v/id"
 done
 cp "$repo/$source_file" "$run/bench.cpp"
+cp "$repo/bench/function/memory_probe.hpp" "$run/memory_probe.hpp"
 bench_commit=$(name_bench_commit "$repo" "$source_file" bench/function.sh bench/function-run.sh bench/gate.sh bench/host.sh \
-	bench/round.sh bench/context.py cmake)
+	bench/round.sh bench/context.py bench/pairs.py bench/function/memory_probe.hpp cmake)
 
 build_and_measure_in_container "$image" "$run" function-run.sh \
 	-v "$cache":/ccache:U -v "$root/function/pch":/pch:U \
 	-e CCACHE_DIR=/ccache -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
-	-e ROUNDS="$ROUNDS" -e MIN_TIME="$MIN_TIME" -e COLD_BYTES="$COLD_BYTES" -e FLAGS="${FLAGS:-}" -e FLAGS_OF_B="${FLAGS_OF_B:-}" \
+	-e ROUNDS="$ROUNDS" -e ROUND_SECONDS="$ROUND_SECONDS" -e STEADY_PAIRS="$STEADY_PAIRS" -e ROWS="${ROWS:-}" -e MIN_TIME="$MIN_TIME" -e COLD_BYTES="$COLD_BYTES" -e FLAGS="${FLAGS:-}" -e FLAGS_OF_B="${FLAGS_OF_B:-}" \
 	-e NOISE_FLOOR_PERCENT="$NOISE_FLOOR_PERCENT" -e BLOCK="$block" -e STAMP="$stamp" -e COMMIT_A="$commit_a" \
 	-e COMMIT_B="$commit_b" -e BENCH_COMMIT="$bench_commit" -v "${OTHERS_DIR:-/home/user/others}":/others:ro
 

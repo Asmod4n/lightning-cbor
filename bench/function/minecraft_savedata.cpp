@@ -15,6 +15,8 @@
 //     pair of braces in the path) and the compiler does not know its value.
 // Each row handles as many copies of the one message as fill COLD_BYTES, each copy in a block of its own.
 // Each binary reads what its own commit wrote.
+#include "memory_probe.hpp"
+
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
@@ -481,6 +483,11 @@ BENCHMARK(read_first_member_by_argument);
 BENCHMARK(read_member_behind_the_arrays_by_argument);
 BENCHMARK(read_last_member_by_argument);
 
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

@@ -65,10 +65,12 @@ probe_the_machine() {
 	echo "$after_attempt ${seconds:-failed}" >> "$out/probes"
 }
 
+# Runs rounds of <body> until <is_enough> succeeds, <rounds> rounds are kept or <seconds> have passed since the
+# first round began; the time is read at the start of a round.
 run_rounds() {
-	local rounds=$1 out=$2 body=$3 i=1 attempt=0 s0 s1 t0 t1
+	local rounds=$1 out=$2 body=$3 is_enough=$4 seconds=$5 i=1 attempt=0 s0 s1 t0 t1 start=$SECONDS
 	probe_the_machine "$out" 0
-	while [ "$i" -le "$rounds" ] && [ "$attempt" -lt $((attempts_per_round * rounds)) ]; do
+	while [ "$i" -le "$rounds" ] && [ "$attempt" -lt $((attempts_per_round * rounds)) ] && [ $((SECONDS - start)) -lt "$seconds" ]; do
 		attempt=$((attempt + 1))
 		mkdir -p "$out/try$attempt"
 		s0=$(read_steal)
@@ -79,13 +81,16 @@ run_rounds() {
 		if round_is_kept $s0 $s1; then
 			mv "$out/try$attempt" "$out/round$i"
 			echo "$i $attempt $t0 $t1 $s0 $s1 kept" >> "$out/rounds"
-			echo "round $i/$rounds kept"
 			i=$((i + 1))
+			if "$is_enough"; then
+				break
+			fi
 		else
 			echo "$i $attempt $t0 $t1 $s0 $s1 discarded" >> "$out/rounds"
-			echo "round $i/$rounds discarded: steal not under $steal_limit_percent %"
+			echo "round $i discarded: steal not under $steal_limit_percent %"
 		fi
 	done
+	echo "rounds kept: $((i - 1)), in $((SECONDS - start)) s"
 	probe_the_machine "$out" "$attempt"
 }
 
