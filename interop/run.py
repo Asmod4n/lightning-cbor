@@ -1,5 +1,6 @@
 # The interop run inside the image: builds the two C++ programs, runs both directions for each partner, and prints
-# one table. usage: run.py <repository> <out directory> [<partner>...]
+# one table. A partner whose partner.json names no "encode" is a reader only, and "reader_only" holds the reason.
+# usage: run.py <repository> <out directory> [<partner>...]
 import collections, io, json, os, struct, subprocess, sys
 
 import cbor2
@@ -98,6 +99,8 @@ for partner in partners:
     os.makedirs(work, exist_ok=True)
     about = json.load(open(os.path.join(directory, "partner.json")))
     listed = {(d["direction"], d["case"]): d for d in about["differences"]}
+    if "encode" not in about and not about.get("reader_only"):
+        sys.exit("%s: a partner with no encode driver states the reason as reader_only" % partner)
     for d in about["differences"]:
         if d["class"] not in classes or not d.get("reason") or not d.get("source"):
             sys.exit("%s: a difference needs a class of %s, a reason and a source: %s" % (partner, classes, d))
@@ -143,23 +146,24 @@ for partner in partners:
                 passed = the_offsets_point_at_the_members(bytes.fromhex(written[name]), offsets)
             record("write", name, passed, "expected %s, the partner read %s" % (json.dumps(case["value"], ensure_ascii=False), got))
 
-    encoded = subprocess.run(about["encode"] + [os.path.join(here, "cases.json")], cwd=directory, env=env, capture_output=True, text=True)
-    items = dict(line.split(" ", 1) for line in encoded.stdout.splitlines() if " " in line)
-    given = "".join("%s %s\n" % (n, v) for n, v in items.items() if not v.startswith("cannot"))
-    open(os.path.join(work, "encoded.txt"), "w").write(given)
-    report = run([os.path.join(out, "read"), os.path.join(work, "encoded.txt")]).stdout.splitlines()
-    known = {line.split()[1] for line in report if line.startswith("case ")}
-    results = dict(line.split(" ", 1) for line in report if not line.startswith("case "))
-    if known != read_cases.keys():
-        failed = True
-        notes.append("FAIL: read.cpp and cases.json name different cases: %s" % sorted(known ^ read_cases.keys()))
-    for name in read_cases:
-        if name not in items:
-            record("read", name, False, "the driver printed no line; stderr: " + encoded.stderr[-300:])
-        elif items[name].startswith("cannot"):
-            record("read", name, False, items[name])
-        else:
-            record("read", name, results.get(name, "").startswith("ok"), "%s; the partner wrote %s" % (results.get(name), items[name]))
+    if "encode" in about:
+        encoded = subprocess.run(about["encode"] + [os.path.join(here, "cases.json")], cwd=directory, env=env, capture_output=True, text=True)
+        items = dict(line.split(" ", 1) for line in encoded.stdout.splitlines() if " " in line)
+        given = "".join("%s %s\n" % (n, v) for n, v in items.items() if not v.startswith("cannot"))
+        open(os.path.join(work, "encoded.txt"), "w").write(given)
+        report = run([os.path.join(out, "read"), os.path.join(work, "encoded.txt")]).stdout.splitlines()
+        known = {line.split()[1] for line in report if line.startswith("case ")}
+        results = dict(line.split(" ", 1) for line in report if not line.startswith("case "))
+        if known != read_cases.keys():
+            failed = True
+            notes.append("FAIL: read.cpp and cases.json name different cases: %s" % sorted(known ^ read_cases.keys()))
+        for name in read_cases:
+            if name not in items:
+                record("read", name, False, "the driver printed no line; stderr: " + encoded.stderr[-300:])
+            elif items[name].startswith("cannot"):
+                record("read", name, False, items[name])
+            else:
+                record("read", name, results.get(name, "").startswith("ok"), "%s; the partner wrote %s" % (results.get(name), items[name]))
     failed = failed or count["FAILED"] != 0
     rows.append((partner, version, "ok %d, listed differences %d, failed %d" % (count["ok"], count["listed difference"], count["FAILED"]),
                  "\n".join(notes)))

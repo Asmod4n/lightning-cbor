@@ -1,0 +1,103 @@
+{
+ "library": "danielaparker/jsoncons (C++, header only), package libjsoncons-dev",
+ "version": [
+  "dpkg-query",
+  "-W",
+  "-f",
+  "${Version}",
+  "libjsoncons-dev"
+ ],
+ "build": [
+  "sh",
+  "build.sh"
+ ],
+ "decode": [
+  "sh",
+  "decode.sh"
+ ],
+ "options": {},
+ "loses": {
+  "float_width": "the decoder reads a single and a double into one double and gives both as double_value; only a half keeps its width (jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, get_double and the cases 0x1a and 0x1b of read_item)",
+  "tag_1_as_a_time": "the decoder turns tag 1 before an integer or a float into that number with semantic_tag::epoch_second (jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_item: if (raw_tag_ == 1) tag = semantic_tag::epoch_second)"
+ },
+ "differences": [
+  {
+   "direction": "write",
+   "case": "map_int_keys",
+   "class": "the partner cannot represent it",
+   "reason": "a jsoncons object has text keys, so the decoder turns each integer key into its decimal text",
+   "source": "jsoncons/item_event_visitor.hpp, visit_uint64 and visit_int64 of the adaptor to json_visitor (from_integer(value, key_), then destination_->key(key_)); decode_cbor.hpp uses that adaptor for a basic_json"
+  },
+  {
+   "direction": "write",
+   "case": "tagged_struct",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 3601 before the map is gone",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag)"
+  },
+  {
+   "direction": "write",
+   "case": "tagged_item",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder maps the tags 0, 32, 33 and 34 before a text string to a semantic_tag and gives every other tag as semantic_tag::none, so the tag 3602 is gone",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, handle_string (the switch over raw_tag_ has the cases 0, 32, 33, 34 and an empty default)"
+  },
+  {
+   "direction": "write",
+   "case": "date",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder maps only the tag 1 before an integer to a semantic_tag (epoch_second) and gives every other tag as semantic_tag::none, so the tag 100 is gone",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_item, the cases unsigned_integer and negative_integer (if (raw_tag_ == 1) tag = semantic_tag::epoch_second)"
+  },
+  {
+   "direction": "write",
+   "case": "variant_first",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 3601 before the map is gone",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag)"
+  },
+  {
+   "direction": "write",
+   "case": "variant_second",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 3604 before the map is gone",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag)"
+  },
+  {
+   "direction": "write",
+   "case": "etime_ms",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 1001 before the map is gone; a jsoncons object has text keys, so the decoder also turns each integer key into its decimal text",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag); jsoncons/item_event_visitor.hpp, visit_uint64 and visit_int64 of the adaptor to json_visitor (from_integer(value, key_), then destination_->key(key_)); decode_cbor.hpp uses that adaptor for a basic_json"
+  },
+  {
+   "direction": "write",
+   "case": "etime_ns",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 1001 before the map is gone; a jsoncons object has text keys, so the decoder also turns each integer key into its decimal text",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag); jsoncons/item_event_visitor.hpp, visit_uint64 and visit_int64 of the adaptor to json_visitor (from_integer(value, key_), then destination_->key(key_)); decode_cbor.hpp uses that adaptor for a basic_json"
+  },
+  {
+   "direction": "write",
+   "case": "duration_us",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 1002 before the map is gone; a jsoncons object has text keys, so the decoder also turns each integer key into its decimal text",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag); jsoncons/item_event_visitor.hpp, visit_uint64 and visit_int64 of the adaptor to json_visitor (from_integer(value, key_), then destination_->key(key_)); decode_cbor.hpp uses that adaptor for a basic_json"
+  },
+  {
+   "direction": "write",
+   "case": "duration_s",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder keeps the number of a tag only until the next item and gives a map to its visitor with semantic_tag::none, so the tag 1002 before the map is gone; a jsoncons object has text keys, so the decoder also turns each integer key into its decimal text",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_tags (the number goes to raw_tag_), read_item (the case map calls begin_object, which takes no tag; the last line clears item_tag); jsoncons/item_event_visitor.hpp, visit_uint64 and visit_int64 of the adaptor to json_visitor (from_integer(value, key_), then destination_->key(key_)); decode_cbor.hpp uses that adaptor for a basic_json"
+  },
+  {
+   "direction": "write",
+   "case": "schema_struct",
+   "class": "the partner cannot represent it",
+   "reason": "the decoder maps the tags 4, 5, 40 and 1040 before an array to a native form and drops every other tag, so the tags 3603 and 3605 are gone; the tag 100 before an integer is gone; the tag 69 before a byte string (a typed array of RFC 8746) becomes an array of integers",
+   "source": "jsoncons 1.5.0 jsoncons_ext/cbor/cbor_parser.hpp, read_item (the case array: the default of the switch over raw_tag_ calls begin_array, which sets semantic_tag::none; the integer cases map only the tag 1), write_byte_string (case 0x45 calls visitor.typed_array); jsoncons/json_visitor.hpp, visit_typed_array writes begin_array, each number and end_array"
+  }
+ ],
+ "reader_only": "jsoncons is a reader only in the interop check (decision of the owner in the state of the repository, topic interop)"
+}
