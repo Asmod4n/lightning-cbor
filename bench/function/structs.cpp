@@ -15,6 +15,7 @@
 #include <cbor/structs.hpp>
 #include <glaze/cbor.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -91,13 +92,26 @@ struct input {
     std::size_t messages = 0;
 };
 
+// A third of the prices keeps every bit of a double, a third fits a float of 32 bits, and a third fits a float
+// of 16 bits, so that a writer of the shortest float takes each of its paths.
+constexpr double price_that_needs_a_double = 0.1;
+constexpr double price_that_fits_a_single = 1000000.5;
+constexpr double price_that_fits_a_half = 1.5;
+constexpr std::size_t kinds_of_prices = 3;
+double price_of_record(std::size_t i)
+{
+    const std::array<double, kinds_of_prices> prices{price_that_needs_a_double, price_that_fits_a_single,
+                                                     price_that_fits_a_half};
+    return prices[i % kinds_of_prices] + static_cast<double>(i);
+}
+
 const std::vector<record<std::string_view>> &the_rows()
 {
     static const std::vector<record<std::string_view>> made = [] {
         std::vector<record<std::string_view>> rows;
         for (std::size_t i = 0; i < records_of_a_message; ++i)
             rows.push_back({static_cast<std::uint32_t>(i) * step_of_the_id, "a name of some length",
-                            1.5 + static_cast<double>(i), i % 2 == 0, static_cast<std::uint32_t>(i),
+                            price_of_record(i), i % 2 == 0, static_cast<std::uint32_t>(i),
                             static_cast<std::uint16_t>(i % kinds)});
         return rows;
     }();
