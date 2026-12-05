@@ -286,7 +286,9 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
 
 // An alternative of a std::variant that its tag selects: a struct that names a tag, a cbor::tagged_item, or a
 // type of the standard library that owns a tag.
-template <class T> inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T> || tagged_standard_type<T>;
+template <class T>
+inline constexpr bool is_selected_by_its_tag =
+    struct_that_names_a_tag<T> || tagged_standard_type<T> || extended_time_or_duration<T>;
 template <std::uint64_t Number, class T> inline constexpr bool is_selected_by_its_tag<tagged_item<Number, T>> = true;
 
 template <class T> struct tag_number_of_the_alternative {
@@ -294,6 +296,9 @@ template <class T> struct tag_number_of_the_alternative {
 };
 template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_standard_type<T>;
+};
+template <extended_time_or_duration T> struct tag_number_of_the_alternative<T> {
+    static constexpr std::uint64_t value = tag_of_the_extended_type<T>;
 };
 template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<tagged_item<Number, T>> {
     static constexpr std::uint64_t value = Number;
@@ -347,6 +352,8 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
         Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
         if constexpr (structure<Alternative>) {
             at = read_the_map_of_a_structure(std::move(at), alternative, encoded, report);
+        } else if constexpr (extended_time_or_duration<Alternative>) {
+            at = read_behind_the_tag_of_rfc9581(std::move(at), alternative, encoded, report);
         } else if constexpr (tagged_standard_type<Alternative>) {
             const std::size_t place_of_the_content = encoded.size() - at.remaining();
             at = read_behind_the_tag(std::move(at), alternative);
@@ -492,7 +499,11 @@ namespace structs
 /// item behind it. An enumeration is read as its underlying type, and every value of that type is taken: the
 /// value need not be an enumerator. A `std::chrono::sys_seconds` is tag 1 with an integer, or with a
 /// floating-point number that has no fraction; a `std::chrono::year_month_day` is tag 100 with the days since
-/// 1970-01-01.
+/// 1970-01-01. A `std::chrono::sys_time` of milliseconds, microseconds or nanoseconds is the extended time of
+/// RFC 9581 (tag 1001), and a `std::chrono::seconds`, `milliseconds`, `microseconds` or `nanoseconds` is its
+/// duration (tag 1002): key 1 holds the whole seconds and one of the keys -3 to -18 the fraction; a fraction
+/// finer than the type, a timescale that is not UTC, and an unsigned key other than 1 and 13 are errors, and
+/// every other negative key and every text key is passed.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode(const R &encoded, T &value)

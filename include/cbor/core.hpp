@@ -187,6 +187,33 @@ inline constexpr std::uint64_t tag_of_the_standard_type =
 
 static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
 
+// The durations that an extended time and a duration of RFC 9581 hold in this library.
+template <class D>
+concept duration_of_rfc9581 = std::same_as<D, std::chrono::seconds> || std::same_as<D, std::chrono::milliseconds> ||
+                              std::same_as<D, std::chrono::microseconds> || std::same_as<D, std::chrono::nanoseconds>;
+static_assert(std::numeric_limits<std::chrono::nanoseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::microseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::milliseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits);
+
+template <class T> inline constexpr bool is_an_extended_time = false;
+template <duration_of_rfc9581 D>
+    requires(!std::same_as<D, std::chrono::seconds>)
+inline constexpr bool is_an_extended_time<std::chrono::sys_time<D>> = true;
+
+// A point in time finer than a second (tag 1001, RFC 9581 section 3) and a duration (tag 1002, section 4).
+template <class T>
+concept extended_time_or_duration = is_an_extended_time<T> || duration_of_rfc9581<T>;
+
+inline constexpr std::uint64_t tag_of_an_extended_time = 1001;
+inline constexpr std::uint64_t tag_of_a_duration = 1002;
+template <extended_time_or_duration T>
+inline constexpr std::uint64_t tag_of_the_extended_type = is_an_extended_time<T> ? tag_of_an_extended_time : tag_of_a_duration;
+
+template <class T> struct duration_of_the_extended_type : std::type_identity<T> {
+};
+template <class D> struct duration_of_the_extended_type<std::chrono::sys_time<D>> : std::type_identity<D> {
+};
+
 // The counts of days that a std::chrono::year_month_day holds.
 inline constexpr std::int64_t least_days_of_a_date =
     std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
@@ -229,7 +256,7 @@ template <class T> inline constexpr bool is_a_tagged_data_item = false;
 
 template <class T>
 concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
-                    tagged_standard_type<T>;
+                    tagged_standard_type<T> || extended_time_or_duration<T>;
 
 }
 
@@ -822,6 +849,226 @@ constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, s
     return skip_data_items(std::move(at), pending, encoded, report);
 }
 
+// The keys of the map of an extended time (RFC 9581, sections 3.1, 3.3 and 3.4). A negative key -n has the
+// argument n - 1 on the wire.
+inline constexpr std::uint64_t key_of_the_base_time = 1;
+inline constexpr std::uint64_t key_of_the_critical_timescale = 13;
+inline constexpr std::uint64_t argument_of_the_key_of_the_timescale = 0;
+inline constexpr std::uint64_t argument_of_the_second_key_of_the_timescale = 12;
+inline constexpr std::uint64_t timescale_of_utc = 0;
+inline constexpr unsigned digits_of_a_step_of_the_fraction_keys = 3;
+inline constexpr unsigned digits_of_the_finest_fraction_key = 18;
+inline constexpr std::uint64_t least_bytes_of_a_pair = 2;
+
+constexpr std::uint64_t ten_to_the(unsigned digits) noexcept
+{
+    constexpr std::uint64_t ten = 10;
+    std::uint64_t power = 1;
+    for (unsigned i = 0; i < digits; ++i)
+        power *= ten;
+    return power;
+}
+
+// What the map of an extended time gave: the whole seconds of key 1, and the fraction of one of the keys -3 to
+// -18 with the count of decimal digits of that key; zero digits where no such key stood.
+struct parts_of_an_extended_time {
+    std::int64_t seconds = 0;
+    std::uint64_t fraction = 0;
+    unsigned digits_of_the_fraction = 0;
+};
+
+// Reads the map of tag 1001 or 1002. An unsigned key that is not implemented is an error, and every other
+// negative key and every text key is passed with its value (RFC 9581, section 3).
+template <byte B, class Report>
+constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_extended_time &parts,
+                                                     std::span<const B> encoded, Report &report) noexcept
+{
+    const std::size_t place_of_the_map = encoded.size() - at.remaining();
+    head map{};
+    at = read_head_or_report(std::move(at), map, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (map.major != major_type::map) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_map);
+        return {};
+    }
+    if (map.argument > at.remaining() / least_bytes_of_a_pair) [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    bool has_a_base_time = false;
+    bool the_base_time_is_a_float = false;
+    bool has_a_timescale = false;
+    for (std::uint64_t pair = 0; pair < map.argument; ++pair) {
+        const std::size_t place_of_the_key = encoded.size() - at.remaining();
+        head key{};
+        at = read_head_or_report(std::move(at), key, encoded, report);
+        if (!at) [[unlikely]]
+            return {};
+        const bool is_a_fraction =
+            key.major == major_type::negative_integer && key.argument < digits_of_the_finest_fraction_key &&
+            (key.argument + 1) % digits_of_a_step_of_the_fraction_keys == 0;
+        const bool is_a_timescale =
+            (key.major == major_type::unsigned_integer && key.argument == key_of_the_critical_timescale) ||
+            (key.major == major_type::negative_integer && (key.argument == argument_of_the_key_of_the_timescale ||
+                                                           key.argument == argument_of_the_second_key_of_the_timescale));
+        if (key.major == major_type::unsigned_integer && key.argument == key_of_the_base_time) [[likely]] {
+            if (has_a_base_time) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_key);
+                return {};
+            }
+            has_a_base_time = true;
+            const std::size_t place_of_the_value = encoded.size() - at.remaining();
+            head value{};
+            at = read_head_or_report(std::move(at), value, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+            if (takes<double>(value)) {
+                the_base_time_is_a_float = true;
+                if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(value)), parts.seconds))
+                    [[unlikely]] {
+                    report(errc::value_out_of_range, place_of_the_value);
+                    return {};
+                }
+            } else if (!the_head_gives_the_signed_integer(value, parts.seconds)) [[unlikely]] {
+                report(takes<std::int64_t>(value) ? errc::value_out_of_range : errc::incorrect_type, place_of_the_value);
+                return {};
+            }
+        } else if (is_a_fraction) {
+            if (parts.digits_of_the_fraction != 0) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_key);
+                return {};
+            }
+            const std::size_t place_of_the_value = encoded.size() - at.remaining();
+            head value{};
+            at = read_head_or_report(std::move(at), value, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+            if (value.major != major_type::unsigned_integer) [[unlikely]] {
+                report(errc::incorrect_type, place_of_the_value);
+                return {};
+            }
+            parts.fraction = value.argument;
+            parts.digits_of_the_fraction = static_cast<unsigned>(key.argument) + 1;
+        } else if (is_a_timescale) {
+            if (has_a_timescale) [[unlikely]] {
+                report(errc::duplicate_key, place_of_the_key);
+                return {};
+            }
+            has_a_timescale = true;
+            const std::size_t place_of_the_value = encoded.size() - at.remaining();
+            head value{};
+            at = read_head_or_report(std::move(at), value, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+            if (value.major != major_type::unsigned_integer || value.argument != timescale_of_utc) [[unlikely]] {
+                report(value.major == major_type::unsigned_integer ? errc::value_out_of_range : errc::incorrect_type,
+                       place_of_the_value);
+                return {};
+            }
+        } else if (key.major == major_type::negative_integer || key.major == major_type::text_string) {
+            at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+            at = skip_data_items(std::move(at), 1, encoded, report);
+            if (!at) [[unlikely]]
+                return {};
+        } else {
+            report(errc::incorrect_type, place_of_the_key);
+            return {};
+        }
+    }
+    if (!has_a_base_time) [[unlikely]] {
+        report(errc::key_not_found, place_of_the_map);
+        return {};
+    }
+    if (the_base_time_is_a_float && parts.digits_of_the_fraction != 0) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_map);
+        return {};
+    }
+    return at;
+}
+
+// The duration that the seconds and the fraction give, where it lies inside D with no loss. No step overflows:
+// the pair is compared with the pairs of the ends of D before any product.
+template <duration_of_rfc9581 D>
+constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &parts, D &value) noexcept
+{
+    using rep = typename D::rep;
+    constexpr std::chrono::seconds one_second{1};
+    constexpr auto units_of_a_second = static_cast<std::uint64_t>(D{one_second}.count());
+    constexpr std::int64_t least_seconds = std::chrono::floor<std::chrono::seconds>(D::min()).count();
+    constexpr std::int64_t greatest_seconds = std::chrono::duration_cast<std::chrono::seconds>(D::max()).count();
+    constexpr D least_rest = D::min() % one_second;
+    constexpr std::int64_t least_fraction = (least_rest < D::zero() ? least_rest + D{one_second} : least_rest).count();
+    constexpr std::int64_t greatest_fraction = (D::max() % one_second).count();
+
+    const std::uint64_t units_of_the_key = ten_to_the(parts.digits_of_the_fraction);
+    const std::uint64_t carried_seconds = parts.fraction / units_of_the_key;
+    const std::uint64_t rest = parts.fraction % units_of_the_key;
+    if (carried_seconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+        parts.seconds > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(carried_seconds)) [[unlikely]]
+        return false;
+    const std::int64_t seconds = parts.seconds + static_cast<std::int64_t>(carried_seconds);
+    std::uint64_t units = 0;
+    if (units_of_the_key >= units_of_a_second) {
+        const std::uint64_t finer_by = units_of_the_key / units_of_a_second;
+        if (rest % finer_by != 0) [[unlikely]]
+            return false;
+        units = rest / finer_by;
+    } else {
+        units = rest * (units_of_a_second / units_of_the_key);
+    }
+    const std::pair<std::int64_t, std::int64_t> found{seconds, static_cast<std::int64_t>(units)};
+    if (found < std::pair{least_seconds, least_fraction} || found > std::pair{greatest_seconds, greatest_fraction})
+        [[unlikely]]
+        return false;
+    const D fraction{static_cast<rep>(units)};
+    value = seconds >= 0 ? D{std::chrono::seconds{seconds}} + fraction
+                         : D{std::chrono::seconds{seconds + 1}} + (fraction - D{one_second});
+    return true;
+}
+
+// Reads the content of tag 1001 or 1002 into a time or a duration of the standard library.
+template <byte B, extended_time_or_duration T, class Report>
+constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::span<const B> encoded,
+                                                   Report &report) noexcept
+{
+    const std::size_t place_of_the_map = encoded.size() - at.remaining();
+    parts_of_an_extended_time parts{};
+    at = read_the_map_of_an_extended_time(std::move(at), parts, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    typename duration_of_the_extended_type<T>::type duration{};
+    if (!the_parts_give_the_duration(parts, duration)) [[unlikely]] {
+        report(errc::value_out_of_range, place_of_the_map);
+        return {};
+    }
+    value = T{duration};
+    return at;
+}
+
+template <byte B, extended_time_or_duration T, class Report>
+constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<const B> encoded, Report &report) noexcept
+{
+    const std::size_t place_of_the_tag = encoded.size() - at.remaining();
+    head tag{};
+    at = read_head_or_report(std::move(at), tag, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_tag);
+        return {};
+    }
+    return read_behind_the_tag_of_rfc9581(std::move(at), value, encoded, report);
+}
+
+template <byte B, extended_time_or_duration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    no_report report;
+    return read_the_extended_type(std::move(at), value, std::span<const B>{}, report);
+}
+
 template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept
 {
     head found{};
@@ -982,6 +1229,11 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
         return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
     } else if constexpr (tagged_standard_type<T>) {
         return find_the_error_of_a_standard_type<T>(encoded);
+    } else if constexpr (extended_time_or_duration<T>) {
+        T probe{};
+        report_of_the_error report;
+        read_the_extended_type(start_at(encoded), probe, encoded, report);
+        return report.found;
     } else if constexpr (is_a_variant<T>) {
         T probe{};
         report_of_the_error report;
@@ -1125,6 +1377,35 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
 {
     sink.put(head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time).used());
     sink.put(data_item_of(std::int64_t{value.time_since_epoch().count()}));
+}
+
+// Writes tag 1001 or 1002 with a map: key 1 with the whole seconds, and for a type finer than a second the key
+// of its unit with the fraction, which is never negative (RFC 9581, section 3.3).
+template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
+{
+    using D = typename duration_of_the_extended_type<T>::type;
+    constexpr std::chrono::seconds one_second{1};
+    constexpr auto units_of_a_second = static_cast<std::uint64_t>(D{one_second}.count());
+    D since{};
+    if constexpr (is_an_extended_time<T>)
+        since = value.time_since_epoch();
+    else
+        since = value;
+    const bool has_a_fraction = units_of_a_second != 1;
+    sink.put(head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).used());
+    sink.put(head_in_shortest_form(major_type::map, has_a_fraction ? 2U : 1U).used());
+    sink.put(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used());
+    sink.put(data_item_of(std::int64_t{std::chrono::floor<std::chrono::seconds>(since).count()}));
+    if constexpr (!std::same_as<D, std::chrono::seconds>) {
+        D fraction = since % one_second;
+        if (fraction < D::zero())
+            fraction += one_second;
+        constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
+            std::views::iota(0U) | std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
+        sink.put(head_in_shortest_form(major_type::negative_integer, digits - 1).used());
+        sink.put(data_item_of(static_cast<std::uint32_t>(
+            std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1))));
+    }
 }
 
 template <class S> constexpr void append(S &sink, const std::chrono::year_month_day &value)
