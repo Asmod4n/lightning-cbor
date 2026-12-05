@@ -803,6 +803,73 @@ constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &coun
     return std::move(item.rest);
 }
 
+template <byte B> struct jump_table {
+    std::uint32_t count = 0;
+    std::span<const B> entries;
+    std::size_t place_of_the_entries = 0;
+    cursor<B> rest;
+};
+
+template <bool types_are_checked, byte B, class Report>
+constexpr jump_table<B> read_the_jump_table(cursor<B> at, std::span<const B> encoded, Report &report) noexcept
+{
+    const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> initial =
+        split_at_or_report_the_end(std::move(at), rfc8949::size_of_initial_byte, encoded, report);
+    if (!initial.rest) [[unlikely]]
+        return {};
+    if constexpr (types_are_checked) {
+        if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    std::uint32_t count = 0;
+    cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+        std::move(initial.rest), count, encoded, report);
+    if (!after_the_count) [[unlikely]]
+        return {};
+    const std::size_t place_of_the_entries = encoded.size() - after_the_count.remaining();
+    front_and_rest<B> entries = split_at_the_items_or_report_the_end(std::move(after_the_count), count,
+                                                                     size_of_an_offset, encoded, report);
+    if (!entries.rest) [[unlikely]]
+        return {};
+    return {count, entries.front, place_of_the_entries, std::move(entries.rest)};
+}
+
+template <bool types_are_checked, major_type Major, byte B, class Report>
+constexpr cursor<B> read_the_count_again(cursor<B> at, std::uint32_t count, std::span<const B> encoded,
+                                         Report &report) noexcept
+{
+    const std::size_t place = encoded.size() - at.remaining();
+    std::uint32_t again = 0;
+    cursor<B> next = read_a_count_of_four_bytes<types_are_checked, Major>(std::move(at), again, encoded, report);
+    if (!next) [[unlikely]]
+        return {};
+    if constexpr (types_are_checked) {
+        if (again != count) [[unlikely]] {
+            report(errc::incorrect_type, place);
+            return {};
+        }
+    }
+    return next;
+}
+
+template <bool types_are_checked, byte B, class Report>
+constexpr bool the_entry_names_the_start_or_report(const jump_table<B> &table, std::span<const B> of_the_entry,
+                                                   std::size_t start, Report &report) noexcept
+{
+    const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
+    const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
+    if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start) [[unlikely]] {
+        report(errc::incorrect_type,
+               table.place_of_the_entries +
+                   static_cast<std::size_t>(std::ranges::distance(table.entries.begin(), of_the_entry.begin())));
+        return false;
+    }
+    return true;
+}
+
 template <bool types_are_checked, byte B, class T, class Report>
     requires has_a_fixed_size<T>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report) noexcept
@@ -914,36 +981,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 {
     const std::size_t remaining_at_the_start = at.remaining();
     const std::size_t place = encoded.size() - remaining_at_the_start;
-    front_and_rest<B> initial = split_at_or_report_the_end(std::move(at), rfc8949::size_of_initial_byte, encoded, report);
-    if (!initial.rest) [[unlikely]]
-        return {};
-    if constexpr (types_are_checked) {
-        if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
-            report(errc::incorrect_type, place);
-            return {};
-        }
-    }
-    std::uint32_t count = 0;
-    cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-        std::move(initial.rest), count, encoded, report);
-    if (!after_the_count) [[unlikely]]
-        return {};
-    const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
-    front_and_rest<B> table = split_at_the_items_or_report_the_end(std::move(after_the_count), count, size_of_an_offset, encoded, report);
+    jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
     if (!table.rest) [[unlikely]]
         return {};
-    const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
-    std::uint32_t count_of_elements = 0;
-    cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-        std::move(table.rest), count_of_elements, encoded, report);
+    const std::uint32_t count = table.count;
+    cursor<B> next = read_the_count_again<types_are_checked, major_type::array>(
+        std::move(table.rest), count, encoded, report);
     if (!next) [[unlikely]]
         return {};
-    if constexpr (types_are_checked) {
-        if (count_of_elements != count) [[unlikely]] {
-            report(errc::incorrect_type, place_of_the_second_count);
-            return {};
-        }
-    }
     if constexpr (is_a_vector<T>) {
         value.resize(count);
     } else {
@@ -952,17 +997,10 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
         }
     }
-    for (auto [element, bytes] : std::views::zip(value, table.front | std::views::chunk(size_of_an_offset))) {
-        const std::span<const B> of_the_entry{bytes};
-        const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
-        const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
-        const std::size_t start_of_the_element = remaining_at_the_start - next.remaining();
-        if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_element) [[unlikely]] {
-            report(errc::incorrect_type,
-                   place_of_the_table +
-                       static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
+    for (auto [element, bytes] : std::views::zip(value, table.entries | std::views::chunk(size_of_an_offset))) {
+        if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
+                                                                   remaining_at_the_start - next.remaining(), report)) [[unlikely]]
             return {};
-        }
         next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
         if (!next) [[unlikely]]
             return {};
@@ -1121,7 +1159,6 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 {
     using element_type = typename T::key_type;
     const std::size_t remaining_at_the_start = at.remaining();
-    const std::size_t place = encoded.size() - remaining_at_the_start;
     value.clear();
     const auto after_the_tag_of_a_set = [&](cursor<B> from) -> cursor<B> {
         const std::size_t place_of_the_tag = encoded.size() - from.remaining();
@@ -1169,50 +1206,21 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         }
         return std::move(content.rest);
     } else {
-        front_and_rest<B> initial = split_at_or_report_the_end(std::move(at), rfc8949::size_of_initial_byte, encoded, report);
-        if (!initial.rest) [[unlikely]]
-            return {};
-        if constexpr (types_are_checked) {
-            if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
-                report(errc::incorrect_type, place);
-                return {};
-            }
-        }
-        std::uint32_t count = 0;
-        cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-            std::move(initial.rest), count, encoded, report);
-        if (!after_the_count) [[unlikely]]
-            return {};
-        const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
-        front_and_rest<B> table = split_at_the_items_or_report_the_end(std::move(after_the_count), count, size_of_an_offset, encoded, report);
+        jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
         if (!table.rest) [[unlikely]]
             return {};
+        const std::uint32_t count = table.count;
         cursor<B> at_the_second_count = after_the_tag_of_a_set(std::move(table.rest));
         if (!at_the_second_count) [[unlikely]]
             return {};
-        const std::size_t place_of_the_second_count = encoded.size() - at_the_second_count.remaining();
-        std::uint32_t count_of_elements = 0;
-        cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-            std::move(at_the_second_count), count_of_elements, encoded, report);
+        cursor<B> next = read_the_count_again<types_are_checked, major_type::array>(
+            std::move(at_the_second_count), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        if constexpr (types_are_checked) {
-            if (count_of_elements != count) [[unlikely]] {
-                report(errc::incorrect_type, place_of_the_second_count);
+        for (const auto bytes : table.entries | std::views::chunk(size_of_an_offset)) {
+            if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
+                                                                       remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
-            }
-        }
-        for (const auto bytes : table.front | std::views::chunk(size_of_an_offset)) {
-            const std::span<const B> of_the_entry{bytes};
-            const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
-            const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
-            const std::size_t start_of_the_element = remaining_at_the_start - next.remaining();
-            if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_element) [[unlikely]] {
-                report(errc::incorrect_type,
-                       place_of_the_table +
-                           static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
-                return {};
-            }
             const std::size_t place_of_the_element = encoded.size() - next.remaining();
             element_type element{};
             next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
@@ -1270,48 +1278,18 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return std::move(content.rest);
     } else {
         const std::size_t remaining_at_the_start = at.remaining();
-        const std::size_t place = encoded.size() - remaining_at_the_start;
-        front_and_rest<B> initial = split_at_or_report_the_end(std::move(at), rfc8949::size_of_initial_byte, encoded, report);
-        if (!initial.rest) [[unlikely]]
-            return {};
-        if constexpr (types_are_checked) {
-            if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
-                report(errc::incorrect_type, place);
-                return {};
-            }
-        }
-        std::uint32_t count = 0;
-        cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-            std::move(initial.rest), count, encoded, report);
-        if (!after_the_count) [[unlikely]]
-            return {};
-        const std::size_t place_of_the_table = encoded.size() - after_the_count.remaining();
-        front_and_rest<B> table = split_at_the_items_or_report_the_end(std::move(after_the_count), count, size_of_an_offset, encoded, report);
+        jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
         if (!table.rest) [[unlikely]]
             return {};
-        const std::size_t place_of_the_second_count = encoded.size() - table.rest.remaining();
-        std::uint32_t count_of_pairs = 0;
-        cursor<B> next = read_a_count_of_four_bytes<types_are_checked, major_type::map>(
-            std::move(table.rest), count_of_pairs, encoded, report);
+        const std::uint32_t count = table.count;
+        cursor<B> next = read_the_count_again<types_are_checked, major_type::map>(
+            std::move(table.rest), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        if constexpr (types_are_checked) {
-            if (count_of_pairs != count) [[unlikely]] {
-                report(errc::incorrect_type, place_of_the_second_count);
+        for (const auto bytes : table.entries | std::views::chunk(size_of_an_offset)) {
+            if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
+                                                                       remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
-            }
-        }
-        for (const auto bytes : table.front | std::views::chunk(size_of_an_offset)) {
-            const std::span<const B> of_the_entry{bytes};
-            const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
-            const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
-            const std::size_t start_of_the_key = remaining_at_the_start - next.remaining();
-            if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start_of_the_key) [[unlikely]] {
-                report(errc::incorrect_type,
-                       place_of_the_table +
-                           static_cast<std::size_t>(std::ranges::distance(table.front.begin(), of_the_entry.begin())));
-                return {};
-            }
             const std::size_t place_of_the_key = encoded.size() - next.remaining();
             key_type key{};
             next = read_schema<types_are_checked>(std::move(next), key, encoded, report);

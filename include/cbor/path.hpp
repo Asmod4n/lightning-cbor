@@ -325,7 +325,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 report(errc::path_not_found, place);
                 return {};
             }
-            if (before > at.remaining()) [[unlikely]] {
+            if (the_count_is_more_than_the_bytes_hold(before, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
                 report(errc::unexpected_end, encoded.size());
                 return {};
             }

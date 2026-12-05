@@ -478,6 +478,16 @@ template <std::unsigned_integral To, std::unsigned_integral From> constexpr To s
 }
 #endif
 
+constexpr bool the_count_is_more_than_the_bytes_hold(std::uint64_t count, std::uint64_t least_bytes_of_one,
+                                                     std::size_t bytes_left) noexcept
+{
+    return count > bytes_left / least_bytes_of_one;
+}
+constexpr bool the_room_is_less_than(std::size_t count, std::size_t capacity, std::size_t used) noexcept
+{
+    return capacity - used < count;
+}
+
 template <byte B> class cursor;
 
 template <byte B> struct front_and_rest {
@@ -761,7 +771,7 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (found.argument > next.remaining()) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
         return {};
     value.resize(static_cast<std::size_t>(found.argument));
     for (auto &element : value) {
@@ -857,14 +867,14 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
             at = split_at(std::move(at), found.argument).rest;
         } else if (found.major == major_type::array || found.major == major_type::map) {
             const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
-            if (found.argument > at.remaining()) [[unlikely]]
+            if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
                 at = {};
             else
                 pending += found.argument * items_of_one;
         } else if (found.major == major_type::tag) {
             ++pending;
         }
-        if (!at || pending > at.remaining()) [[unlikely]] {
+        if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
             return {};
         }
@@ -882,10 +892,12 @@ constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, s
     else if (found.major == major_type::array)
         pending = found.argument;
     else if (found.major == major_type::map)
-        pending = found.argument > at.remaining() ? at.remaining() + 1 : found.argument + found.argument;
+        pending = the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())
+                      ? at.remaining() + 1
+                      : found.argument + found.argument;
     else if (found.major == major_type::tag)
         pending = 1;
-    if (!at || pending > at.remaining()) [[unlikely]] {
+    if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
@@ -935,7 +947,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
         report(errc::incorrect_type, place_of_the_map);
         return {};
     }
-    if (map.argument > at.remaining() / least_bytes_of_a_pair) [[unlikely]] {
+    if (the_count_is_more_than_the_bytes_hold(map.argument, least_bytes_of_a_pair, at.remaining())) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
@@ -1486,7 +1498,7 @@ template <byte B, class A> struct blocked_sink {
     }
     constexpr void put_head(const shortest_head &head)
     {
-        if (held > block.size() - head.bytes.size()) [[unlikely]]
+        if (the_room_is_less_than(head.bytes.size(), block.size(), held)) [[unlikely]]
             flush();
         copy_as(std::span<const std::byte>{head.bytes}, std::span{block}.subspan(held));
         held += head.size;
@@ -1494,7 +1506,7 @@ template <byte B, class A> struct blocked_sink {
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
         const std::size_t count = std::ranges::size(bytes);
-        if (count > block.size() - held) [[unlikely]] {
+        if (the_room_is_less_than(count, block.size(), held)) [[unlikely]] {
             flush();
             if (count > block.size()) {
                 destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
@@ -1529,7 +1541,7 @@ template <byte B> struct fixed_sink {
     bool has_a_date_that_is_no_date = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
-        if (is_too_small || destination.size() - size < std::ranges::size(bytes)) [[unlikely]] {
+        if (is_too_small || the_room_is_less_than(std::ranges::size(bytes), destination.size(), size)) [[unlikely]] {
             is_too_small = true;
             return;
         }
@@ -1539,7 +1551,7 @@ template <byte B> struct fixed_sink {
     }
     constexpr void put_head(const shortest_head &head) noexcept
     {
-        if (is_too_small || destination.size() - size < head.bytes.size()) [[unlikely]] {
+        if (is_too_small || the_room_is_less_than(head.bytes.size(), destination.size(), size)) [[unlikely]] {
             put(head.used());
             return;
         }
