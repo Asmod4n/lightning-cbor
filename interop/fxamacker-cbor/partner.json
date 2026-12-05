@@ -1,0 +1,41 @@
+{
+ "library": "fxamacker/cbor (Go), package golang-github-fxamacker-cbor-dev",
+ "version": [
+  "dpkg-query",
+  "-W",
+  "-f",
+  "${Version}",
+  "golang-github-fxamacker-cbor-dev"
+ ],
+ "build": [
+  "sh",
+  "build.sh"
+ ],
+ "decode": [
+  "sh",
+  "driver.sh",
+  "decode"
+ ],
+ "encode": [
+  "sh",
+  "driver.sh",
+  "encode"
+ ],
+ "options": {
+  "EncOptions.ShortestFloat = ShortestFloat16": "Go has no half float, and the default ShortestFloatNone writes a float32 and a float64 in their own width. The encode driver sets the option only for an item that is one float16, so the encoder writes a half float. Every other item uses the default."
+ },
+ "loses": {
+  "float_width": "the decoder gives a float64 for each width (decode.go, documentation of Unmarshal: CBOR floating points decode to float64)",
+  "map_order": "the decoder gives a Go map, which has no order (decode.go, documentation of Unmarshal: CBOR maps decode to map[interface{}]interface{}; the Go specification, for statements with range clause)",
+  "tag_1_as_a_time": "the decoder turns tag 1 into a time.Time (decode.go, documentation of Unmarshal: CBOR times (tag 0 and 1) decode to time.Time; TimeTagToAny has the default TimeTagToTime)"
+ },
+ "differences": [
+  {
+   "direction": "read",
+   "case": "map_with_a_key_twice",
+   "class": "the library refuses what the RFC allows",
+   "reason": "a Go map holds each key once, so the encoder writes a key twice only pair by pair between StartIndefiniteMap and EndIndefinite, in a map of indefinite length. The library refuses indefinite length before it compares the keys.",
+   "source": "stream.go of fxamacker/cbor, Encoder.StartIndefiniteMap and Encoder.EndIndefinite; the Go specification, map types"
+  }
+ ]
+}
