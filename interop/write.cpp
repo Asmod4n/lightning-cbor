@@ -35,6 +35,7 @@ write("u8_5", std::uint8_t{5});
     write("t", true);
     write("f", false);
     write("null", nullptr);
+    write("undefined", cbor::undefined);
     write("text", std::string{"h\xc3\xa4llo"});
     write("empty_text", std::string{});
     write("bytes", std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}});

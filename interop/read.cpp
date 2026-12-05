@@ -69,6 +69,7 @@ int main(int, char **argv)
         {"true", gives(true)},
         {"false", gives(false)},
         {"nil", gives(nullptr)},
+        {"undefined", gives(cbor::undefined)},
         {"text", gives(std::string{"h\xc3\xa4llo"})},
         {"text_as_view", gives(std::string_view{"h\xc3\xa4llo"})},
         {"bytes", gives(std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}})},
