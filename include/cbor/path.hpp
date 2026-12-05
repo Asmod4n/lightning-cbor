@@ -289,11 +289,9 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 if (!at) [[unlikely]]
                     return {};
                 if (key.major == major_type::text_string) {
-                    front_and_rest<B> content = split_at(std::move(at), key.argument);
-                    if (!content.rest) [[unlikely]] {
-                        report(errc::unexpected_end, encoded.size());
+                    front_and_rest<B> content = split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
+                    if (!content.rest) [[unlikely]]
                         return {};
-                    }
                     is_found = step.is_a_name && is_the_name(content.front, name);
                     at = std::move(content.rest);
                 } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {

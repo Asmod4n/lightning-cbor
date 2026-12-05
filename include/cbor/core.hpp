@@ -809,6 +809,24 @@ struct report_of_the_error {
 };
 
 template <byte B, class Report>
+constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64_t count, std::span<const B> encoded,
+                                                       Report &report) noexcept
+{
+    front_and_rest<B> parts = split_at(std::move(at), count);
+    if (!parts.rest) [[unlikely]]
+        report(errc::unexpected_end, encoded.size());
+    return parts;
+}
+
+template <byte B, class Report>
+constexpr front_and_rest<B> split_at_the_items_or_report_the_end(cursor<B> at, std::uint64_t count,
+                                                                 std::uint64_t size_of_one,
+                                                                 std::span<const B> encoded, Report &report) noexcept
+{
+    return split_at_or_report_the_end(std::move(at), saturating_mul(count, size_of_one), encoded, report);
+}
+
+template <byte B, class Report>
 constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<const B> encoded,
                                         Report &report) noexcept
 {
