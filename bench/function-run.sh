@@ -3,7 +3,21 @@
 # /run-dir/out/result.json.
 set -eu
 dir=/run-dir
-flags=${FLAGS:-"-std=c++26 -O2 -march=x86-64-v4 -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe"}
+# The highest level of the x86-64 psABI that the processor of this run has: x86-64-v4 where it has AVX-512 (F, BW,
+# CD, DQ and VL), else x86-64-v3 (AVX2, BMI2, FMA). A processor below x86-64-v3 gets no bench.
+level_of_this_processor() {
+	local have feature
+	have=" $(grep -m1 '^flags' /proc/cpuinfo) "
+	for feature in avx2 bmi2 fma; do
+		case "$have" in *" $feature "*) ;; *) echo "this processor has no $feature, so it is below x86-64-v3" >&2; exit 2 ;; esac
+	done
+	for feature in avx512f avx512bw avx512cd avx512dq avx512vl; do
+		case "$have" in *" $feature "*) ;; *) echo x86-64-v3; return ;; esac
+	done
+	echo x86-64-v4
+}
+level=$(level_of_this_processor)
+flags=${FLAGS:-"-std=c++26 -O2 -march=$level -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe"}
 others="-isystem /others/glaze-v9.1.0/include -isystem /bench/generated"
 link_flags="-pie -fuse-ld=mold"
 compilers="gxx:g++-16 clang:clang++-23"
