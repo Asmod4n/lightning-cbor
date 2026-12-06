@@ -2152,6 +2152,49 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
     return head;
 }
 
+struct head_in_two_words {
+    std::uint64_t first_eight_bytes_as_they_stand_in_memory;
+    std::byte ninth_byte;
+    std::size_t size;
+    constexpr std::array<std::byte, sizeof(std::uint64_t)> first_eight_bytes() const noexcept
+    {
+        return std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(first_eight_bytes_as_they_stand_in_memory);
+    }
+    constexpr operator shortest_head() const noexcept
+    {
+        shortest_head head{};
+        std::ranges::copy(first_eight_bytes(), head.bytes.begin());
+        head.bytes.back() = ninth_byte;
+        head.size = size;
+        return head;
+    }
+};
+
+CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type major, std::uint64_t argument) noexcept
+{
+    constexpr unsigned bits_of_a_byte = 8;
+    constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
+    const unsigned shifted_major = static_cast<unsigned>(std::to_underlying(major))
+                                   << rfc8949::bits_of_additional_information;
+    const auto bits = static_cast<unsigned>(std::bit_width(argument));
+    const unsigned doublings = static_cast<unsigned>(bits > std::numeric_limits<std::uint8_t>::digits) +
+                               static_cast<unsigned>(bits > std::numeric_limits<std::uint16_t>::digits) +
+                               static_cast<unsigned>(bits > std::numeric_limits<std::uint32_t>::digits);
+    const bool stands_in_the_initial_byte = argument < rfc8949::least_information_with_following_bytes;
+    const unsigned information = stands_in_the_initial_byte
+                                     ? static_cast<unsigned>(argument)
+                                     : rfc8949::least_information_with_following_bytes + doublings;
+    const std::uint64_t first_at_the_top = argument << (bits_of_the_argument - (bits_of_a_byte << doublings));
+    const std::uint64_t first_eight_in_the_order_of_the_wire =
+        (std::uint64_t{shifted_major | information} << (bits_of_the_argument - bits_of_a_byte)) | (first_at_the_top >> bits_of_a_byte);
+    const std::uint64_t argument_in_the_order_of_the_wire = std::byteswap(first_at_the_top);
+    return {std::endian::native == std::endian::little
+                ? (argument_in_the_order_of_the_wire << bits_of_a_byte) | std::uint64_t{shifted_major | information}
+                : first_eight_in_the_order_of_the_wire,
+            static_cast<std::byte>(first_at_the_top & std::numeric_limits<std::uint8_t>::max()),
+            rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings)};
+}
+
 // The bits of a floating-point number in a narrower format, where that format has a number of the same class;
 // zero where it has none. Its caller accepts the bits only where bits_in_a_wider_format gives the number again.
 constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_format from, binary_format to) noexcept
@@ -2332,6 +2375,16 @@ template <byte B, class A> struct blocked_sink {
         destination.append_range(std::span{block}.first(held));
         held = 0;
     }
+    CBOR_ALWAYS_INLINE constexpr void put_head(const head_in_two_words &head)
+    {
+        if (the_room_is_less_than(sizeof(std::uint64_t) + sizeof(std::byte), block.size(), held)) [[unlikely]]
+            flush();
+        const std::array<std::byte, sizeof(std::uint64_t)> first_eight = head.first_eight_bytes();
+        const std::span<B> room = std::span{block}.subspan(held);
+        copy_as(std::span<const std::byte>{first_eight}, room);
+        room.subspan(first_eight.size()).front() = cast_to<B>(head.ninth_byte);
+        held += head.size;
+    }
     constexpr void put_head(const shortest_head &head)
     {
         if (the_room_is_less_than(head.bytes.size(), block.size(), held)) [[unlikely]]
@@ -2484,19 +2537,22 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
     else
         since = value;
     const bool has_a_fraction = units_of_a_second != 1;
-    sink.put_head(head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>));
-    sink.put_head(head_in_shortest_form(major_type::map, has_a_fraction ? 2U : 1U));
-    sink.put_head(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time));
-    append(sink, std::int64_t{std::chrono::floor<std::chrono::seconds>(since).count()});
+    sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
+    sink.put_head(head_as_two_words(major_type::map, has_a_fraction ? 2U : 1U));
+    sink.put_head(head_as_two_words(major_type::unsigned_integer, key_of_the_base_time));
+    const std::int64_t seconds = std::chrono::floor<std::chrono::seconds>(since).count();
+    sink.put_head(head_as_two_words(seconds < 0 ? major_type::negative_integer : major_type::unsigned_integer,
+                                    static_cast<std::uint64_t>(seconds < 0 ? ~seconds : seconds)));
     if constexpr (!std::same_as<D, std::chrono::seconds>) {
         D fraction = since % one_second;
         if (fraction < D::zero())
             fraction += one_second;
         constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
             std::views::iota(0U) | std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
-        sink.put_head(head_in_shortest_form(major_type::negative_integer, digits - 1));
-        append(sink, static_cast<std::uint32_t>(
-                         std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1)));
+        sink.put_head(head_as_two_words(major_type::negative_integer, digits - 1));
+        sink.put_head(head_as_two_words(
+            major_type::unsigned_integer,
+            std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1)));
     }
 }
 
