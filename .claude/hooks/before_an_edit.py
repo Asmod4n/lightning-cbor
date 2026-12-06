@@ -1,4 +1,4 @@
-# Runs after each edit of a file. It tells the session what the new text breaks, while the edit is still in mind.
+# Runs before each edit of a file. An edit that a guard finds goes to the owner, who allows it or refuses it.
 import re, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -10,6 +10,8 @@ path = tool_input.get("file_path", "")
 text = tool_input.get("content") or tool_input.get("new_string") or ""
 relative = os.path.relpath(path, guard.repository) if path else ""
 findings = []
+if relative == ".claude" or relative.startswith(".claude/"):
+    findings.append("%s: the guards stand here. A change of a guard needs the word of the owner." % relative)
 
 if not relative.startswith(".."):
     found = [w for w in guard.words_that_are_not_written if re.search(r"\b%s\w*" % w, text, re.I)]
@@ -40,4 +42,4 @@ if not relative.startswith(".."):
                             "documentation comment (///) of a public declaration." % relative)
     if relative.startswith(("include/", "test/", "bench/", "interop/")) and re.search(r"\bstatic_cast<void>", text):
         findings.append("%s: no cast to void to hide a result: read the result." % relative)
-guard.stop_with(findings)
+guard.ask_the_owner(findings)

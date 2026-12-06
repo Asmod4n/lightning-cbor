@@ -12,15 +12,21 @@ def the_event():
     return json.load(sys.stdin)
 
 
-def stop_with(findings, notes=(), event="PreToolUse"):
-    """Exit code 2 gives the findings to the session and blocks what the event can block. A note blocks nothing:
-    it stands beside the result of the command, because a guard never refuses git (decision of the owner)."""
+def ask_the_owner(findings):
+    """For an event before a tool runs. The owner sees each finding and allows the call or refuses it, so a session
+    cannot pass a guard without the word of the owner."""
     if findings:
-        print("\n".join("guard: " + f for f in list(findings) + list(notes)), file=sys.stderr)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                 "permissionDecisionReason": "\n".join("guard: " + f for f in findings)}}))
+    sys.exit(0)
+
+
+def stop_with(findings):
+    """For an event that has no question to the owner. Exit code 2 gives the findings to the session, and the
+    session cannot end its turn before it has repaired them."""
+    if findings:
+        print("\n".join("guard: " + f for f in findings), file=sys.stderr)
         sys.exit(2)
-    if notes:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": event,
-                                                 "additionalContext": "\n".join("guard: " + n for n in notes)}}))
     sys.exit(0)
 
 
