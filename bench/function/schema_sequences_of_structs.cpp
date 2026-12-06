@@ -3,7 +3,9 @@
 // element. record: 40 bytes in memory and 36 on the wire. of_every_kind: 56 bytes in memory and 48 on the wire,
 // with signed integers, a nested struct, a std::array and a time. Each row encodes as many times as fill
 // COLD_BYTES, into a std::vector that keeps its memory. -DCBOR_PREFER_VECTOR_WIDTH=<bits> caps the width of
-// the vectors that the library uses.
+// the vectors that the library uses. The rows with a_page take the greatest count of structs whose message
+// fills at most one page of 4096 bytes; decode checks each head, unverified_decode checks the bounds only. The
+// counter messages_for_each_iteration and the time of an iteration give the messages for each second.
 #include "memory_probe.hpp"
 
 #include <benchmark/benchmark.h>
@@ -110,6 +112,90 @@ template <class E> void encode(benchmark::State &state)
     state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
 }
 
+constexpr std::size_t bytes_of_a_page = 4096;
+
+template <class E> in_a_vector<E> as_many_as_fill_a_page()
+{
+    in_a_vector<E> value;
+    std::vector<std::byte> message;
+    for (std::size_t i = 0;; ++i) {
+        fill(value.elements, i);
+        message.clear();
+        cbor::schema::encode(message, value);
+        if (message.size() > bytes_of_a_page) {
+            value.elements.pop_back();
+            return value;
+        }
+    }
+}
+
+std::size_t count_of_messages_in_the_cold_bytes(std::size_t size_of_a_message)
+{
+    char const *const given = std::getenv("COLD_BYTES");
+    if (given == nullptr)
+        throw std::logic_error("bench: COLD_BYTES is not set");
+    return static_cast<std::size_t>(std::stoull(std::string{given})) / size_of_a_message;
+}
+
+template <class E> void encode_a_page(benchmark::State &state)
+{
+    const in_a_vector<E> value = as_many_as_fill_a_page<E>();
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    const std::size_t count = count_of_messages_in_the_cold_bytes(message.size());
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            message.clear();
+            cbor::schema::encode(message, value);
+            benchmark::DoNotOptimize(message);
+        }
+    }
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+    state.counters["structs_of_the_message"] = static_cast<double>(value.elements.size());
+    state.counters["messages_for_each_iteration"] = static_cast<double>(count);
+}
+
+template <class E, class Read> void read_a_page(benchmark::State &state, Read read)
+{
+    const in_a_vector<E> value = as_many_as_fill_a_page<E>();
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    const std::vector<std::vector<std::byte>> all(count_of_messages_in_the_cold_bytes(message.size()), message);
+    in_a_vector<E> filled;
+    for (auto _ : state) {
+        for (const std::vector<std::byte> &copy : all) {
+            if (!read(copy, filled)) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(filled);
+        }
+    }
+    if (filled.elements != value.elements)
+        throw std::logic_error("bench: the values are not the ones that were written");
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+    state.counters["structs_of_the_message"] = static_cast<double>(value.elements.size());
+    state.counters["messages_for_each_iteration"] = static_cast<double>(all.size());
+}
+template <class E> void decode_a_page(benchmark::State &state)
+{
+    read_a_page<E>(state, [](const std::vector<std::byte> &from, in_a_vector<E> &to) {
+        const auto result = cbor::schema::decode(from, to);
+        return static_cast<bool>(result);
+    });
+}
+template <class E> void unverified_decode_a_page(benchmark::State &state)
+{
+    read_a_page<E>(state, [](const std::vector<std::byte> &from, in_a_vector<E> &to) {
+        const auto result = cbor::schema::unverified_decode(from, to);
+        return static_cast<bool>(result);
+    });
+}
+
+BENCHMARK(encode_a_page<record>)->Name("encode_a_page_of_records");
+BENCHMARK(decode_a_page<record>)->Name("decode_a_page_of_records");
+BENCHMARK(unverified_decode_a_page<record>)->Name("unverified_decode_a_page_of_records");
+BENCHMARK(encode_a_page<of_every_kind>)->Name("encode_a_page_of_structs_of_every_kind");
+BENCHMARK(decode_a_page<of_every_kind>)->Name("decode_a_page_of_structs_of_every_kind");
+BENCHMARK(unverified_decode_a_page<of_every_kind>)->Name("unverified_decode_a_page_of_structs_of_every_kind");
 BENCHMARK(encode<record>)->Name("encode_records")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
 BENCHMARK(encode<of_every_kind>)->Name("encode_structs_of_every_kind")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
 
