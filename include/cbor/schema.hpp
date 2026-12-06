@@ -252,8 +252,9 @@ concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::v
 template <class T>
 concept typed_vector = is_a_sequence_of_any_count<T> && typed_array_element<typename T::value_type>;
 
-// A std::deque and a std::list of numbers are written through a block of this many elements, so that the sink
-// takes many elements in one piece.
+// A std::deque of numbers is read and written through a block of this many elements, so that the sink takes many
+// elements in one piece. A std::list keeps its nodes over a read and is read and written one element at a time:
+// a bench showed the block to be the slower form for it.
 inline constexpr std::size_t count_of_elements_in_a_block_of_a_typed_array = 256;
 
 template <class E, std::size_t Count> struct typed_array_of {
@@ -1045,6 +1046,9 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if constexpr (is_a_vector<T>) {
         value.resize(count);
         copy_the_elements_from(content.front, std::span<E>{value});
+    } else if constexpr (!std::ranges::random_access_range<T>) {
+        value.resize(count);
+        fill_each_element_from_little_endian(content.front, value);
     } else {
         value.clear();
         std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
@@ -1712,6 +1716,8 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
         if constexpr (!is_a_deque_or_a_list<T>) {
             put_the_elements(sink, std::span<const E>{value});
+        } else if constexpr (!std::ranges::random_access_range<T>) {
+            put_each_element_in_little_endian(sink, value);
         } else {
             std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
             for (auto elements_of_a_block : value | std::views::chunk(block.size())) {
