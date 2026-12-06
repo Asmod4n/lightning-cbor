@@ -1,4 +1,5 @@
-# Runs before each edit of a file. An edit that a guard finds goes to the owner, who allows it or refuses it.
+# Runs before each edit of a file. An edit that a guard finds is refused; the owner passes a guard once with the
+# message "erlaubt <name>".
 import re, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -11,14 +12,14 @@ text = tool_input.get("content") or tool_input.get("new_string") or ""
 relative = os.path.relpath(path, guard.repository) if path else ""
 findings = []
 if relative == ".claude" or relative.startswith(".claude/"):
-    findings.append("%s: the guards stand here. A change of a guard needs the word of the owner." % relative)
+    findings.append(("guards", "%s: the guards stand here" % relative))
 
 if not relative.startswith(".."):
     found = [w for w in guard.words_that_are_not_written if re.search(r"\b%s\w*" % w, text, re.I)]
     if found and not relative.startswith(".claude"):
-        findings.append("%s: these words are not written: %s" % (relative, ", ".join(found)))
+        findings.append(("words", "%s: these words are not written: %s" % (relative, ", ".join(found))))
     if relative.endswith(".md") and relative != "CLAUDE.md":
-        findings.append("%s: CLAUDE.md is the only Markdown file of the repository." % relative)
+        findings.append(("markdown", "%s: CLAUDE.md is the only Markdown file of the repository" % relative))
     if relative.startswith("include/"):
         forms = (
             (r"\b(reinterpret_cast|const_cast)\b", "no cast between types: a value does not change its type without a check"),
@@ -34,12 +35,12 @@ if not relative.startswith(".."):
         )
         for pattern, rule in forms:
             if re.search(pattern, text):
-                findings.append("%s: %s." % (relative, rule))
+                findings.append(("code", "%s: %s" % (relative, rule)))
         body = text.split("\n")
         comments = [l for l in body if re.match(r"\s*//(?!/)", l)]
         if comments and "#pragma once" not in text and not text.lstrip().startswith("//"):
-            findings.append("%s: code outside the tests carries no comment, except the first lines of a header and the "
-                            "documentation comment (///) of a public declaration." % relative)
+            findings.append(("comment", "%s: code outside the tests carries no comment, except the first lines of a "
+                             "header and the documentation comment (///) of a public declaration" % relative))
     if relative.startswith(("include/", "test/", "bench/", "interop/")) and re.search(r"\bstatic_cast<void>", text):
-        findings.append("%s: no cast to void to hide a result: read the result." % relative)
-guard.ask_the_owner(findings)
+        findings.append(("code", "%s: no cast to void to hide a result" % relative))
+guard.refuse_unless_the_owner_allowed(findings)

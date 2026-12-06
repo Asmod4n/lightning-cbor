@@ -12,12 +12,37 @@ def the_event():
     return json.load(sys.stdin)
 
 
-def ask_the_owner(findings):
-    """For an event before a tool runs. The owner sees each finding and allows the call or refuses it, so a session
-    cannot pass a guard without the word of the owner."""
-    if findings:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                 "permissionDecisionReason": "\n".join("guard: " + f for f in findings)}}))
+def allowances():
+    return os.path.join(repository, ".git", "allowed-by-the-owner")
+
+
+def allowed_names():
+    try:
+        return open(allowances()).read().split()
+    except OSError:
+        return []
+
+
+def refuse_unless_the_owner_allowed(findings):
+    """For an event before a tool runs. Each finding is a pair of the name of its guard and its text. The call is
+    refused, and the owner is not asked: the session takes a way that no guard finds. A session that needs the
+    exception asks the owner in its answer, and the owner writes "erlaubt <name>" in a message; the guard at the
+    message of the owner records that word, and it passes the guard of that name once."""
+    names = allowed_names()
+    left = []
+    for name, text in findings:
+        if name in names:
+            names.remove(name)
+        else:
+            left.append("guard %s: %s" % (name, text))
+    if len(names) != len(allowed_names()):
+        open(allowances(), "w").write("\n".join(names))
+    if left:
+        left.append("A guard is not passed by another spelling of the same act. Take a way that no guard finds. Where "
+                    "the work needs the exception, ask the owner in the answer; the owner passes a guard once with "
+                    "the message: erlaubt <name of the guard>")
+        print("\n".join(left), file=sys.stderr)
+        sys.exit(2)
     sys.exit(0)
 
 
@@ -25,7 +50,7 @@ def stop_with(findings):
     """For an event that has no question to the owner. Exit code 2 gives the findings to the session, and the
     session cannot end its turn before it has repaired them."""
     if findings:
-        print("\n".join("guard: " + f for f in findings), file=sys.stderr)
+        print("\n".join("guard %s: %s" % f for f in findings), file=sys.stderr)
         sys.exit(2)
     sys.exit(0)
 

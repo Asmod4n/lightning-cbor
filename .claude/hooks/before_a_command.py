@@ -1,5 +1,5 @@
-# Runs before each shell command of a session. A command that a guard finds goes to the owner, who allows it or
-# refuses it; the session cannot pass the guard alone.
+# Runs before each shell command of a session. A command that a guard finds is refused; the owner passes a guard
+# once with the message "erlaubt <name>".
 import re, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -8,45 +8,45 @@ import guard
 command = guard.the_event().get("tool_input", {}).get("command", "")
 findings = []
 steps = re.split(r"&&|\|\||;|\n", command)
+reads_only = re.fullmatch(r"\s*(cat|ls|grep|head|tail|wc|sed -n)\b[^;&|>]*", command) is not None
 
 for step in steps:
     words = step.split()
-    if words[:2] == ["git", "push"] or (len(words) > 3 and words[0] == "git" and words[1] == "-C" and words[3] == "push"):
+    if "push" in words and words[:1] == ["git"]:
         arguments = [w for w in words[words.index("push") + 1:] if w not in ("-q", "-u", "--quiet", "--set-upstream")]
-        arguments = arguments[:arguments.index("2>&1")] if "2>&1" in arguments else arguments
-        arguments = arguments[:arguments.index("|")] if "|" in arguments else arguments
+        for end in ("2>&1", "|", ")"):
+            arguments = arguments[:arguments.index(end)] if end in arguments else arguments
         if arguments not in (["origin", "dev"], ["origin", "state"]):
-            findings.append("a push has one form: `git push origin dev` or `git push origin state`. Every other push waits for "
-                            "the owner (no push to main, no force, no other branch). This command has: git push " + " ".join(arguments))
+            findings.append(("push", "a push is `git push origin dev` or `git push origin state`; this one is: git push "
+                             + " ".join(arguments)))
         elif arguments == ["origin", "dev"]:
             changed = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *guard.paths_that_the_tests_cover).strip()
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()
             if changed and dirty:
-                findings.append("the working tree differs from the commit in files that the tests cover. Commit or take back first:\n" + dirty)
+                findings.append(("green", "the working tree differs from the commit in files that the tests cover:\n" + dirty))
             elif changed and not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files())):
-                findings.append("only green goes to dev. No run of `timeout 300 test/run.sh` (g++-16 and clang++-23, no arguments) "
-                                "passed for the files as they stand now. Run it, then push.")
+                findings.append(("green", "only green goes to dev: no run of `timeout 300 test/run.sh` with no argument "
+                                 "passed for the files as they stand now"))
     if re.search(r"\brm\b", step) and "$" in step:
-        findings.append("rm takes no variable: write the path out in the command.")
+        findings.append(("rm", "rm takes no variable: write the path out"))
     if words[:1] == ["docker"]:
-        findings.append("a container runs in podman.")
+        findings.append(("podman", "a container runs in podman"))
     if re.search(r"(^|\s)sleep\s", step):
-        findings.append("a session waits on a run and does not poll: wait on the process, or let the run end the turn. No sleep.")
+        findings.append(("sleep", "a session waits on its run and does not poll with sleep"))
+    for runner in ("test/run.sh", "bench/function.sh", "interop/run.sh"):
+        if runner in step and not re.search(r"\btimeout\s+\d+", step) and not re.search(r"\b(cat|sed|grep|head|tail|ls|git|chmod|wc)\b", step.split(runner)[0]):
+            findings.append(("timeout", "a run ends after five minutes: timeout 300 %s ..." % runner))
 
 if re.search(r"(2|&)>\s*/dev/null", command):
-    findings.append("nothing sends stderr to /dev/null: let the error be seen, or send it to a file that is read.")
+    findings.append(("stderr", "nothing sends stderr to /dev/null"))
 if re.search(r"\bgit\b.*\bcommit\b", command):
     if re.search(r"co-authored-by|claude\.ai|generated with|claude-session|anthropic", command, re.I):
-        findings.append("nothing points at a tool: a commit message names no assistant, no session and no link to one.")
+        findings.append(("attribution", "a commit message names no assistant, no session and no link to one"))
     found = [w for w in guard.words_that_are_not_written if re.search(r"\b%s\w*" % w, command, re.I)]
     if found:
-        findings.append("these words are not written, also not in a commit message: " + ", ".join(found))
-for runner in ("test/run.sh", "bench/function.sh", "interop/run.sh", "check.sh"):
-    for step in steps:
-        if runner in step and not re.search(r"\btimeout\s+\d+", step) and not re.search(r"\b(cat|sed|grep|head|tail|ls|git|chmod)\b", step.split(runner)[0]):
-            findings.append("an experiment ends after five minutes: start %s as `timeout 300 %s ...`." % (runner, runner))
-if re.search(r"\.claude\b", command) and not re.fullmatch(r"\s*(cat|ls|grep|head|tail|wc|sed -n)\b[^;&|>]*", command):
-    findings.append("this command names .claude, where the guards stand. A change of a guard needs the word of the owner.")
+        findings.append(("words", "these words are not written: " + ", ".join(found)))
 if re.search(r"--no-verify|core\.hooksPath|\bgit\b.*\b(reset\s+--hard|rebase|filter-branch|commit\s+--amend)\b", command):
-    findings.append("this command rewrites history or turns a check off.")
-guard.ask_the_owner(findings)
+    findings.append(("history", "this command rewrites history or turns a check off"))
+if (re.search(r"\.claude\b", command) and not reads_only) or "allowed-by-the-owner" in command:
+    findings.append(("guards", "this command names the guards or the record of what the owner allowed"))
+guard.refuse_unless_the_owner_allowed(findings)
