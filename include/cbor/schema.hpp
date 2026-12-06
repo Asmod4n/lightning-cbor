@@ -1026,14 +1026,18 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         fill_the_tables_of_a_byte_shuffle<std::underlying_type_t<T>>(tables, place_on_the_wire, place_in_memory);
     } else if constexpr (schema_null<T>) {
     } else if constexpr (boolean<T>) {
+        tables.frame[place_on_the_wire] = head_of<bool>();
         tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
     } else if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T>) {
         const std::size_t most_significant = place_in_memory + sizeof(T) - 1;
-        for (std::size_t k = 0; k < sizeof(T); ++k)
+        for (std::size_t k = 0; k < sizeof(T); ++k) {
+            tables.frame[place_on_the_wire + rfc8949::size_of_initial_byte + k] = 0;
             tables.from_which_byte_of_memory[place_on_the_wire + rfc8949::size_of_initial_byte + k] =
                 static_cast<std::uint8_t>(most_significant - k);
+        }
         if constexpr (schema_signed<T>) {
             tables.has_a_signed_integer = true;
+            tables.frame[place_on_the_wire] = head_of<T>();
             tables.change_for_a_negative[place_on_the_wire] = change_of_the_major_type_for_a_negative;
             tables.sign_from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(most_significant);
             for (std::size_t k = 0; k < sizeof(T); ++k) {
@@ -1046,9 +1050,11 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         fill_the_tables_of_a_byte_shuffle<std::int64_t>(tables, place_on_the_wire + size_of_the_tag_head_of<T>(),
                                                         place_in_memory);
     } else if constexpr (typed_std_array<T>) {
-        for (std::size_t k = 0; k < sizeof(T); ++k)
+        for (std::size_t k = 0; k < sizeof(T); ++k) {
+            tables.frame[place_on_the_wire + size_of_the_heads_of_a_typed_std_array<T> + k] = 0;
             tables.from_which_byte_of_memory[place_on_the_wire + size_of_the_heads_of_a_typed_std_array<T> + k] =
                 static_cast<std::uint8_t>(place_in_memory + k);
+        }
     } else if constexpr (is_a_std_array<T>) {
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (fill_the_tables_of_a_byte_shuffle<typename T::value_type>(

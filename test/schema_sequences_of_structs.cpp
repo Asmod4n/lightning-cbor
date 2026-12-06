@@ -69,6 +69,20 @@ struct with_a_date {
     bool operator==(const with_a_date &) const = default;
 };
 
+// Every member has a default value that is not zero. An element is written with its own values and with no bit
+// of a default value.
+struct with_default_values {
+    static constexpr cbor::tag tag{2106};
+    std::uint8_t count = 200;
+    std::int8_t offset = -3;
+    bool on = true;
+    shade tone = shade::dark;
+    std::array<std::int16_t, 2> pair{-1, 255};
+    double weight = -1.5;
+    std::chrono::sys_seconds at{std::chrono::seconds{-1}};
+    bool operator==(const with_default_values &) const = default;
+};
+
 template <class E> struct in_a_vector {
     static constexpr cbor::tag tag{2110};
     std::vector<E> elements;
@@ -107,6 +121,17 @@ template <> wider_on_the_wire element_number<wider_on_the_wire>(std::size_t i)
     return {static_cast<std::int8_t>(i % 2 == 1 ? -1 - static_cast<int>(i % 100) : static_cast<int>(i % 100)),
             static_cast<std::uint8_t>(255 - i % 200), static_cast<std::int8_t>(i % 3 == 0 ? -128 : 127), i % 2 == 0};
 }
+template <> with_default_values element_number<with_default_values>(std::size_t i)
+{
+    const bool odd = i % 2 == 1;
+    return {static_cast<std::uint8_t>(17 + i % 7),
+            static_cast<std::int8_t>(odd ? 4 : -4),
+            odd,
+            odd ? shade::light : shade::dark,
+            {static_cast<std::int16_t>(odd ? 256 : -256), static_cast<std::int16_t>(i)},
+            odd ? 0.0 : 2.0,
+            std::chrono::sys_seconds{std::chrono::seconds{odd ? 86400 : -86400}}};
+}
 template <> with_a_date element_number<with_a_date>(std::size_t i)
 {
     return {std::chrono::year{2026} / std::chrono::December / std::chrono::day{static_cast<unsigned>(1 + i % 28)},
@@ -135,7 +160,7 @@ constexpr std::array<std::size_t, 13> counts{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 6
 } // namespace
 
 TEST_CASE_TEMPLATE("a vector of structs is decoded to the values that were encoded", E, of_every_kind, wider_in_memory,
-                   wider_on_the_wire, with_a_date)
+                   wider_on_the_wire, with_a_date, with_default_values)
 {
     for (const std::size_t count : counts) {
         const in_a_vector<E> written{elements_up_to<E>(count)};
@@ -151,7 +176,7 @@ TEST_CASE_TEMPLATE("a vector of structs is decoded to the values that were encod
 // A sequence of one element has no room for a wide load or a wide store, so its element is written member by
 // member. The bytes of each element of a longer sequence are the bytes of that element when it stands alone.
 TEST_CASE_TEMPLATE("each element of a vector has the bytes it has alone", E, of_every_kind, wider_in_memory,
-                   wider_on_the_wire, with_a_date)
+                   wider_on_the_wire, with_a_date, with_default_values)
 {
     const std::size_t size_of_one =
         encoded(in_a_vector<E>{elements_up_to<E>(2)}).size() - encoded(in_a_vector<E>{elements_up_to<E>(1)}).size();
