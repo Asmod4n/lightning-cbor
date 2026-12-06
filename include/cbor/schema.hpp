@@ -129,9 +129,6 @@ template <std::uint64_t Number> struct tag_head_with {
 struct days_of_a_date {
 };
 
-template <class T> inline constexpr bool is_a_std_array = false;
-template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::array<E, N>> = true;
-
 template <class T> inline constexpr bool has_a_fixed_size = schema_leaf<T>;
 template <class E, std::size_t N> inline constexpr bool has_a_fixed_size<std::array<E, N>> = has_a_fixed_size<E>;
 template <tagged_standard_type T> inline constexpr bool has_a_fixed_size<T> = true;
@@ -193,8 +190,6 @@ inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_typ
 template <class T>
 concept set_of_fixed_elements = schema_set<T> && has_a_fixed_size<typename T::key_type>;
 
-// Tag 258 marks an array as a mathematical finite set (the CBOR sets specification, refs/cbor-sets.txt).
-inline constexpr std::uint64_t tag_of_a_set = 258;
 inline constexpr std::size_t size_of_the_tag_head_of_a_set = head_in_shortest_form(major_type::tag, tag_of_a_set).size;
 
 template <class T>

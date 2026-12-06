@@ -21,8 +21,8 @@ template <class T, class... Seen>
     requires(std::same_as<T, Seen> || ...)
 struct holds_itself<T, Seen...> : std::true_type {
 };
-template <array T, class... Seen>
-    requires(!(std::same_as<T, Seen> || ...))
+template <class T, class... Seen>
+    requires(array_of_items<T> || set<T>) && (!(std::same_as<T, Seen> || ...))
 struct holds_itself<T, Seen...> : holds_itself<std::ranges::range_value_t<T>, Seen...> {
 };
 template <map T, class... Seen>

@@ -16,8 +16,10 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <chrono>
 #include <limits>
+#include <list>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -325,9 +327,40 @@ constexpr std::int32_t saturating_days(std::int64_t days) noexcept
 template <class T> inline constexpr bool is_a_vector = false;
 template <class E, class A> inline constexpr bool is_a_vector<std::vector<E, A>> = true;
 
+template <class T> inline constexpr bool is_a_deque_or_a_list = false;
+template <class E, class A> inline constexpr bool is_a_deque_or_a_list<std::deque<E, A>> = true;
+template <class E, class A> inline constexpr bool is_a_deque_or_a_list<std::list<E, A>> = true;
+
+template <class T> inline constexpr bool is_a_std_array = false;
+template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::array<E, N>> = true;
+
+template <class T> inline constexpr bool is_a_set = false;
+template <class K, class C, class A> inline constexpr bool is_a_set<std::set<K, C, A>> = true;
+template <class K, class H, class E, class A> inline constexpr bool is_a_set<std::unordered_set<K, H, E, A>> = true;
+
+template <class E>
+concept item_that_is_no_number_and_no_byte = !std::is_arithmetic_v<E> && !std::same_as<E, std::byte>;
+
 template <class T>
-concept array = is_a_vector<T> && !std::is_arithmetic_v<std::ranges::range_value_t<T>> &&
-                !std::same_as<std::ranges::range_value_t<T>, std::byte>;
+concept array = is_a_vector<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
+
+template <class T>
+concept deque_or_list = is_a_deque_or_a_list<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
+
+template <class T>
+concept std_array = is_a_std_array<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
+
+template <class T>
+concept array_of_any_count = array<T> || deque_or_list<T>;
+
+template <class T>
+concept array_of_items = array_of_any_count<T> || std_array<T>;
+
+inline constexpr std::uint64_t tag_of_a_set = 258;
+
+template <class T>
+concept set = is_a_set<T> && !std::floating_point<typename T::key_type> && !std::same_as<typename T::key_type, bool> &&
+              !std::same_as<typename T::key_type, std::byte>;
 
 template <class T>
 concept map = !floating_point<typename T::key_type> && requires(T &value, typename T::key_type key) {
@@ -341,7 +374,7 @@ template <class T>
 concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T> && !undefined<T>;
 
 template <class T>
-concept container = array<T> || map<T> || structure<T>;
+concept container = array_of_items<T> || set<T> || map<T> || structure<T>;
 
 template <class T> inline constexpr bool is_a_tagged_data_item = false;
 
@@ -387,7 +420,7 @@ template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true
 
 template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {
 };
-template <array T> struct views_in<T> : views_in<std::ranges::range_value_t<T>> {
+template <array_of_any_count T> struct views_in<T> : views_in<std::ranges::range_value_t<T>> {
 };
 template <map T>
 struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
@@ -451,9 +484,17 @@ template <floating_point T> constexpr bool takes(const head &found) noexcept
            found.information >= rfc8949::information_of_half_precision &&
            found.information <= rfc8949::information_of_double_precision;
 }
-template <array T> constexpr bool takes(const head &found) noexcept
+template <array_of_any_count T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array;
+}
+template <std_array T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array && found.argument == std::tuple_size_v<T>;
+}
+template <set T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array || (found.major == major_type::tag && found.argument == tag_of_a_set);
 }
 template <vector_of_numbers T> constexpr bool takes(const head &found) noexcept
 {
@@ -984,6 +1025,70 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
+template <byte B, deque_or_list T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+        return {};
+    value.clear();
+    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+        next = read(std::move(next), value.emplace_back());
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <byte B, std_array T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    for (auto &element : value) {
+        next = read(std::move(next), element);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <byte B> constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, head &found)
+{
+    cursor<B> next = read_head(std::move(at), found);
+    if (next && found.major == major_type::tag) {
+        if (found.argument != tag_of_a_set) [[unlikely]]
+            return {};
+        next = read_head(std::move(next), found);
+    }
+    if (!next || found.major != major_type::array) [[unlikely]]
+        return {};
+    return next;
+}
+
+template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_the_head_of_the_array_of_a_set(std::move(at), found);
+    if (!next) [[unlikely]]
+        return {};
+    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+        return {};
+    value.clear();
+    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+        typename T::key_type key{};
+        next = read(std::move(next), key);
+        if (!next) [[unlikely]]
+            return {};
+        if (!value.insert(std::move(key)).second) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
 template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
 {
     head found{};
@@ -1438,7 +1543,29 @@ template <data_item T, byte B>
         if (of_the_bytes.argument % sizeof(E) != 0)
             return {place_of_the_head, errc::incorrect_type};
         return {place_of_the_head, errc::not_well_formed};
-    } else if constexpr (array<T>) {
+    } else if constexpr (set<T>) {
+        std::size_t place_of_the_array = place_of_the_head;
+        if (found.major == major_type::tag) {
+            place_of_the_array = encoded.size() - next.remaining();
+            const decode_result of_the_head_of_the_array = find_the_error_of_the_head(encoded.subspan(place_of_the_array));
+            if (of_the_head_of_the_array.ec != errc{})
+                return {place_of_the_array + of_the_head_of_the_array.offset, of_the_head_of_the_array.ec};
+            next = read_head(std::move(next), found);
+            if (found.major != major_type::array)
+                return {place_of_the_array, errc::incorrect_type};
+        }
+        T probe{};
+        for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+            typename T::key_type key{};
+            const std::size_t place = encoded.size() - next.remaining();
+            next = read(std::move(next), key);
+            if (!next)
+                return find_the_error_inside<typename T::key_type>(encoded, place);
+            if (!probe.insert(std::move(key)).second)
+                return {place, errc::duplicate_key};
+        }
+        return {place_of_the_array, errc::not_well_formed};
+    } else if constexpr (array_of_items<T>) {
         for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
             std::ranges::range_value_t<T> probe{};
             const std::size_t place = encoded.size() - next.remaining();
@@ -1928,8 +2055,16 @@ template <class S, vector_of_numbers T> constexpr void append(S &sink, const T &
     put_the_elements(sink, elements);
 }
 
-template <class S, array T> constexpr void append(S &sink, const T &value)
+template <class S, array_of_items T> constexpr void append(S &sink, const T &value)
 {
+    sink.put(head_in_shortest_form(major_type::array, value.size()).used());
+    for (const auto &element : value)
+        append(sink, element);
+}
+
+template <class S, set T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
     sink.put(head_in_shortest_form(major_type::array, value.size()).used());
     for (const auto &element : value)
         append(sink, element);
