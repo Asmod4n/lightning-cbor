@@ -10,6 +10,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#if __has_include(<stdfloat>)
+#include <stdfloat>
+#endif
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -178,6 +181,71 @@ concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 
 template <class T>
 concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> || floating_point<T>;
+
+template <class E>
+concept element_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || floating_point<E>
+#if defined(__STDCPP_FLOAT16_T__)
+                                   || std::same_as<E, std::float16_t>
+#endif
+    ;
+
+// RFC 8746 section 2.1: the low eight bits of the tag are the fields 0b010, f, s, e and ll.
+inline constexpr unsigned constant_bits_of_a_typed_array = 0b010U << 5U;
+inline constexpr unsigned place_of_the_field_f = 4;
+inline constexpr unsigned place_of_the_field_s = 3;
+inline constexpr unsigned place_of_the_field_e = 2;
+
+// The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
+template <element_of_a_typed_array E>
+inline constexpr unsigned shift_of_a_typed_array = static_cast<unsigned>(std::countr_zero(sizeof(E)));
+
+// The library writes each element wider than one byte in little endian, on every host.
+template <element_of_a_typed_array E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
+{
+    const unsigned f = std::floating_point<E> ? 1 : 0;
+    const unsigned s = std::signed_integral<E> ? 1 : 0;
+    const unsigned e = sizeof(E) > 1 ? 1 : 0;
+    const unsigned ll = shift_of_a_typed_array<E> - f;
+    return static_cast<std::uint8_t>(constant_bits_of_a_typed_array | (f << place_of_the_field_f) |
+                                     (s << place_of_the_field_s) | (e << place_of_the_field_e) | ll);
+}
+
+template <class E> struct bits_of : std::make_unsigned<E> {
+};
+template <> struct bits_of<float> : std::type_identity<std::uint32_t> {
+};
+template <> struct bits_of<double> : std::type_identity<std::uint64_t> {
+};
+#if defined(__STDCPP_FLOAT16_T__)
+template <> struct bits_of<std::float16_t> : std::type_identity<std::uint16_t> {
+};
+#endif
+
+template <element_of_a_typed_array E> constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
+{
+    using bits = typename bits_of<E>::type;
+    bits native{};
+    if constexpr (std::floating_point<E>)
+        native = std::bit_cast<bits>(value);
+    else
+        native = static_cast<bits>(value);
+    return std::bit_cast<std::array<std::byte, sizeof(E)>>(std::endian::native == std::endian::little ? native
+                                                                                                       : std::byteswap(native));
+}
+
+template <element_of_a_typed_array E, byte B> constexpr E from_little_endian(std::span<const B, sizeof(E)> bytes) noexcept
+{
+    using bits = typename bits_of<E>::type;
+    std::array<B, sizeof(E)> copied{};
+    std::ranges::copy(bytes, copied.begin());
+    const bits loaded = std::bit_cast<bits>(copied);
+    const bits native = std::endian::native == std::endian::little ? loaded : std::byteswap(loaded);
+    if constexpr (std::floating_point<E>)
+        return std::bit_cast<E>(native);
+    else
+        return static_cast<E>(native);
+}
+
 
 template <class T>
 concept enumeration_with_a_fixed_underlying_type = std::is_enum_v<T> && requires { T{0}; } && !std::same_as<T, std::byte>;

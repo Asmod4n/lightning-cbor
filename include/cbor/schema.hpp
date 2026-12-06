@@ -247,27 +247,6 @@ concept typed_vector = is_a_vector<T> && typed_array_element<typename T::value_t
 template <class E, std::size_t Count> struct typed_array_of {
 };
 
-// RFC 8746 section 2.1: the low eight bits of the tag are the fields 0b010, f, s, e and ll.
-inline constexpr unsigned constant_bits_of_a_typed_array = 0b010U << 5U;
-inline constexpr unsigned place_of_the_field_f = 4;
-inline constexpr unsigned place_of_the_field_s = 3;
-inline constexpr unsigned place_of_the_field_e = 2;
-
-// The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
-template <typed_array_element E>
-inline constexpr unsigned shift_of_a_typed_array = static_cast<unsigned>(std::countr_zero(sizeof(E)));
-
-// The library writes each element wider than one byte in little endian, on every host.
-template <typed_array_element E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
-{
-    const unsigned f = schema_floating<E> ? 1 : 0;
-    const unsigned s = schema_signed<E> ? 1 : 0;
-    const unsigned e = sizeof(E) > 1 ? 1 : 0;
-    const unsigned ll = shift_of_a_typed_array<E> - f;
-    return static_cast<std::uint8_t>(constant_bits_of_a_typed_array | (f << place_of_the_field_f) |
-                                     (s << place_of_the_field_s) | (e << place_of_the_field_e) | ll);
-}
-
 template <typed_array_element E>
 inline constexpr std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(std::uint8_t)> tag_head_of_a_typed_array =
     head_in_native_width(major_type::tag, tag_of_a_typed_array<E>());
@@ -282,42 +261,6 @@ template <typed_std_array T>
 inline constexpr std::size_t size_of_the_heads_of_a_typed_std_array =
     size_of_the_tag_head_of_a_typed_array +
     head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).size;
-
-template <class E> struct bits_of : std::make_unsigned<E> {
-};
-template <> struct bits_of<float> : std::type_identity<std::uint32_t> {
-};
-template <> struct bits_of<double> : std::type_identity<std::uint64_t> {
-};
-#if defined(__STDCPP_FLOAT16_T__)
-template <> struct bits_of<std::float16_t> : std::type_identity<std::uint16_t> {
-};
-#endif
-
-template <typed_array_element E> constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
-{
-    using bits = typename bits_of<E>::type;
-    bits native{};
-    if constexpr (schema_floating<E>)
-        native = std::bit_cast<bits>(value);
-    else
-        native = static_cast<bits>(value);
-    return std::bit_cast<std::array<std::byte, sizeof(E)>>(std::endian::native == std::endian::little ? native
-                                                                                                       : std::byteswap(native));
-}
-
-template <typed_array_element E, byte B> constexpr E from_little_endian(std::span<const B, sizeof(E)> bytes) noexcept
-{
-    using bits = typename bits_of<E>::type;
-    std::array<B, sizeof(E)> copied{};
-    std::ranges::copy(bytes, copied.begin());
-    const bits loaded = std::bit_cast<bits>(copied);
-    const bits native = std::endian::native == std::endian::little ? loaded : std::byteswap(loaded);
-    if constexpr (schema_floating<E>)
-        return std::bit_cast<E>(native);
-    else
-        return static_cast<E>(native);
-}
 
 // Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
 template <typed_array_element E, byte B>
