@@ -78,7 +78,7 @@ template <structure T, std::size_t I> inline constexpr std::size_t size_of_the_n
 template <structure T, std::size_t I, byte B>
 inline constexpr std::array<B, size_of_the_name<T, I>> name_in_bytes = [] {
     std::array<B, size_of_the_name<T, I>> bytes{};
-    std::ranges::transform(names_of_members<T>()[I], bytes.begin(), [](char from) { return static_cast<B>(from); });
+    std::ranges::transform(names_of_members<T>()[I], bytes.begin(), cast_to<B>);
     return bytes;
 }();
 

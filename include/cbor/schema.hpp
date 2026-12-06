@@ -547,9 +547,7 @@ template <byte B, std::size_t N> struct heads_are_compared {
     template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
     {
         const shortest_head expected = head_in_shortest_form(major_type::array, Count);
-        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), [](std::byte e, B found) {
-            return std::to_integer<std::uint8_t>(e) == to_uint8(found);
-        });
+        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
     }
     template <class E, std::size_t Count, std::size_t At>
     constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) const noexcept
@@ -557,7 +555,7 @@ template <byte B, std::size_t N> struct heads_are_compared {
         using T = std::array<E, Count>;
         const shortest_head of_the_bytes =
             head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>);
-        const auto is_the_byte = [](std::byte e, B found) { return std::to_integer<std::uint8_t>(e) == to_uint8(found); };
+        const auto is_the_byte = equal_bytes;
         return std::ranges::equal(tag_head_of_a_typed_array<E>,
                                   part<At, size_of_the_tag_head_of_a_typed_array>(all), is_the_byte) &&
                std::ranges::equal(of_the_bytes.used(),
@@ -567,9 +565,7 @@ template <byte B, std::size_t N> struct heads_are_compared {
     constexpr bool operator()(tag_head_with<Number>, place_at<At>) const noexcept
     {
         const shortest_head expected = head_in_shortest_form(major_type::tag, Number);
-        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), [](std::byte e, B found) {
-            return std::to_integer<std::uint8_t>(e) == to_uint8(found);
-        });
+        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
     }
     template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept { return true; }
 };
@@ -1102,9 +1098,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
     if (!tag.rest) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
-        const bool is_the_tag = std::ranges::equal(tag_head_of_a_typed_array<E>, tag.front, [](std::byte e, B found) {
-            return std::to_integer<std::uint8_t>(e) == to_uint8(found);
-        });
+        const bool is_the_tag = std::ranges::equal(tag_head_of_a_typed_array<E>, tag.front, equal_bytes);
         if (!is_the_tag) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
@@ -1227,9 +1221,7 @@ template <class... Ts, byte B> constexpr std::size_t alternative_of_the_tag_head
         using Alternative = std::tuple_element_t<I, std::tuple<Ts...>>;
         const shortest_head expected = head_in_shortest_form(major_type::tag, tag_number_of<Alternative>());
         front_and_rest<B> head = split_at(start_at(item), expected.size);
-        if (head.rest && std::ranges::equal(expected.used(), head.front, [](std::byte e, B found) {
-                return std::to_integer<std::uint8_t>(e) == to_uint8(found);
-            }))
+        if (head.rest && std::ranges::equal(expected.used(), head.front, equal_bytes))
             selected = I;
     };
     [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -2234,9 +2226,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     const bool is_a_typed_array =
                         std::ranges::equal(tag_head_of_a_typed_array<E>,
                                            part<0, size_of_the_tag_head_of_a_typed_array>(heads),
-                                           [](std::byte e, B found) {
-                                               return std::to_integer<std::uint8_t>(e) == to_uint8(found);
-                                           }) &&
+                                           equal_bytes) &&
                         byte_at<size_of_the_tag_head_of_a_typed_array>(heads) ==
                             initial_byte_before_a_count_of_four_bytes<major_type::byte_string>;
                     if (!is_a_typed_array) [[unlikely]]
@@ -2812,7 +2802,7 @@ constexpr decode_result replace_at_path(std::span<B, N> encoded, const V &member
     if constexpr (std::same_as<B, std::byte>)
         std::ranges::copy(bytes, at_the_member.begin());
     else
-        std::ranges::transform(bytes, at_the_member.begin(), [](std::byte from) { return static_cast<B>(from); });
+        std::ranges::transform(bytes, at_the_member.begin(), detail::cast_to<B>);
     return {place, errc{}};
 }
 

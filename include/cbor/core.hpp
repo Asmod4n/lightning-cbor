@@ -489,6 +489,19 @@ template <std::unsigned_integral To, std::unsigned_integral From> constexpr To s
 }
 #endif
 
+struct equal_bytes_fn {
+    template <byte Left, byte Right> constexpr bool operator()(Left left, Right right) const noexcept
+    {
+        return to_uint8(left) == to_uint8(right);
+    }
+};
+inline constexpr equal_bytes_fn equal_bytes{};
+
+template <class To> struct cast_to_fn {
+    template <class From> constexpr To operator()(From from) const noexcept { return static_cast<To>(from); }
+};
+template <class To> inline constexpr cast_to_fn<To> cast_to{};
+
 constexpr bool the_count_is_more_than_the_bytes_hold(std::uint64_t count, std::uint64_t least_bytes_of_one,
                                                      std::size_t bytes_left) noexcept
 {
@@ -739,10 +752,10 @@ template <byte B, string T> constexpr void assign_string(T &value, std::span<con
     } else if constexpr (std::same_as<element, B>) {
         value.assign(content.begin(), content.end());
     } else if constexpr (!byte<element>) {
-        value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+        value.assign_range(content | std::views::transform(cast_to<element>));
     } else {
         if consteval {
-            value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+            value.assign_range(content | std::views::transform(cast_to<element>));
         } else {
             const std::span<const element> same_bytes = view_as<element>(content);
             value.assign(same_bytes.begin(), same_bytes.end());
@@ -1501,12 +1514,12 @@ template <byte B, class A> struct growing_sink {
             destination.append_range(bytes);
         } else {
             if consteval {
-                destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+                destination.append_range(bytes | std::views::transform(cast_to<B>));
             } else {
                 if constexpr (std::same_as<B, std::byte>)
                     destination.append_range(std::as_bytes(std::span{bytes}));
                 else
-                    destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+                    destination.append_range(bytes | std::views::transform(cast_to<B>));
             }
         }
     }
@@ -1559,14 +1572,14 @@ template <byte B, class A> struct blocked_sink {
         if (the_room_is_less_than(count, block.size(), held)) [[unlikely]] {
             flush();
             if (count > block.size()) {
-                destination.append_range(bytes | std::views::transform([](auto from) { return static_cast<B>(from); }));
+                destination.append_range(bytes | std::views::transform(cast_to<B>));
                 return;
             }
         }
         if constexpr (byte<std::ranges::range_value_t<R>>)
             copy_as(std::span<const std::ranges::range_value_t<R>>{bytes}, std::span{block}.subspan(held));
         else
-            std::ranges::transform(bytes, std::span{block}.subspan(held).begin(), [](auto from) { return static_cast<B>(from); });
+            std::ranges::transform(bytes, std::span{block}.subspan(held).begin(), cast_to<B>);
         held += count;
     }
 };
@@ -1596,7 +1609,7 @@ template <byte B> struct fixed_sink {
             return;
         }
         std::ranges::transform(bytes, destination.subspan(size).begin(),
-                               [](auto from) { return static_cast<B>(from); });
+                               cast_to<B>);
         size += std::ranges::size(bytes);
     }
     constexpr std::span<B> room_for(std::size_t count) noexcept
@@ -1616,7 +1629,7 @@ template <byte B> struct fixed_sink {
             return;
         }
         std::ranges::transform(head.bytes, destination.subspan(size).begin(),
-                               [](std::byte from) { return static_cast<B>(from); });
+                               cast_to<B>);
         size += head.size;
     }
 };
