@@ -24,6 +24,8 @@ def neutral(value):
         return {"time": repr(value.timestamp())}
     if isinstance(value, datetime.date):
         return {"date": str((value - datetime.date(1970, 1, 1)).days)}
+    if isinstance(value, (set, frozenset)):
+        return {"set": [neutral(e) for e in value]}
     if value is cbor2.undefined:
         return {"undefined": True}
     if isinstance(value, cbor2.CBORSimpleValue):

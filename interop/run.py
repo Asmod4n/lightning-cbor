@@ -15,6 +15,7 @@ classes = ("the partner cannot represent it", "the partner acts against the RFC"
 float_formats = {"float16": ">e", "float32": ">f", "float64": ">d", "float": ">d"}
 jobs = str(os.cpu_count())
 tags_of_typed_arrays = range(64, 88)
+tag_of_a_set = "258"
 
 
 def run(command, cwd=None, stdin=None):
@@ -54,6 +55,11 @@ def same(expected, got, loses, offsets):
         if found == "typed_array":
             return got["typed_array"] in numbers["names"] and [float(e) for e in got["elements"]] == [float(n) for n in numbers["values"]]
         return same({"array": numbers["items"]}, got, loses, offsets)
+    if kind == "tag" and expected["tag"] == tag_of_a_set and "tag_258_as_a_set" in loses and found == "set":
+        return same({"map": [[e, None] for e in expected["value"]["array"]]}, {"map": [[g, None] for g in got["set"]]},
+                    dict(loses, map_order=""), offsets)
+    if kind == "tag" and expected["tag"] == tag_of_a_set and "tag_258_as_its_array" in loses and found == "array":
+        return same(expected["value"], got, loses, offsets)
     if kind != found:
         return False
     if kind == "array":

@@ -58,6 +58,8 @@ write("u8_5", std::uint8_t{5});
     write("duration_s", std::chrono::seconds{-90});
     write("typed_array_of_u16", std::vector<std::uint16_t>{1, 515});
     write("typed_array_of_f64", std::vector<double>{1.5, -2.0});
+    write("set_of_texts", std::set<std::string>{"b", "a"});
+    write("array_of_fixed_count", std::array<std::string, 2>{"a", "b"});
     std::vector<std::byte> bytes;
     cbor::schema::encode(bytes, a_schema_rec);
     print_the_item<schema_rec>("schema_struct", bytes);

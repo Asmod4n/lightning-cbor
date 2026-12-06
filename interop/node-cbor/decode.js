@@ -37,6 +37,8 @@ function neutral(value) {
         return {time: (value.getTime() / 1000).toString()}
     if (value instanceof cbor.Simple)
         return {simple: value.value}
+    if (value instanceof Set)
+        return {set: Array.from(value, neutral)}
     if (ArrayBuffer.isView(value))
         return {typed_array: value.constructor.name, elements: Array.from(value, (e) => e.toString())}
     if (Object.getPrototypeOf(value) === Object.prototype)

@@ -110,6 +110,11 @@ int main(int, char **argv)
         {"array_of_numbers", gives(std::vector<std::uint16_t>{1, 515})},
         {"typed_array_of_another_type", is_refused_as<std::vector<std::uint16_t>>(cbor::errc::incorrect_type)},
         {"typed_array_with_half_an_element", is_refused_as<std::vector<std::uint16_t>>(cbor::errc::incorrect_type)},
+        {"set_with_its_tag", gives(std::set<std::string>{"a", "b"})},
+        {"set_with_no_tag", gives(std::set<std::string>{"a", "b"})},
+        {"set_with_an_element_twice", is_refused_as<std::set<std::string>>(cbor::errc::duplicate_key)},
+        {"array_of_fixed_count", gives(std::array<std::string, 2>{"a", "b"})},
+        {"array_of_another_count", is_refused_as<std::array<std::string, 2>>(cbor::errc::incorrect_type)},
         {"path", [](const std::vector<std::byte> &bytes) {
              std::uint32_t id = 0;
              auto r = cbor::at_path<"$.a[1].id">(bytes, id);
