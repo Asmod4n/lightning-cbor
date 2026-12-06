@@ -26,6 +26,8 @@
 
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
+#include <cbor/structs.hpp>
+#include <glaze/cbor.hpp>
 #include <record_generated.h>
 
 #include <array>
@@ -559,6 +561,45 @@ void flatbuffers_vector_of_structs_build(benchmark::State &state)
         }
     }
 }
+// The same 1000 records in one message as plain CBOR: an array of maps with the names of the members as keys and
+// each number in its shortest form. cbor::structs writes it, and glz::write_cbor of Glaze v9.1.0 writes the same
+// data item from the same std::vector.
+std::vector<std::vector<record>> the_records_in_messages()
+{
+    const std::vector<record> &all = the_records();
+    std::vector<std::vector<record>> messages;
+    for (std::size_t first = 0; first < all.size(); first += records_of_a_vector)
+        messages.emplace_back(all.begin() + static_cast<std::ptrdiff_t>(first),
+                              all.begin() + static_cast<std::ptrdiff_t>(first + records_of_a_vector));
+    return messages;
+}
+void structs_encode_a_vector_of_records(benchmark::State &state)
+{
+    const std::vector<std::vector<record>> messages = the_records_in_messages();
+    std::vector<std::byte> destination;
+    for (auto _ : state) {
+        for (const std::vector<record> &message : messages) {
+            destination.clear();
+            cbor::structs::encode(destination, message);
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+    state.counters["bytes_of_a_record"] = static_cast<double>(destination.size()) / records_of_a_vector;
+}
+void glaze_write_cbor_a_vector_of_records(benchmark::State &state)
+{
+    const std::vector<std::vector<record>> messages = the_records_in_messages();
+    std::string destination;
+    for (auto _ : state) {
+        for (const std::vector<record> &message : messages) {
+            destination.clear();
+            if (glz::write_cbor(message, destination)) [[unlikely]]
+                throw std::logic_error("bench: glaze did not write the message");
+            benchmark::DoNotOptimize(destination.data());
+        }
+    }
+    state.counters["bytes_of_a_record"] = static_cast<double>(destination.size()) / records_of_a_vector;
+}
 
 BENCHMARK(schema_encode_into_a_span);
 BENCHMARK(schema_encode_into_a_vector);
@@ -566,6 +607,8 @@ BENCHMARK(flatbuffers_table_build);
 BENCHMARK(flatbuffers_struct_build);
 BENCHMARK(schema_encode_a_vector_of_records);
 BENCHMARK(flatbuffers_vector_of_structs_build);
+BENCHMARK(structs_encode_a_vector_of_records);
+BENCHMARK(glaze_write_cbor_a_vector_of_records);
 BENCHMARK(flatbuffers_vector_of_structs);
 BENCHMARK(flatbuffers_vector_one_field);
 BENCHMARK(schema_trusted_one_field_of_each);
