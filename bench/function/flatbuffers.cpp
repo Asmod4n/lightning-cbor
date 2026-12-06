@@ -561,37 +561,63 @@ void flatbuffers_vector_of_structs_build(benchmark::State &state)
         }
     }
 }
+}
+
+// Glaze reads the names of the members of a type with external linkage, so the record of this bench stands here
+// once more, outside the unnamed namespace, with the same members in the same order.
+namespace record_of_the_plain_cbor
+{
+struct record {
+    std::uint32_t id;
+    double price;
+    bool ok;
+    std::uint32_t count;
+    std::uint16_t kind;
+    std::int64_t stamp;
+};
+}
+
+namespace
+{
+
 // The same 1000 records in one message as plain CBOR: an array of maps with the names of the members as keys and
 // each number in its shortest form. cbor::structs writes it, and glz::write_cbor of Glaze v9.1.0 writes the same
 // data item from the same std::vector.
-std::vector<std::vector<record>> the_records_in_messages()
+using plain_record = record_of_the_plain_cbor::record;
+std::vector<std::vector<plain_record>> the_records_in_messages()
 {
     const std::vector<record> &all = the_records();
-    std::vector<std::vector<record>> messages;
-    for (std::size_t first = 0; first < all.size(); first += records_of_a_vector)
-        messages.emplace_back(all.begin() + static_cast<std::ptrdiff_t>(first),
-                              all.begin() + static_cast<std::ptrdiff_t>(first + records_of_a_vector));
+    std::vector<std::vector<plain_record>> messages;
+    for (std::size_t first = 0; first < all.size(); first += records_of_a_vector) {
+        std::vector<plain_record> rows;
+        for (std::size_t i = first; i < first + records_of_a_vector; ++i) {
+            const record &r = all[i];
+            rows.push_back(plain_record{r.id, r.price, r.ok, r.count, r.kind, r.stamp});
+        }
+        messages.push_back(std::move(rows));
+    }
     return messages;
 }
 void structs_encode_a_vector_of_records(benchmark::State &state)
 {
-    const std::vector<std::vector<record>> messages = the_records_in_messages();
+    const std::vector<std::vector<plain_record>> messages = the_records_in_messages();
     std::vector<std::byte> destination;
     for (auto _ : state) {
-        for (const std::vector<record> &message : messages) {
+        for (const std::vector<plain_record> &message : messages) {
             destination.clear();
             cbor::structs::encode(destination, message);
             benchmark::DoNotOptimize(destination.data());
         }
     }
     state.counters["bytes_of_a_record"] = static_cast<double>(destination.size()) / records_of_a_vector;
+    state.counters["records"] = static_cast<double>(messages.size() * records_of_a_vector);
 }
 void glaze_write_cbor_a_vector_of_records(benchmark::State &state)
 {
-    const std::vector<std::vector<record>> messages = the_records_in_messages();
+    const std::vector<std::vector<plain_record>> messages = the_records_in_messages();
     std::string destination;
     for (auto _ : state) {
-        for (const std::vector<record> &message : messages) {
+        for (const std::vector<plain_record> &message : messages) {
             destination.clear();
             if (glz::write_cbor(message, destination)) [[unlikely]]
                 throw std::logic_error("bench: glaze did not write the message");
@@ -599,6 +625,7 @@ void glaze_write_cbor_a_vector_of_records(benchmark::State &state)
         }
     }
     state.counters["bytes_of_a_record"] = static_cast<double>(destination.size()) / records_of_a_vector;
+    state.counters["records"] = static_cast<double>(messages.size() * records_of_a_vector);
 }
 
 BENCHMARK(schema_encode_into_a_span);
