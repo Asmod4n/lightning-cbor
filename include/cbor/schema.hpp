@@ -21,7 +21,7 @@
 #include <numeric>
 #include <ranges>
 #include <span>
-#if defined(__cpp_impl_reflection) && __has_include(<simd>)
+#if defined(__cpp_impl_reflection) && __has_include(<simd>) && defined(__SSE2__)
 #define CBOR_FILLS_A_STRUCT_IN_ONE_PIECE
 #include <functional>
 #include <simd>
@@ -745,13 +745,7 @@ template <class T> struct filled_in_one_piece {
 template <class T> inline constexpr bool is_filled_in_one_piece = false;
 template <class T> inline constexpr bool is_filled_in_one_piece<filled_in_one_piece<T>> = true;
 
-#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
-template <class M>
-concept part_of_a_word = schema_unsigned<M> || schema_signed<M> || boolean<M> || floating_point<M> || schema_enumeration<M>;
-
-inline constexpr std::size_t words_of_a_vector = 4;
-inline constexpr std::size_t bytes_of_a_word = sizeof(std::uint64_t);
-
+#if defined(__cpp_impl_reflection)
 template <class T, std::size_t I>
 inline constexpr std::size_t place_in_the_object_of_member = [] {
     const std::ptrdiff_t bytes = std::meta::offset_of(public_members_of<T>[I]).bytes;
@@ -759,6 +753,14 @@ inline constexpr std::size_t place_in_the_object_of_member = [] {
         throw std::logic_error("cbor: a member has a place before its object");
     return static_cast<std::size_t>(bytes);
 }();
+#endif
+
+#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
+template <class M>
+concept part_of_a_word = schema_unsigned<M> || schema_signed<M> || boolean<M> || floating_point<M> || schema_enumeration<M>;
+
+inline constexpr std::size_t words_of_a_vector = 4;
+inline constexpr std::size_t bytes_of_a_word = sizeof(std::uint64_t);
 
 template <class T, std::size_t I>
 inline constexpr bool member_lies_in_one_word =
@@ -963,10 +965,17 @@ constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value)
     return bytes;
 }
 
-#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+#if defined(__cpp_impl_reflection) && (defined(__x86_64__) || defined(__aarch64__)) && defined(__GNUC__) && !defined(__clang__)
 #define CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT
 #if !defined(CBOR_PREFER_VECTOR_WIDTH)
 #define CBOR_PREFER_VECTOR_WIDTH 512
+#endif
+
+#if defined(__x86_64__)
+#define CBOR_WITH_VECTORS_OF_16_BYTES [[gnu::target("avx2")]]
+#define CBOR_WITH_VECTORS_OF_64_BYTES [[gnu::target("avx512f,avx512bw,avx512vbmi")]]
+#else
+#define CBOR_WITH_VECTORS_OF_16_BYTES
 #endif
 
 inline constexpr std::size_t bytes_of_the_widest_vector = 64;
@@ -1258,15 +1267,17 @@ CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::s
     return count;
 }
 
+#if defined(CBOR_WITH_VECTORS_OF_64_BYTES)
 template <class E>
-[[gnu::target("avx512f,avx512bw,avx512vbmi")]] std::size_t shuffle_with_vectors_of_64_bytes(std::span<std::byte> room,
-                                                                                           std::span<const E> elements) noexcept
+CBOR_WITH_VECTORS_OF_64_BYTES std::size_t shuffle_with_vectors_of_64_bytes(std::span<std::byte> room,
+                                                                          std::span<const E> elements) noexcept
 {
     return shuffle_the_elements_that_lie_whole<E, 64>(room, elements);
 }
+#endif
 
 template <class E>
-[[gnu::target("avx2")]] std::size_t shuffle_with_vectors_of_16_bytes(std::span<std::byte> room, std::span<const E> elements) noexcept
+CBOR_WITH_VECTORS_OF_16_BYTES std::size_t shuffle_with_vectors_of_16_bytes(std::span<std::byte> room, std::span<const E> elements) noexcept
 {
     return shuffle_the_elements_that_lie_whole<E, 16>(room, elements);
 }
@@ -1274,6 +1285,7 @@ template <class E>
 template <element_of_a_byte_shuffle E>
 std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<const E> elements) noexcept
 {
+#if defined(__x86_64__)
     if constexpr (bits_of_the_preferred_vector >= 512) {
         if (__builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512f"))
             return shuffle_with_vectors_of_64_bytes(room, elements);
@@ -1283,6 +1295,12 @@ std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<cons
             return shuffle_with_vectors_of_16_bytes(room, elements);
     }
     return 0;
+#else
+    if constexpr (bits_of_the_preferred_vector >= 128)
+        return shuffle_with_vectors_of_16_bytes(room, elements);
+    else
+        return 0;
+#endif
 }
 
 template <std::size_t L, std::size_t At>
@@ -1364,15 +1382,17 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
     return count;
 }
 
+#if defined(CBOR_WITH_VECTORS_OF_64_BYTES)
 template <bool types_are_checked, class E>
-[[gnu::target("avx512f,avx512bw,avx512vbmi")]] std::size_t load_with_vectors_of_64_bytes(std::span<E> elements,
-                                                                                        std::span<const std::byte> wire) noexcept
+CBOR_WITH_VECTORS_OF_64_BYTES std::size_t load_with_vectors_of_64_bytes(std::span<E> elements,
+                                                                       std::span<const std::byte> wire) noexcept
 {
     return load_the_elements_that_lie_whole<types_are_checked, E, 64>(elements, wire);
 }
+#endif
 
 template <bool types_are_checked, class E>
-[[gnu::target("avx2")]] std::size_t load_with_vectors_of_16_bytes(std::span<E> elements, std::span<const std::byte> wire) noexcept
+CBOR_WITH_VECTORS_OF_16_BYTES std::size_t load_with_vectors_of_16_bytes(std::span<E> elements, std::span<const std::byte> wire) noexcept
 {
     return load_the_elements_that_lie_whole<types_are_checked, E, 16>(elements, wire);
 }
@@ -1380,6 +1400,7 @@ template <bool types_are_checked, class E>
 template <bool types_are_checked, element_of_a_byte_shuffle E>
 std::size_t load_the_first_elements(std::span<E> elements, std::span<const std::byte> wire) noexcept
 {
+#if defined(__x86_64__)
     if constexpr (bits_of_the_preferred_vector >= 512) {
         if (__builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512f"))
             return load_with_vectors_of_64_bytes<types_are_checked>(elements, wire);
@@ -1389,6 +1410,12 @@ std::size_t load_the_first_elements(std::span<E> elements, std::span<const std::
             return load_with_vectors_of_16_bytes<types_are_checked>(elements, wire);
     }
     return 0;
+#else
+    if constexpr (bits_of_the_preferred_vector >= 128)
+        return load_with_vectors_of_16_bytes<types_are_checked>(elements, wire);
+    else
+        return 0;
+#endif
 }
 #endif
 
