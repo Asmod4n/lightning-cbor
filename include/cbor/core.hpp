@@ -345,9 +345,15 @@ concept container = array<T> || map<T> || structure<T>;
 
 template <class T> inline constexpr bool is_a_tagged_data_item = false;
 
+template <class E>
+concept number_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || floating_point<E>;
+
+template <class T>
+concept vector_of_numbers = is_a_vector<T> && number_of_a_typed_array<std::ranges::range_value_t<T>>;
+
 template <class T>
 concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
-                    tagged_standard_type<T> || extended_time_or_duration<T>;
+                    tagged_standard_type<T> || extended_time_or_duration<T> || vector_of_numbers<T>;
 
 }
 
@@ -448,6 +454,10 @@ template <floating_point T> constexpr bool takes(const head &found) noexcept
 template <array T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array;
+}
+template <vector_of_numbers T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array || found.major == major_type::tag;
 }
 template <class T>
     requires map<T> || structure<T>
@@ -854,6 +864,106 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     }
 #endif
     assign_string(value, content.front);
+    return std::move(content.rest);
+}
+
+// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
+template <element_of_a_typed_array E, byte B>
+constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
+{
+    const auto one_by_one = [&] {
+        for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
+            element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+    };
+    if consteval {
+        one_by_one();
+    } else {
+        if constexpr (std::endian::native == std::endian::little)
+            std::ranges::copy(view_as<std::byte>(content.first(elements.size_bytes())),
+                              std::as_writable_bytes(elements).begin());
+        else
+            one_by_one();
+    }
+}
+
+template <class S, element_of_a_typed_array E> constexpr void put_the_elements(S &sink, std::span<const E> elements)
+{
+    const auto one_by_one = [&] {
+        for (const E element : elements)
+            sink.put(little_endian_bytes_of(element));
+    };
+    if consteval {
+        one_by_one();
+    } else {
+        if constexpr (std::endian::native == std::endian::little)
+            sink.put(std::as_bytes(elements));
+        else
+            one_by_one();
+    }
+}
+
+inline constexpr std::uint8_t tag_of_a_clamped_uint8_array = 68;
+
+template <number_of_a_typed_array E> constexpr std::uint8_t tag_of_a_big_endian_typed_array() noexcept
+{
+    return static_cast<std::uint8_t>(tag_of_a_typed_array<E>() & ~(1U << place_of_the_field_e));
+}
+
+template <number_of_a_typed_array E, byte B> constexpr E from_big_endian(std::span<const B, sizeof(E)> bytes) noexcept
+{
+    std::array<B, sizeof(E)> reversed{};
+    std::ranges::reverse_copy(bytes, reversed.begin());
+    return from_little_endian<E>(std::span<const B, sizeof(E)>{reversed});
+}
+
+enum class order_of_a_typed_array : std::uint8_t { none, little_endian, big_endian };
+
+template <number_of_a_typed_array E> constexpr order_of_a_typed_array order_that_the_tag_states(std::uint64_t tag) noexcept
+{
+    if (tag == tag_of_a_typed_array<E>() || (std::same_as<E, std::uint8_t> && tag == tag_of_a_clamped_uint8_array))
+        return order_of_a_typed_array::little_endian;
+    if (sizeof(E) > 1 && tag == tag_of_a_big_endian_typed_array<E>())
+        return order_of_a_typed_array::big_endian;
+    return order_of_a_typed_array::none;
+}
+
+template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    using E = std::ranges::range_value_t<T>;
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next) [[unlikely]]
+        return {};
+    if (found.major == major_type::array) {
+        if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining()))
+            [[unlikely]]
+            return {};
+        value.resize(static_cast<std::size_t>(found.argument));
+        for (E &element : value) {
+            next = read(std::move(next), element);
+            if (!next) [[unlikely]]
+                return {};
+        }
+        return next;
+    }
+    if (found.major != major_type::tag) [[unlikely]]
+        return {};
+    const order_of_a_typed_array order = order_that_the_tag_states<E>(found.argument);
+    head of_the_bytes{};
+    cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
+    if (order == order_of_a_typed_array::none || !after_the_head || of_the_bytes.major != major_type::byte_string)
+        [[unlikely]]
+        return {};
+    front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
+    if (!content.rest || content.front.size() % sizeof(E) != 0) [[unlikely]]
+        return {};
+    value.resize(content.front.size() / sizeof(E));
+    if (order == order_of_a_typed_array::little_endian) [[likely]] {
+        copy_the_elements_from(content.front, std::span<E>{value});
+    } else {
+        for (auto [element, bytes] : std::views::zip(value, content.front | std::views::chunk(sizeof(E))))
+            element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+    }
     return std::move(content.rest);
 }
 
@@ -1301,7 +1411,34 @@ template <data_item T, byte B>
     cursor<B> next = read_head(start_at(encoded), found);
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
-    if constexpr (array<T>) {
+    if constexpr (vector_of_numbers<T>) {
+        using E = std::ranges::range_value_t<T>;
+        if (found.major == major_type::array) {
+            for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+                E probe{};
+                const std::size_t place = encoded.size() - next.remaining();
+                next = read(std::move(next), probe);
+                if (!next)
+                    return find_the_error_inside<E>(encoded, place);
+            }
+            return {place_of_the_head, errc::not_well_formed};
+        }
+        if (order_that_the_tag_states<E>(found.argument) == order_of_a_typed_array::none)
+            return {place_of_the_head, errc::incorrect_type};
+        const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
+        const decode_result of_the_head_of_the_bytes = find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
+        if (of_the_head_of_the_bytes.ec != errc{})
+            return {place_of_the_bytes + of_the_head_of_the_bytes.offset, of_the_head_of_the_bytes.ec};
+        head of_the_bytes{};
+        cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
+        if (of_the_bytes.major != major_type::byte_string)
+            return {place_of_the_bytes, errc::incorrect_type};
+        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest)
+            return {encoded.size(), errc::unexpected_end};
+        if (of_the_bytes.argument % sizeof(E) != 0)
+            return {place_of_the_head, errc::incorrect_type};
+        return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (array<T>) {
         for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
             std::ranges::range_value_t<T> probe{};
             const std::size_t place = encoded.size() - next.remaining();
@@ -1640,7 +1777,7 @@ template <byte B, class A> struct blocked_sink {
         if (the_room_is_less_than(count, block.size(), held)) [[unlikely]] {
             flush();
             if (count > block.size()) {
-                destination.append_range(bytes | std::views::transform(cast_to<B>));
+                growing_sink<B, A>{destination}.put(bytes);
                 return;
             }
         }
@@ -1780,6 +1917,15 @@ template <class S, string T> constexpr void append(S &sink, const T &value)
 #endif
     sink.put(head_in_shortest_form(major_type_of<T>, value.size()).used());
     sink.put(value);
+}
+
+template <class S, vector_of_numbers T> constexpr void append(S &sink, const T &value)
+{
+    using E = std::ranges::range_value_t<T>;
+    const std::span<const E> elements{value};
+    sink.put_head(head_in_shortest_form(major_type::tag, tag_of_a_typed_array<E>()));
+    sink.put_head(head_in_shortest_form(major_type::byte_string, elements.size_bytes()));
+    put_the_elements(sink, elements);
 }
 
 template <class S, array T> constexpr void append(S &sink, const T &value)

@@ -262,41 +262,6 @@ inline constexpr std::size_t size_of_the_heads_of_a_typed_std_array =
     size_of_the_tag_head_of_a_typed_array +
     head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).size;
 
-// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
-template <typed_array_element E, byte B>
-constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
-{
-    const auto one_by_one = [&] {
-        for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
-            element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
-    };
-    if consteval {
-        one_by_one();
-    } else {
-        if constexpr (std::endian::native == std::endian::little)
-            std::ranges::copy(view_as<std::byte>(content.first(elements.size_bytes())),
-                              std::as_writable_bytes(elements).begin());
-        else
-            one_by_one();
-    }
-}
-
-template <class S, typed_array_element E> constexpr void put_the_elements(S &sink, std::span<const E> elements)
-{
-    const auto one_by_one = [&] {
-        for (const E element : elements)
-            sink.put(little_endian_bytes_of(element));
-    };
-    if consteval {
-        one_by_one();
-    } else {
-        if constexpr (std::endian::native == std::endian::little)
-            sink.put(std::as_bytes(elements));
-        else
-            one_by_one();
-    }
-}
-
 template <class T> constexpr std::size_t encoded_size_of() noexcept;
 
 
