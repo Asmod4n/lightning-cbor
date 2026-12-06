@@ -1910,8 +1910,16 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
             put_the_head_in_native_width_into(sink, major_type::array, count);
-            for (const auto &element : value)
-                put_the_item_of_fixed_size(sink, element);
+            if constexpr (sink_that_gives_room<S>) {
+                using E = std::ranges::range_value_t<T>;
+                constexpr std::size_t size_of_one = encoded_size_of<E>();
+                const std::span<std::byte> room = sink.room_for(value.size() * size_of_one);
+                for (auto [bytes_of_the_element, element] : std::views::zip(room | std::views::chunk(size_of_one), value))
+                    store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
+            } else {
+                for (const auto &element : value)
+                    put_the_item_of_fixed_size(sink, element);
+            }
         } else {
             sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
             put_the_head_in_native_width_into(sink, major_type::array, count);

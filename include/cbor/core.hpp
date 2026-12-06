@@ -2273,9 +2273,8 @@ constexpr void put_the_head_in_native_width(std::span<std::byte, rfc8949::size_o
         std::ranges::copy(head_in_native_width(major, argument), to.begin());
     } else {
         to.front() = initial_byte_before_the_native_width<T>(major);
-        const std::array<T, 1> in_network_byte_order{std::endian::native == std::endian::little ? std::byteswap(argument)
-                                                                                               : argument};
-        std::ranges::copy(std::as_bytes(std::span{in_network_byte_order}),
+        std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(T)>>(
+                              std::endian::native == std::endian::little ? std::byteswap(argument) : argument),
                           to.template subspan<rfc8949::size_of_initial_byte>().begin());
     }
 }
