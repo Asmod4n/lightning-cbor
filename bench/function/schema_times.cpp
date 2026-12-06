@@ -1,13 +1,12 @@
 // The bench of the times of RFC 9581 in cbor::schema: a struct with a std::vector of std::chrono::sys_time of
 // nanoseconds, each an item of 20 bytes (tag 1001, the whole seconds in 8 bytes, the fraction in 4 bytes). As many
 // times as fill COLD_BYTES. decode checks each head and the range; unverified_decode checks the bounds only;
-// encode writes into a std::vector that keeps its memory. structs_decode reads the same bytes with
-// cbor::structs, which takes each head as it comes.
+// encode writes into a std::vector that keeps its memory. bench/function/structs_times.cpp holds the rows of
+// cbor::structs for the same times.
 #include "memory_probe.hpp"
 
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
-#include <cbor/structs.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -77,19 +76,6 @@ void unverified_decode(benchmark::State &state)
         return static_cast<bool>(r);
     });
 }
-void structs_decode(benchmark::State &state)
-{
-    const record written = the_record();
-    std::vector<std::byte> bytes;
-    cbor::schema::encode(bytes, written);
-    cbor::tagged_item<2001, std::vector<std::vector<time_of_nanoseconds>>> value{};
-    for (auto _ : state) {
-        auto r = cbor::structs::decode(bytes, value);
-        if (!r) [[unlikely]]
-            throw std::logic_error("bench: the message was refused");
-        benchmark::DoNotOptimize(value);
-    }
-}
 void encode(benchmark::State &state)
 {
     const record written = the_record();
@@ -103,7 +89,6 @@ void encode(benchmark::State &state)
 
 BENCHMARK(decode)->Name("schema_decode_times");
 BENCHMARK(unverified_decode)->Name("schema_unverified_decode_times");
-BENCHMARK(structs_decode)->Name("structs_decode_the_times_of_schema");
 BENCHMARK(encode)->Name("schema_encode_times");
 
 }
