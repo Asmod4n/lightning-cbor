@@ -133,9 +133,19 @@ namespace detail
 template <class T> inline constexpr bool is_a_tagged_item = false;
 template <std::uint64_t Number, class T> inline constexpr bool is_a_tagged_item<tagged_item<Number, T>> = true;
 
+#if defined(__SIZEOF_INT128__)
+__extension__ typedef __int128 signed_integer_of_128_bits;
+__extension__ typedef unsigned __int128 unsigned_integer_of_128_bits;
+template <class T>
+concept integer_of_128_bits = std::same_as<T, signed_integer_of_128_bits> || std::same_as<T, unsigned_integer_of_128_bits>;
+#else
+template <class T>
+concept integer_of_128_bits = false;
+#endif
+
 template <class T>
 concept unsigned_integer =
-    std::unsigned_integral<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
+    std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
     !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> && !std::same_as<T, char16_t> &&
     !std::same_as<T, char32_t>;
 
@@ -167,7 +177,8 @@ template <class T>
 concept string = text_string<T> || byte_string<T>;
 
 template <class T>
-concept signed_integer = std::signed_integral<T> && !std::same_as<T, char> && !std::same_as<T, wchar_t>;
+concept signed_integer =
+    std::signed_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, char> && !std::same_as<T, wchar_t>;
 
 template <class T>
 concept boolean = std::same_as<T, bool>;
@@ -339,7 +350,8 @@ template <class K, class C, class A> inline constexpr bool is_a_set<std::set<K, 
 template <class K, class H, class E, class A> inline constexpr bool is_a_set<std::unordered_set<K, H, E, A>> = true;
 
 template <class E>
-concept item_that_is_no_number_and_no_byte = !std::is_arithmetic_v<E> && !std::same_as<E, std::byte>;
+concept item_that_is_no_number_and_no_byte =
+    !std::is_arithmetic_v<E> && !integer_of_128_bits<E> && !std::same_as<E, std::byte>;
 
 template <class T>
 concept array = is_a_vector<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
