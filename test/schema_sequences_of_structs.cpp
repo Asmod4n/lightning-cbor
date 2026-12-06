@@ -1,0 +1,197 @@
+#include <cbor/schema.hpp>
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <ranges>
+#include <span>
+#include <vector>
+
+// encode writes the structs of a sequence in more than one way: one store for each member, or one shuffle of
+// the bytes of a struct, with vectors of the width that the processor has. The build of the tests compiles this
+// file once for each width that the library can be told to prefer. Each case holds for every width, because
+// the width is no part of the declaration of encode.
+namespace
+{
+
+enum class shade : std::int16_t { dark = -300, light = 300 };
+
+struct place {
+    static constexpr cbor::tag tag{2101};
+    std::int8_t row;
+    std::int32_t column;
+    bool operator==(const place &) const = default;
+};
+
+// Every kind of member whose value is a run of its bytes in memory, with padding between the members.
+struct of_every_kind {
+    static constexpr cbor::tag tag{2102};
+    std::int8_t small;
+    shade tone;
+    place where;
+    std::array<std::int16_t, 3> three;
+    float ratio;
+    std::chrono::sys_seconds at;
+    bool on;
+    std::nullptr_t nothing;
+    std::uint64_t wide;
+    double weight;
+    bool operator==(const of_every_kind &) const = default;
+};
+
+// More bytes in memory than on the wire: the last elements are held back by the end of the room on the wire.
+struct wider_in_memory {
+    static constexpr cbor::tag tag{2103};
+    std::uint8_t first;
+    std::int64_t second;
+    bool operator==(const wider_in_memory &) const = default;
+};
+
+// More bytes on the wire than in memory: the last elements are held back by the end of the elements in memory.
+struct wider_on_the_wire {
+    static constexpr cbor::tag tag{2104};
+    std::int8_t a;
+    std::uint8_t b;
+    std::int8_t c;
+    bool d;
+    bool operator==(const wider_on_the_wire &) const = default;
+};
+
+// A member that is computed and not copied, so the struct is written with one store for each member.
+struct with_a_date {
+    static constexpr cbor::tag tag{2105};
+    std::chrono::year_month_day day;
+    std::int16_t number;
+    bool operator==(const with_a_date &) const = default;
+};
+
+template <class E> struct in_a_vector {
+    static constexpr cbor::tag tag{2110};
+    std::vector<E> elements;
+    bool operator==(const in_a_vector &) const = default;
+};
+template <class E> struct in_a_span {
+    static constexpr cbor::tag tag{2110};
+    std::span<const E> elements;
+};
+
+template <class E> E element_number(std::size_t i);
+
+// The values change sign from one element to the next and reach the least and the greatest value of each type.
+template <> of_every_kind element_number<of_every_kind>(std::size_t i)
+{
+    const bool odd = i % 2 == 1;
+    const auto step = static_cast<std::int32_t>(i);
+    return {static_cast<std::int8_t>(odd ? -128 + step % 100 : 127 - step % 100),
+            odd ? shade::dark : shade::light,
+            {static_cast<std::int8_t>(odd ? -1 : 1), odd ? std::numeric_limits<std::int32_t>::min() + step : step},
+            {static_cast<std::int16_t>(-step), std::int16_t{32767}, std::int16_t{-32768}},
+            odd ? -0.5F : 1.5F * static_cast<float>(step),
+            std::chrono::sys_seconds{std::chrono::seconds{odd ? -1 - std::int64_t{step} : std::int64_t{1} << 40}},
+            odd,
+            nullptr,
+            odd ? std::numeric_limits<std::uint64_t>::max() - i : i,
+            odd ? -1.0e300 : 0.25 * static_cast<double>(step)};
+}
+template <> wider_in_memory element_number<wider_in_memory>(std::size_t i)
+{
+    return {static_cast<std::uint8_t>(i), i % 2 == 1 ? std::numeric_limits<std::int64_t>::min() + static_cast<std::int64_t>(i)
+                                                      : static_cast<std::int64_t>(i)};
+}
+template <> wider_on_the_wire element_number<wider_on_the_wire>(std::size_t i)
+{
+    return {static_cast<std::int8_t>(i % 2 == 1 ? -1 - static_cast<int>(i % 100) : static_cast<int>(i % 100)),
+            static_cast<std::uint8_t>(255 - i % 200), static_cast<std::int8_t>(i % 3 == 0 ? -128 : 127), i % 2 == 0};
+}
+template <> with_a_date element_number<with_a_date>(std::size_t i)
+{
+    return {std::chrono::year{2026} / std::chrono::December / std::chrono::day{static_cast<unsigned>(1 + i % 28)},
+            static_cast<std::int16_t>(i % 2 == 1 ? -static_cast<int>(i) : static_cast<int>(i))};
+}
+
+template <class E> std::vector<E> elements_up_to(std::size_t count)
+{
+    std::vector<E> made;
+    for (std::size_t i = 0; i < count; ++i)
+        made.push_back(element_number<E>(i));
+    return made;
+}
+
+template <class T> std::vector<std::byte> encoded(const T &value)
+{
+    std::vector<std::byte> bytes;
+    cbor::schema::encode(bytes, value);
+    return bytes;
+}
+
+// The counts lie around the places where a wide load or a wide store would leave the sequence: none, one, a
+// few, and enough for many whole vectors.
+constexpr std::array<std::size_t, 13> counts{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 64, 1000};
+
+} // namespace
+
+TEST_CASE_TEMPLATE("a vector of structs is decoded to the values that were encoded", E, of_every_kind, wider_in_memory,
+                   wider_on_the_wire, with_a_date)
+{
+    for (const std::size_t count : counts) {
+        const in_a_vector<E> written{elements_up_to<E>(count)};
+        in_a_vector<E> read;
+        const std::vector<std::byte> bytes = encoded(written);
+        const auto result = cbor::schema::decode(bytes, read);
+        CAPTURE(count);
+        CHECK(result);
+        CHECK(read == written);
+    }
+}
+
+// A sequence of one element has no room for a wide load or a wide store, so its element is written member by
+// member. The bytes of each element of a longer sequence are the bytes of that element when it stands alone.
+TEST_CASE_TEMPLATE("each element of a vector has the bytes it has alone", E, of_every_kind, wider_in_memory,
+                   wider_on_the_wire, with_a_date)
+{
+    const std::size_t size_of_one =
+        encoded(in_a_vector<E>{elements_up_to<E>(2)}).size() - encoded(in_a_vector<E>{elements_up_to<E>(1)}).size();
+    for (const std::size_t count : counts) {
+        const std::vector<E> elements = elements_up_to<E>(count);
+        const std::vector<std::byte> together = encoded(in_a_vector<E>{elements});
+        const std::size_t size_of_the_heads = together.size() - count * size_of_one;
+        CAPTURE(count);
+        for (const auto [i, of_the_element] :
+             std::views::enumerate(std::span{together}.subspan(size_of_the_heads) | std::views::chunk(size_of_one))) {
+            const std::vector<std::byte> alone = encoded(in_a_vector<E>{{elements[static_cast<std::size_t>(i)]}});
+            CAPTURE(i);
+            CHECK(std::ranges::equal(of_the_element, std::span{alone}.last(size_of_one)));
+        }
+    }
+}
+
+TEST_CASE_TEMPLATE("a span of structs has the bytes of the vector", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+{
+    for (const std::size_t count : counts) {
+        const std::vector<E> elements = elements_up_to<E>(count);
+        CAPTURE(count);
+        CHECK(encoded(in_a_span<E>{elements}) == encoded(in_a_vector<E>{elements}));
+    }
+}
+
+// The room of a span is exact: encode writes the item and no byte behind it.
+TEST_CASE_TEMPLATE("encode into a span writes no byte behind the item", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+{
+    constexpr std::byte untouched{0xa5};
+    constexpr std::size_t bytes_behind = 80;
+    for (const std::size_t count : counts) {
+        const in_a_vector<E> written{elements_up_to<E>(count)};
+        const std::vector<std::byte> expected = encoded(written);
+        std::vector<std::byte> room(expected.size() + bytes_behind, untouched);
+        const auto result = cbor::schema::encode(std::span{room}.first(expected.size()), written);
+        CAPTURE(count);
+        CHECK(result);
+        CHECK(result.size == expected.size());
+        CHECK(std::ranges::equal(std::span{room}.first(expected.size()), expected));
+        CHECK(std::ranges::all_of(std::span{room}.last(bytes_behind), [&](std::byte b) { return b == untouched; }));
+    }
+}

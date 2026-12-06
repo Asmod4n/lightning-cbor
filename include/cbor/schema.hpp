@@ -962,6 +962,253 @@ constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value)
     return bytes;
 }
 
+#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+#define CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT
+#if !defined(CBOR_PREFER_VECTOR_WIDTH)
+#define CBOR_PREFER_VECTOR_WIDTH 512
+#endif
+
+inline constexpr std::size_t bytes_of_the_widest_vector = 64;
+inline constexpr std::size_t bits_of_the_preferred_vector = CBOR_PREFER_VECTOR_WIDTH;
+inline constexpr std::size_t least_count_of_elements_of_a_byte_shuffle = 4;
+
+template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noexcept;
+
+template <class T, std::size_t... I> constexpr bool every_member_is_a_run_of_bytes_in_memory(std::index_sequence<I...>) noexcept
+{
+    return ((every_value_is_a_run_of_bytes_in_memory<type_of_member<I, T>>() &&
+             !std::meta::is_bit_field(public_members_of<T>[I])) &&
+            ...);
+}
+
+template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noexcept
+{
+    if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
+                  schema_enumeration<T>)
+        return true;
+    else if constexpr (std::same_as<T, std::chrono::sys_seconds>)
+        return sizeof(T) == sizeof(std::int64_t);
+    else if constexpr (is_a_std_array<T>)
+        return std::tuple_size_v<T> > 0 && sizeof(T) == std::tuple_size_v<T> * sizeof(typename T::value_type) &&
+               (typed_std_array<T> || every_value_is_a_run_of_bytes_in_memory<typename T::value_type>());
+    else if constexpr (schema_struct_of_fixed_size<T>)
+        return std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> &&
+               std::meta::bases_of(^^T, std::meta::access_context::unchecked()).empty() &&
+               every_member_is_a_run_of_bytes_in_memory<T>(std::make_index_sequence<count_of_members<T>>{});
+    else
+        return false;
+}
+
+template <class E>
+concept element_of_a_byte_shuffle =
+    std::endian::native == std::endian::little && schema_struct_of_fixed_size<E> &&
+    every_value_is_a_run_of_bytes_in_memory<E>() && sizeof(E) <= bytes_of_the_widest_vector &&
+    encoded_size_of<E>() <= bytes_of_the_widest_vector;
+
+inline constexpr std::uint8_t no_byte_of_memory = 0xff;
+inline constexpr std::uint8_t change_of_the_major_type_for_a_negative =
+    std::to_underlying(major_type::negative_integer) << rfc8949::bits_of_additional_information;
+inline constexpr std::uint8_t change_of_every_bit = 0xff;
+
+struct tables_of_a_byte_shuffle {
+    std::array<std::uint8_t, bytes_of_the_widest_vector> frame{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> from_which_byte_of_memory{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> sign_from_which_byte_of_memory{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> change_for_a_negative{};
+    bool has_a_signed_integer = false;
+};
+
+template <class T>
+constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &tables, std::size_t place_on_the_wire,
+                                                 std::size_t place_in_memory)
+{
+    if constexpr (schema_enumeration<T>) {
+        fill_the_tables_of_a_byte_shuffle<std::underlying_type_t<T>>(tables, place_on_the_wire, place_in_memory);
+    } else if constexpr (schema_null<T>) {
+    } else if constexpr (boolean<T>) {
+        tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
+    } else if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T>) {
+        const std::size_t most_significant = place_in_memory + sizeof(T) - 1;
+        for (std::size_t k = 0; k < sizeof(T); ++k)
+            tables.from_which_byte_of_memory[place_on_the_wire + rfc8949::size_of_initial_byte + k] =
+                static_cast<std::uint8_t>(most_significant - k);
+        if constexpr (schema_signed<T>) {
+            tables.has_a_signed_integer = true;
+            tables.change_for_a_negative[place_on_the_wire] = change_of_the_major_type_for_a_negative;
+            tables.sign_from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(most_significant);
+            for (std::size_t k = 0; k < sizeof(T); ++k) {
+                tables.change_for_a_negative[place_on_the_wire + rfc8949::size_of_initial_byte + k] = change_of_every_bit;
+                tables.sign_from_which_byte_of_memory[place_on_the_wire + rfc8949::size_of_initial_byte + k] =
+                    static_cast<std::uint8_t>(most_significant);
+            }
+        }
+    } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+        fill_the_tables_of_a_byte_shuffle<std::int64_t>(tables, place_on_the_wire + size_of_the_tag_head_of<T>(),
+                                                        place_in_memory);
+    } else if constexpr (typed_std_array<T>) {
+        for (std::size_t k = 0; k < sizeof(T); ++k)
+            tables.from_which_byte_of_memory[place_on_the_wire + size_of_the_heads_of_a_typed_std_array<T> + k] =
+                static_cast<std::uint8_t>(place_in_memory + k);
+    } else if constexpr (is_a_std_array<T>) {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (fill_the_tables_of_a_byte_shuffle<typename T::value_type>(
+                 tables, place_on_the_wire + offset_of_the_element<T, I>(), place_in_memory + I * sizeof(typename T::value_type)),
+             ...);
+        }(std::make_index_sequence<std::tuple_size_v<T>>{});
+    } else {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (fill_the_tables_of_a_byte_shuffle<type_of_member<I, T>>(tables, place_on_the_wire + offset_of_the_member<T, I>(),
+                                                                     place_in_memory + place_in_the_object_of_member<T, I>),
+             ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+    }
+}
+
+template <element_of_a_byte_shuffle E>
+inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
+    tables_of_a_byte_shuffle tables{};
+    tables.from_which_byte_of_memory.fill(no_byte_of_memory);
+    tables.sign_from_which_byte_of_memory.fill(no_byte_of_memory);
+    std::ranges::transform(encoded(E{}), tables.frame.begin(), [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
+    fill_the_tables_of_a_byte_shuffle<E>(tables, 0, 0);
+    return tables;
+}();
+
+template <std::size_t L> struct vector_of_signed_bytes;
+template <> struct vector_of_signed_bytes<16> {
+    using type = std::int8_t __attribute__((vector_size(16)));
+};
+template <> struct vector_of_signed_bytes<64> {
+    using type = std::int8_t __attribute__((vector_size(64)));
+};
+
+enum class table_of_a_byte_shuffle : std::uint8_t { of_the_values, of_the_signs };
+
+template <class E, table_of_a_byte_shuffle Table>
+constexpr std::uint8_t byte_of_memory_for(std::size_t place_on_the_wire) noexcept
+{
+    if (place_on_the_wire >= bytes_of_the_widest_vector)
+        return no_byte_of_memory;
+    return Table == table_of_a_byte_shuffle::of_the_values
+               ? tables_of_the_byte_shuffle_of<E>.from_which_byte_of_memory[place_on_the_wire]
+               : tables_of_the_byte_shuffle_of<E>.sign_from_which_byte_of_memory[place_on_the_wire];
+}
+
+template <class E, std::size_t L, std::size_t Piece, std::size_t Window, table_of_a_byte_shuffle Table, std::size_t I>
+inline constexpr int index_of_the_byte_shuffle = [] {
+    const std::uint8_t from = byte_of_memory_for<E, Table>(Piece * L + I);
+    return from != no_byte_of_memory && from / L == Window ? static_cast<int>(from % L) : static_cast<int>(L);
+}();
+
+template <class E, std::size_t L, std::size_t Piece, std::size_t Window, table_of_a_byte_shuffle Table>
+inline constexpr bool the_piece_takes_a_byte_of_the_window = [] {
+    for (std::size_t i = 0; i < L; ++i) {
+        const std::uint8_t from = byte_of_memory_for<E, Table>(Piece * L + i);
+        if (from != no_byte_of_memory && from / L == Window)
+            return true;
+    }
+    return false;
+}();
+
+template <class E, std::size_t L> inline constexpr std::size_t bytes_that_a_byte_shuffle_loads = (sizeof(E) + L - 1) / L * L;
+template <class E, std::size_t L>
+inline constexpr std::size_t bytes_that_a_byte_shuffle_stores = (encoded_size_of<E>() + L - 1) / L * L;
+
+template <class E, std::size_t L, std::size_t Piece, table_of_a_byte_shuffle Table>
+CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(typename vector_of_signed_bytes<L>::type &piece,
+                                                             std::span<const std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory) noexcept
+{
+    using V = typename vector_of_signed_bytes<L>::type;
+    const auto take = [&]<std::size_t Window>(std::in_place_index_t<Window>) __attribute__((always_inline)) {
+        if constexpr (the_piece_takes_a_byte_of_the_window<E, L, Piece, Window, Table>) {
+            V window;
+            std::ranges::copy(memory.template subspan<Window * L, L>(), std::as_writable_bytes(std::span<V, 1>{std::addressof(window), 1}).begin());
+            if constexpr (Table == table_of_a_byte_shuffle::of_the_signs)
+                window = window < 0;
+            [&]<std::size_t... I>(std::index_sequence<I...>) __attribute__((always_inline)) {
+                piece |= __builtin_shufflevector(window, V{}, index_of_the_byte_shuffle<E, L, Piece, Window, Table, I>...);
+            }(std::make_index_sequence<L>{});
+        }
+    };
+    [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
+        (take(std::in_place_index<Window>), ...);
+    }(std::make_index_sequence<bytes_that_a_byte_shuffle_loads<E, L> / L>{});
+}
+
+template <class E, std::size_t L>
+CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_stores<E, L>> out,
+                                                                std::span<const std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory) noexcept
+{
+    using V = typename vector_of_signed_bytes<L>::type;
+    constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
+    const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
+        V piece;
+        std::ranges::copy(std::as_bytes(std::span{tables.frame}.template subspan<Piece * L, L>()),
+                          std::as_writable_bytes(std::span<V, 1>{std::addressof(piece), 1}).begin());
+        take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values>(piece, memory);
+        if constexpr (tables.has_a_signed_integer) {
+            V negative{};
+            take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_signs>(negative, memory);
+            V change;
+            std::ranges::copy(std::as_bytes(std::span{tables.change_for_a_negative}.template subspan<Piece * L, L>()),
+                              std::as_writable_bytes(std::span<V, 1>{std::addressof(change), 1}).begin());
+            piece ^= negative & change;
+        }
+        std::ranges::copy(std::as_bytes(std::span<const V, 1>{std::addressof(piece), 1}), out.template subspan<Piece * L, L>().begin());
+    };
+    [&]<std::size_t... Piece>(std::index_sequence<Piece...>) __attribute__((always_inline)) {
+        (put(std::in_place_index<Piece>), ...);
+    }(std::make_index_sequence<bytes_that_a_byte_shuffle_stores<E, L> / L>{});
+}
+
+template <std::size_t Bytes, std::size_t Step> constexpr std::size_t count_of_whole_runs_in(std::size_t size) noexcept
+{
+    return size >= Bytes ? (size - Bytes) / Step + 1 : 0;
+}
+
+template <class E, std::size_t L>
+CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::span<std::byte> room, std::span<const E> elements) noexcept
+{
+    constexpr std::size_t size_of_one = encoded_size_of<E>();
+    constexpr std::size_t bytes_of_a_load = bytes_that_a_byte_shuffle_loads<E, L>;
+    constexpr std::size_t bytes_of_a_store = bytes_that_a_byte_shuffle_stores<E, L>;
+    const std::span<const std::byte> memory = std::as_bytes(elements);
+    const std::size_t count = std::min(count_of_whole_runs_in<bytes_of_a_load, sizeof(E)>(memory.size()),
+                                       count_of_whole_runs_in<bytes_of_a_store, size_of_one>(room.size()));
+    for (std::size_t i = 0; i < count; ++i)
+        shuffle_the_bytes_of_one_element<E, L>(room.subspan(i * size_of_one).template first<bytes_of_a_store>(),
+                                               memory.subspan(i * sizeof(E)).template first<bytes_of_a_load>());
+    return count;
+}
+
+template <class E>
+[[gnu::target("avx512f,avx512bw,avx512vbmi")]] std::size_t shuffle_with_vectors_of_64_bytes(std::span<std::byte> room,
+                                                                                           std::span<const E> elements) noexcept
+{
+    return shuffle_the_elements_that_lie_whole<E, 64>(room, elements);
+}
+
+template <class E>
+[[gnu::target("avx2")]] std::size_t shuffle_with_vectors_of_16_bytes(std::span<std::byte> room, std::span<const E> elements) noexcept
+{
+    return shuffle_the_elements_that_lie_whole<E, 16>(room, elements);
+}
+
+template <element_of_a_byte_shuffle E>
+std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<const E> elements) noexcept
+{
+    if constexpr (bits_of_the_preferred_vector >= 512) {
+        if (__builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512f"))
+            return shuffle_with_vectors_of_64_bytes(room, elements);
+    }
+    if constexpr (bits_of_the_preferred_vector >= 128) {
+        if (__builtin_cpu_supports("avx2"))
+            return shuffle_with_vectors_of_16_bytes(room, elements);
+    }
+    return 0;
+}
+#endif
+
 template <class T, byte B, std::size_t N>
 [[gnu::cold]] constexpr decode_result find_the_error_of_the_layout(std::span<const B, N> all) noexcept
 {
@@ -1914,6 +2161,19 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
                 using E = std::ranges::range_value_t<T>;
                 constexpr std::size_t size_of_one = encoded_size_of<E>();
                 const std::span<std::byte> room = sink.room_for(value.size() * size_of_one);
+#if defined(CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT)
+                if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
+                    if !consteval {
+                        if (value.size() >= least_count_of_elements_of_a_byte_shuffle) {
+                            const std::size_t count_of_the_shuffled = shuffle_the_first_elements(room, std::span<const E>{value});
+                            for (auto [bytes_of_the_element, element] :
+                                 std::views::zip(room | std::views::chunk(size_of_one), value) | std::views::drop(count_of_the_shuffled))
+                                store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
+                            return;
+                        }
+                    }
+                }
+#endif
                 for (auto [bytes_of_the_element, element] : std::views::zip(room | std::views::chunk(size_of_one), value))
                     store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
             } else {
