@@ -110,8 +110,9 @@ def the_offsets_point_at_the_members(item, offsets):
 
 
 os.makedirs(out, exist_ok=True)
-flags = ["g++-16", "-std=c++26", "-freflection", "-O1", "-Wall", "-Wextra", "-Werror", "-I" + os.path.join(repo, "include")]
-builds = [subprocess.Popen(flags + [os.path.join(here, name + ".cpp"), "-o", os.path.join(out, name)]) for name in ("write", "read")]
+flags = ["g++-16", "-std=c++26", "-freflection", "-O1", "-Wall", "-Wextra", "-Werror", "-DWITH_GMP", "-I" + os.path.join(repo, "include")]
+libraries_of_gmp = ["-lgmpxx", "-lgmp"]
+builds = [subprocess.Popen(flags + [os.path.join(here, name + ".cpp"), "-o", os.path.join(out, name)] + libraries_of_gmp) for name in ("write", "read")]
 if any(b.wait() != 0 for b in builds):
     sys.exit("the C++ programs of the interop run did not build")
 written_text = run([os.path.join(out, "write")]).stdout

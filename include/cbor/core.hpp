@@ -205,6 +205,11 @@ template <class T>
 concept is_the_bignum = false;
 #endif
 
+template <class T> inline constexpr bool is_a_big_integer_of_a_library = false;
+
+template <class T>
+concept big_integer_of_a_library = is_a_big_integer_of_a_library<T>;
+
 template <class T>
 concept unsigned_integer =
     std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
@@ -435,11 +440,12 @@ inline constexpr std::uint64_t tag_of_a_set = 258;
 template <class T>
 concept set = is_a_set<T> && !std::floating_point<typename T::key_type> && !std::same_as<typename T::key_type, bool> &&
               !integer_of_128_bits<typename T::key_type> && !is_the_bignum<typename T::key_type> &&
-              !std::same_as<typename T::key_type, std::byte>;
+              !big_integer_of_a_library<typename T::key_type> && !std::same_as<typename T::key_type, std::byte>;
 
 template <class T>
 concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<typename T::key_type> &&
-              !is_the_bignum<typename T::key_type> && requires(T &value, typename T::key_type key) {
+              !is_the_bignum<typename T::key_type> && !big_integer_of_a_library<typename T::key_type> &&
+              requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
     { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
     value.clear();
@@ -492,7 +498,7 @@ concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<
 template <class T>
 concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
-                    integer_of_128_bits<T> || is_the_bignum<T> ||
+                    integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
 
 }
@@ -580,7 +586,9 @@ constexpr bool is_the_tag_of_a_bignum(const head &found) noexcept
            (found.argument == tag_of_an_unsigned_bignum || found.argument == tag_of_a_negative_bignum);
 }
 
-template <is_the_bignum T> constexpr bool takes(const head &found) noexcept
+template <class T>
+    requires is_the_bignum<T> || big_integer_of_a_library<T>
+constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer || found.major == major_type::negative_integer ||
            is_the_tag_of_a_bignum(found);
@@ -1905,7 +1913,7 @@ template <data_item T, byte B>
     cursor<B> next = read_head(start_at(encoded), found);
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
-    if constexpr (integer_of_128_bits<T> || is_the_bignum<T>) {
+    if constexpr (integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T>) {
         const errc when_the_item_is_read = is_the_bignum<T> ? errc::not_well_formed : errc::value_out_of_range;
         if (found.major != major_type::tag)
             return {place_of_the_head, when_the_item_is_read};
@@ -2409,6 +2417,16 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
 }
 
 #if defined(__SIZEOF_INT128__)
+constexpr std::array<std::byte, bytes_of_128_bits> bytes_in_network_byte_order_of(unsigned_integer_of_128_bits number) noexcept
+{
+    const auto upper = static_cast<std::uint64_t>(number >> bits_of_64_bits);
+    const auto lower = static_cast<std::uint64_t>(number & std::numeric_limits<std::uint64_t>::max());
+    const std::array<std::uint64_t, 2> in_network_byte_order{
+        std::endian::native == std::endian::little ? std::byteswap(upper) : upper,
+        std::endian::native == std::endian::little ? std::byteswap(lower) : lower};
+    return std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
+}
+
 // A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949, sections
 // 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
 template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
@@ -2424,10 +2442,7 @@ template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T
         sink.put_head(head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer, lower));
         return;
     }
-    const std::array<std::uint64_t, 2> in_network_byte_order{
-        std::endian::native == std::endian::little ? std::byteswap(upper) : upper,
-        std::endian::native == std::endian::little ? std::byteswap(lower) : lower};
-    const auto bytes = std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
+    const std::array<std::byte, bytes_of_128_bits> bytes = bytes_in_network_byte_order_of(number);
     const auto leading_zero_bytes = static_cast<std::size_t>(std::countl_zero(upper)) / rfc8949::bits_of_a_byte;
     const std::span<const std::byte> without_leading_zeroes = std::span<const std::byte>{bytes}.subspan(leading_zero_bytes);
     sink.put_head(head_in_shortest_form(major_type::tag, is_negative ? tag_of_a_negative_bignum : tag_of_an_unsigned_bignum));
@@ -2562,5 +2577,9 @@ template <range_of_bytes R> constexpr std::span<const std::ranges::range_value_t
 
 }
 }
+
+#if defined(WITH_GMP)
+#include "gmp.hpp"
+#endif
 
 #endif

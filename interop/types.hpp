@@ -16,6 +16,13 @@
 #include <variant>
 #include <vector>
 
+// A number that no integer of the compiler holds: 2^299 + 1, which has 38 bytes.
+inline mpz_class number_of_300_bits()
+{
+    const unsigned greatest_bit = 299;
+    return mpz_class{(mpz_class{1} << greatest_bit) + 1};
+}
+
 __extension__ typedef unsigned __int128 unsigned_128;
 __extension__ typedef __int128 signed_128;
 

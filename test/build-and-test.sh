@@ -9,9 +9,10 @@ while [ $# -ge 2 ]; do
 	shift 2
 	name=$compiler-$standard
 	[ "$UTF8CHECKS" = ON ] || name=$name-no-utf8-checks
+	[ "$GMP" = OFF ] || name=$name-gmp
 	start=$EPOCHSECONDS
 	if ! cmake -S /w -B "/b/$name" -G Ninja -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Debug \
-		-DWITH_UTF8CHECKS="$UTF8CHECKS" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" \
+		-DWITH_UTF8CHECKS="$UTF8CHECKS" -DWITH_GMP="$GMP" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" \
 		"-DCMAKE_CXX_FLAGS=-O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all" > "/b/$name.cmake.log" 2>&1; then
 		tail -n 5 "/b/$name.cmake.log"
 		failed=1

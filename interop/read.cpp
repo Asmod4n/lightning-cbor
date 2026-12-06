@@ -132,6 +132,8 @@ int main(int, char **argv)
         {"bignum_below_64_bits", gives(-static_cast<signed_128>(static_cast<unsigned_128>(1) << 64) - 1)},
         {"small_integer_into_128_bits", gives(static_cast<signed_128>(-25))},
         {"bignum_of_17_bytes", holds_the_content_of_17_bytes(false)},
+        {"mpz_class_of_300_bits", gives(number_of_300_bits())},
+        {"negative_mpz_class_of_300_bits", gives(mpz_class{-1 - number_of_300_bits()})},
         {"negative_bignum_of_17_bytes", holds_the_content_of_17_bytes(true)},
         {"bignum_that_fits_128_bits", [](const std::vector<std::byte> &bytes) {
              cbor::bignum number;

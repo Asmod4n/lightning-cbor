@@ -61,6 +61,8 @@ write("u8_5", std::uint8_t{5});
     write("bignum_above_64_bits", static_cast<unsigned_128>(1) << 64);
     write("bignum_below_64_bits", -static_cast<signed_128>(static_cast<unsigned_128>(1) << 64) - 1);
     write("integer_of_128_bits_that_fits_64_bits", static_cast<unsigned_128>(5));
+    write("mpz_class_of_300_bits", number_of_300_bits());
+    write("negative_mpz_class_of_300_bits", mpz_class{-1 - number_of_300_bits()});
     write("set_of_texts", std::set<std::string>{"b", "a"});
     write("array_of_fixed_count", std::array<std::string, 2>{"a", "b"});
     std::vector<std::byte> bytes;
