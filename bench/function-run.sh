@@ -20,6 +20,7 @@ level=$(level_of_this_processor)
 flags=${FLAGS:-"-std=c++26 -O2 -march=$level -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe"}
 others="-isystem /others/glaze-v9.1.0/include -isystem /bench/generated"
 link_flags="-pie -fuse-ld=mold"
+libraries=${LIBRARIES:-}
 compilers="gxx:g++-16 clang:clang++-23"
 variants="a aa b"
 export GLIBC_TUNABLES=glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_threshold=33554432:glibc.malloc.top_pad=268435456
@@ -65,7 +66,7 @@ compile() {
 	fi
 	mkdir -p "$dir/bin" "$dir/log"
 	if ccache "$cc" $flags_of_the_arm $(warnings_for "$cc") $pch -I"$dir/src/$src/include" $others -c "$dir/bench.cpp" -o "$dir/bin/$v.$tag.o" > "$dir/log/$v.$tag" 2>&1 &&
-		"$cc" $flags_of_the_arm $link_flags "$dir/bin/$v.$tag.o" -lbenchmark -lpthread -o "$dir/bin/$v.$tag" >> "$dir/log/$v.$tag" 2>&1; then
+		"$cc" $flags_of_the_arm $link_flags "$dir/bin/$v.$tag.o" -lbenchmark -lpthread $libraries -o "$dir/bin/$v.$tag" >> "$dir/log/$v.$tag" 2>&1; then
 		rm -f "${dir:?}/log/${v:?}.${tag:?}" "${dir:?}/bin/${v:?}.${tag:?}.o"
 	else
 		rm -f "${dir:?}/bin/${v:?}.${tag:?}" "${dir:?}/bin/${v:?}.${tag:?}.o"

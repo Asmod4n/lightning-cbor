@@ -50,8 +50,6 @@ struct texts {
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_before");
-
 using schema_sequences::numbers, schema_sequences::point, schema_sequences::points, schema_sequences::texts;
 
 constexpr std::size_t count_of_elements = 1000;
