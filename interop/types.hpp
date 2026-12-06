@@ -8,10 +8,13 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <list>
 #include <map>
 #include <array>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -68,6 +71,35 @@ struct schema_rec {
     std::optional<std::uint8_t> seats;
     std::vector<std::string> tags;
     bool operator==(const schema_rec &) const = default;
+};
+// The members of schema_rec in other containers: the bytes do not depend on the container.
+struct schema_rec_of_a_deque_and_a_list {
+    static constexpr cbor::tag tag{3603};
+    std::uint16_t id;
+    std::string name;
+    fixed_part motor;
+    std::deque<std::uint16_t> sizes;
+    std::int64_t stamp;
+    double price;
+    color paint;
+    std::chrono::sys_seconds built;
+    std::chrono::year_month_day sold;
+    std::optional<std::uint8_t> seats;
+    std::list<std::string> tags;
+};
+struct schema_rec_of_spans {
+    static constexpr cbor::tag tag{3603};
+    std::uint16_t id;
+    std::string name;
+    fixed_part motor;
+    std::span<const std::uint16_t> sizes;
+    std::int64_t stamp;
+    double price;
+    color paint;
+    std::chrono::sys_seconds built;
+    std::chrono::year_month_day sold;
+    std::optional<std::uint8_t> seats;
+    std::span<const std::string> tags;
 };
 using label = cbor::tagged_item<3602, std::string>;
 using std::chrono::year, std::chrono::month, std::chrono::day;

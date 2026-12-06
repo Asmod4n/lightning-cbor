@@ -1202,14 +1202,26 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     return std::move(content.rest);
 }
 
+// Fills each element from its bytes in little endian. `content` holds at least as many bytes as the elements take.
+template <std::ranges::range R, byte B>
+constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
+{
+    using E = std::ranges::range_value_t<R>;
+    for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
+        element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+}
+
+template <class S, std::ranges::range R> constexpr void put_each_element_in_little_endian(S &sink, const R &elements)
+{
+    for (const std::ranges::range_value_t<R> element : elements)
+        sink.put(little_endian_bytes_of(element));
+}
+
 // Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
 template <element_of_a_typed_array E, byte B>
 constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
 {
-    const auto one_by_one = [&] {
-        for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
-            element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
-    };
+    const auto one_by_one = [&] { fill_each_element_from_little_endian(content, elements); };
     if consteval {
         one_by_one();
     } else {
@@ -1223,10 +1235,7 @@ constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> e
 
 template <class S, element_of_a_typed_array E> constexpr void put_the_elements(S &sink, std::span<const E> elements)
 {
-    const auto one_by_one = [&] {
-        for (const E element : elements)
-            sink.put(little_endian_bytes_of(element));
-    };
+    const auto one_by_one = [&] { put_each_element_in_little_endian(sink, elements); };
     if consteval {
         one_by_one();
     } else {

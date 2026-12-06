@@ -157,6 +157,19 @@ template <class E, class A>
 inline constexpr bool is_a_schema_type<std::vector<E, A>> =
     std::same_as<E, std::byte> || (!std::same_as<E, bool> && is_a_schema_type<E>);
 template <class E, std::size_t N> inline constexpr bool is_a_schema_type<std::array<E, N>> = is_a_schema_type<E>;
+template <class E, class A>
+inline constexpr bool is_a_schema_type<std::deque<E, A>> =
+    !std::same_as<E, std::byte> && !std::same_as<E, bool> && is_a_schema_type<E>;
+template <class E, class A>
+inline constexpr bool is_a_schema_type<std::list<E, A>> =
+    !std::same_as<E, std::byte> && !std::same_as<E, bool> && is_a_schema_type<E>;
+template <class E>
+inline constexpr bool is_a_schema_type<std::span<const E>> = !std::same_as<E, bool> && is_a_schema_type<E>;
+
+// A std::vector, a std::deque, a std::list or a std::span of const elements: an array whose count the type does
+// not state. They have one form on the wire.
+template <class T>
+inline constexpr bool is_a_sequence_of_any_count = is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_span_of_const<T>;
 
 
 // An optional is null or its value, so the value itself must not be null or an optional.
@@ -195,10 +208,10 @@ inline constexpr std::size_t size_of_the_tag_head_of_a_set = head_in_shortest_fo
 template <class T>
 concept map_of_fixed_pairs = map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
 
-// A std::vector or a std::array whose elements have a dynamic size: a pair of a table of offsets and the
-// elements.
+// A std::vector, a std::deque, a std::list or a std::array whose elements have a dynamic size: a pair of a table
+// of offsets and the elements. A std::span is written in this form and is not read.
 template <class T>
-concept sequence_of_dynamic_elements = (is_a_vector<T> || is_a_std_array<T>) && !byte_string<T> &&
+concept sequence_of_dynamic_elements = (is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_std_array<T>) && !byte_string<T> &&
                                        !has_a_fixed_size<std::ranges::range_value_t<T>>;
 template <class T, std::size_t... I>
 constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
@@ -237,7 +250,7 @@ template <class T>
 concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::value_type>;
 
 template <class T>
-concept typed_vector = is_a_vector<T> && typed_array_element<typename T::value_type>;
+concept typed_vector = is_a_sequence_of_any_count<T> && typed_array_element<typename T::value_type>;
 
 template <class E, std::size_t Count> struct typed_array_of {
 };
@@ -963,11 +976,12 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return std::move(content.rest);
 }
 
-template <bool types_are_checked, byte B, class E, class A, class Report>
-    requires has_a_fixed_size<E> && (!std::same_as<E, std::byte>) && (!typed_array_element<E>)
-constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
+template <bool types_are_checked, byte B, class T, class Report>
+    requires(is_a_vector<T> || is_a_deque_or_a_list<T>) && has_a_fixed_size<std::ranges::range_value_t<T>> &&
+            (!std::same_as<std::ranges::range_value_t<T>, std::byte>) && (!typed_array_element<std::ranges::range_value_t<T>>)
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
-    constexpr std::size_t size = encoded_size_of<E>();
+    constexpr std::size_t size = encoded_size_of<std::ranges::range_value_t<T>>();
     std::uint32_t count = 0;
     cursor<B> after_the_head =
         read_a_count_of_four_bytes<types_are_checked, major_type::array>(std::move(at), count, encoded, report);
@@ -993,9 +1007,11 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
 // A typed array of RFC 8746: a tag, then one byte string that holds the elements in little endian. The
 // checked mode refuses a length that is no whole count of elements. The trusted mode takes the whole length
 // with the bounds check and reads the elements that fit.
-template <bool types_are_checked, byte B, typed_array_element E, class A, class Report>
-constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::span<const B> encoded, Report &report)
+template <bool types_are_checked, byte B, class T, class Report>
+    requires typed_vector<T> && (!is_a_span_of_const<T>)
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
+    using E = typename T::value_type;
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> tag = split_at_or_report_the_end(std::move(at), size_of_the_tag_head_of_a_typed_array, encoded, report);
     if (!tag.rest) [[unlikely]]
@@ -1023,8 +1039,20 @@ constexpr cursor<B> read_schema(cursor<B> at, std::vector<E, A> &value, std::spa
         }
     }
     value.resize(count);
-    copy_the_elements_from(content.front, std::span<E>{value});
+    if constexpr (is_a_vector<T>)
+        copy_the_elements_from(content.front, std::span<E>{value});
+    else
+        fill_each_element_from_little_endian(content.front, value);
     return std::move(content.rest);
+}
+
+template <bool types_are_checked, byte B, class T, class Report>
+    requires is_a_span_of_const<T> && (!byte_string<T>)
+constexpr cursor<B> read_schema(cursor<B>, T &, std::span<const B>, Report &)
+{
+    static_assert(false, "cbor: a std::span of elements is written and is not read: the bytes of a typed array are not "
+                         "aligned and an array of items has no storage; read into a std::vector");
+    return {};
 }
 
 // Both modes demand that each element starts where the element before it ended. So a full read takes each
@@ -1043,7 +1071,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         std::move(table.rest), count, encoded, report);
     if (!next) [[unlikely]]
         return {};
-    if constexpr (is_a_vector<T>) {
+    if constexpr (!is_a_std_array<T>) {
         value.resize(count);
     } else {
         if (count != std::tuple_size_v<T>) [[unlikely]] {
@@ -1670,7 +1698,10 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         put_the_head_in_native_width_into(
             sink, major_type::byte_string,
             saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
-        put_the_elements(sink, std::span<const E>{value});
+        if constexpr (is_a_deque_or_a_list<T>)
+            put_each_element_in_little_endian(sink, value);
+        else
+            put_the_elements(sink, std::span<const E>{value});
     } else {
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
@@ -1787,7 +1818,7 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         }(std::make_index_sequence<count_of_members<T>>{});
         return end;
     } else if constexpr (map_of_fixed_pairs<T> || set_of_fixed_elements<T> || string<T> || typed_vector<T> ||
-                         (is_a_vector<T> && has_a_fixed_size<std::ranges::range_value_t<T>>)) {
+                         (is_a_sequence_of_any_count<T> && has_a_fixed_size<std::ranges::range_value_t<T>>)) {
         constexpr std::size_t place_of_the_count =
             typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : (schema_set<T> ? size_of_the_tag_head_of_a_set : 0);
         constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
@@ -1886,8 +1917,8 @@ struct type_at_the_schema_path<Current, Path, K>
           Path, K + 1> {
 };
 template <class Current, path_expression Path, std::size_t K>
-    requires(K < Path.count && !Path.segments[K].is_a_name && (is_a_vector<Current> || is_a_std_array<Current>) &&
-             !byte_string<Current>)
+    requires(K < Path.count && !Path.segments[K].is_a_name &&
+             (is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current>)
 struct type_at_the_schema_path<Current, Path, K>
     : type_at_the_schema_path<std::ranges::range_value_t<Current>, Path, K + 1> {
 };
@@ -2018,8 +2049,9 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 bytes_from(item, start_of_the_member), encoded, arguments, value);
         }
     } else {
-        static_assert((is_a_vector<Current> || is_a_std_array<Current>) && !byte_string<Current>,
-                      "cbor: an index or a selector of the path selects from a std::vector or a std::array");
+        static_assert((is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current>,
+                      "cbor: an index or a selector of the path selects from a std::vector, a std::deque, a std::list, "
+                      "a std::span or a std::array");
         using E = std::ranges::range_value_t<Current>;
         constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
         constexpr bool is_a_slice = Path.segments[K].is_a_slice;
@@ -2336,7 +2368,8 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
 /// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that
-/// holds no value.
+/// holds no value. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
+/// `std::vector` of the same elements is; a `std::span` of elements is written and is not read.
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
@@ -2581,7 +2614,7 @@ namespace schema
 /// bytes: `cbor::schema::at_path<lot, "$.cars[*].engine.cc">(encoded, each)`. This form is taken where `path`
 /// holds a wildcard selector (a star in brackets or after a dot) or an array slice selector
 /// (`start:end:step` in brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does
-/// not compile), on a `std::vector` or a `std::array`. `each` takes the member that `path` names: a text as a
+/// not compile), on a `std::vector`, a `std::deque`, a `std::list`, a `std::span` or a `std::array`. `each` takes the member that `path` names: a text as a
 /// `std::string_view`, a byte string as a `std::span<const std::byte>`, every other type as a reference to
 /// const, which is valid during the call only; what `each` returns is ignored. It checks the type of each
 /// item that it reads. The walk goes forward only: an element or a member that starts before the end of the
@@ -2675,7 +2708,7 @@ constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indic
 /// bytes stand: `cbor::schema::replace_at_path<car, "$.engine.cc">(encoded, cc)`. No other byte changes, and
 /// the bytes keep their size. `path` holds names of members of a fixed size and written indices into a
 /// `std::array` of items, and the member that it names has a fixed size; a path through a text, a
-/// `std::vector`, a `std::optional` or a `std::variant`, and an element of a `std::array` of numbers, do not
+/// `std::vector`, a `std::deque`, a `std::list`, a `std::span`, a `std::optional` or a `std::variant`, and an element of a `std::array` of numbers, do not
 /// compile. `member` has the type of the member exactly. It checks that the fixed part of `T` lies inside
 /// `encoded`, and the heads that the checked read of the same path compares: of each struct and `std::array` on
 /// the way, and of the member; it does not check the other members. After an error nothing was written. After

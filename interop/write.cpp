@@ -68,4 +68,15 @@ write("u8_5", std::uint8_t{5});
     std::vector<std::byte> bytes;
     cbor::schema::encode(bytes, a_schema_rec);
     print_the_item<schema_rec>("schema_struct", bytes);
+    const schema_rec &rec = a_schema_rec;
+    std::vector<std::byte> of_a_deque_and_a_list;
+    cbor::schema::encode(of_a_deque_and_a_list,
+                         schema_rec_of_a_deque_and_a_list{rec.id, rec.name, rec.motor, {rec.sizes.begin(), rec.sizes.end()},
+                                                          rec.stamp, rec.price, rec.paint, rec.built, rec.sold, rec.seats,
+                                                          {rec.tags.begin(), rec.tags.end()}});
+    print_the_item<schema_rec_of_a_deque_and_a_list>("schema_struct_of_a_deque_and_a_list", of_a_deque_and_a_list);
+    std::vector<std::byte> of_spans;
+    cbor::schema::encode(of_spans, schema_rec_of_spans{rec.id, rec.name, rec.motor, rec.sizes, rec.stamp, rec.price, rec.paint,
+                                                       rec.built, rec.sold, rec.seats, rec.tags});
+    print_the_item<schema_rec_of_spans>("schema_struct_of_spans", of_spans);
 }
