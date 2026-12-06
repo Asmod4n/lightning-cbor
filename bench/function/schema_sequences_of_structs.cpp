@@ -95,7 +95,8 @@ template <class E> void encode(benchmark::State &state)
     std::vector<std::byte> message;
     cbor::schema::encode(message, value);
     in_a_vector<E> read;
-    if (!cbor::schema::decode(message, read) || read.elements != value.elements)
+    const auto result = cbor::schema::decode(message, read);
+    if (!result || read.elements != value.elements)
         throw std::logic_error("bench: the values are not the ones that were written");
     const std::size_t count = static_cast<std::size_t>(std::stoull(std::string{given})) / message.size();
     for (auto _ : state) {
