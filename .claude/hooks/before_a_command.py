@@ -27,6 +27,10 @@ for step in re.split(r"&&|\|\||;|\n", command):
                 findings.append((owner_decides_and_green_steps_are_saved,
                                  "a step is pushed when it is green, and no run of `test/run.sh` with no argument passed "
                                  "for the files as they stand in this commit"))
+    if re.search(r"\brm\b", step) and "$" in step:
+        findings.append((owner_decides_and_green_steps_are_saved,
+                         "the session does its work alone, and rm with a variable is not possible here: it gives the "
+                         "owner a question or the session an error. Write the path out in the command"))
 if re.search(r"--no-verify|\bgit\b.*\b(reset\s+--hard|rebase|filter-branch|commit\s+--amend|push\s+.*--force)\b", command):
     findings.append((owner_decides_and_green_steps_are_saved, "a saved step is not rewritten or thrown away without the owner"))
 if re.search(r"(2|&)>\s*/dev/null", command):
