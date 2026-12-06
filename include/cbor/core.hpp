@@ -2484,9 +2484,9 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
     else
         since = value;
     const bool has_a_fraction = units_of_a_second != 1;
-    sink.put(head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).used());
-    sink.put(head_in_shortest_form(major_type::map, has_a_fraction ? 2U : 1U).used());
-    sink.put(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used());
+    sink.put_head(head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>));
+    sink.put_head(head_in_shortest_form(major_type::map, has_a_fraction ? 2U : 1U));
+    sink.put_head(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time));
     append(sink, std::int64_t{std::chrono::floor<std::chrono::seconds>(since).count()});
     if constexpr (!std::same_as<D, std::chrono::seconds>) {
         D fraction = since % one_second;
@@ -2494,7 +2494,7 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
             fraction += one_second;
         constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
             std::views::iota(0U) | std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
-        sink.put(head_in_shortest_form(major_type::negative_integer, digits - 1).used());
+        sink.put_head(head_in_shortest_form(major_type::negative_integer, digits - 1));
         append(sink, static_cast<std::uint32_t>(
                          std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1)));
     }
