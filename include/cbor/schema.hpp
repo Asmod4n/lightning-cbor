@@ -129,9 +129,87 @@ template <std::uint64_t Number> struct tag_head_with {
 struct days_of_a_date {
 };
 
+// A duration of RFC 9581 as it stands on the wire: its whole seconds, rounded down, and the rest as a count of
+// its unit, which is never negative (RFC 9581, section 3.3).
+struct seconds_and_fraction {
+    std::int64_t seconds = 0;
+    std::int64_t fraction = 0;
+    constexpr auto operator<=>(const seconds_and_fraction &) const noexcept = default;
+};
+
+template <duration_of_rfc9581 D>
+inline constexpr std::uint64_t units_of_a_second_of = static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
+
+template <duration_of_rfc9581 D>
+inline constexpr std::int64_t greatest_fraction_of_a_second_of = D{std::chrono::seconds{1}}.count() - 1;
+
+template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_fraction_of(D since) noexcept
+{
+    constexpr std::chrono::seconds one_second{1};
+    D fraction = since % one_second;
+    if (fraction < D::zero())
+        fraction += one_second;
+    return {std::chrono::floor<std::chrono::seconds>(since).count(), fraction.count()};
+}
+
+template <duration_of_rfc9581 D> inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
+template <duration_of_rfc9581 D>
+inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
+
+// The duration of seconds and a fraction that lie between the least and the greatest of D: no product and no sum
+// leaves the range of the count of D.
+template <duration_of_rfc9581 D> constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
+{
+    constexpr std::chrono::seconds one_second{1};
+    const D fraction{static_cast<typename D::rep>(parts.fraction)};
+    return parts.seconds >= 0 ? D{std::chrono::seconds{parts.seconds}} + fraction
+                              : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
+}
+
+// The key of the fraction of D: -3 for milliseconds, -6 for microseconds, -9 for nanoseconds (RFC 9581, section
+// 3.3). A negative key -n has the argument n - 1 on the wire.
+template <duration_of_rfc9581 D>
+inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
+    static_cast<std::uint64_t>(std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
+        return ten_to_the(digits) < units_of_a_second_of<D>;
+    }))) - 1;
+
+// The layout of a time and of a duration of RFC 9581 (tags 1001 and 1002): the tag, a map that starts with the
+// key of the base time, the whole seconds in 8 bytes, and for a unit finer than a second the key of the fraction
+// and the fraction in 4 bytes. Each item has a fixed width, so the item has a fixed size.
+template <std::size_t Pairs> struct map_that_starts_with_the_base_time {
+};
+template <class D> struct key_of_the_fraction_of_rfc9581 {
+};
+template <class D> struct seconds_and_fraction_of_rfc9581 {
+};
+template <extended_time_or_duration T>
+inline constexpr bool has_a_fraction_on_the_wire =
+    !std::same_as<typename duration_of_the_extended_type<T>::type, std::chrono::seconds>;
+template <extended_time_or_duration T>
+inline constexpr std::size_t place_of_the_map_of_rfc9581 =
+    head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size;
+template <extended_time_or_duration T>
+inline constexpr std::size_t place_of_the_seconds_of_rfc9581 =
+    place_of_the_map_of_rfc9581<T> + head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U).size +
+    head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).size;
+template <extended_time_or_duration T>
+inline constexpr std::size_t place_of_the_key_of_the_fraction_of_rfc9581 =
+    place_of_the_seconds_of_rfc9581<T> + rfc8949::size_of_initial_byte + sizeof(std::int64_t);
+template <extended_time_or_duration T>
+inline constexpr std::size_t place_of_the_fraction_of_rfc9581 =
+    place_of_the_key_of_the_fraction_of_rfc9581<T> +
+    head_in_shortest_form(major_type::negative_integer,
+                          argument_of_the_key_of_the_fraction_of<typename duration_of_the_extended_type<T>::type>).size;
+template <extended_time_or_duration T>
+inline constexpr std::size_t size_of_an_item_of_rfc9581 =
+    has_a_fraction_on_the_wire<T> ? place_of_the_fraction_of_rfc9581<T> + rfc8949::size_of_initial_byte + sizeof(std::uint32_t)
+                                  : place_of_the_key_of_the_fraction_of_rfc9581<T>;
+
 template <class T> inline constexpr bool has_a_fixed_size = schema_leaf<T>;
 template <class E, std::size_t N> inline constexpr bool has_a_fixed_size<std::array<E, N>> = has_a_fixed_size<E>;
 template <tagged_standard_type T> inline constexpr bool has_a_fixed_size<T> = true;
+template <extended_time_or_duration T> inline constexpr bool has_a_fixed_size<T> = true;
 template <std::uint64_t Number, class T>
 inline constexpr bool has_a_fixed_size<tagged_item<Number, T>> = has_a_fixed_size<T>;
 template <class T, std::size_t... I>
@@ -150,6 +228,7 @@ inline constexpr bool has_a_fixed_size<T> =
 template <class T> inline constexpr bool is_a_schema_type = schema_leaf<T>;
 template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
 template <tagged_standard_type T> inline constexpr bool is_a_schema_type<T> = true;
+template <extended_time_or_duration T> inline constexpr bool is_a_schema_type<T> = true;
 template <std::uint64_t Number, class T>
 inline constexpr bool is_a_schema_type<tagged_item<Number, T>> = is_a_schema_type<T>;
 template <> inline constexpr bool is_a_schema_type<std::span<const std::byte>> = true;
@@ -335,6 +414,8 @@ template <class T> constexpr std::size_t encoded_size_of() noexcept
         return rfc8949::size_of_initial_byte + sizeof(T);
     else if constexpr (tagged_wrapper<T>)
         return size_of_the_tag_head_of<T>() + encoded_size_of<content_of_t<T>>();
+    else if constexpr (extended_time_or_duration<T>)
+        return size_of_an_item_of_rfc9581<T>;
     else if constexpr (typed_std_array<T>)
         return size_of_the_heads_of_a_typed_std_array<T> + size_of_the_bytes_of_a_typed_std_array<T>;
     else if constexpr (is_a_std_array<T>)
@@ -379,6 +460,19 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
             return give(days_of_a_date{}, place_at<place_of_the_content>{});
         else
             return true;
+    } else if constexpr (extended_time_or_duration<T>) {
+        using D = typename duration_of_the_extended_type<T>::type;
+        if (!give(tag_head_with<tag_of_the_extended_type<T>>{}, place_at<At>{}) ||
+            !give(map_that_starts_with_the_base_time<has_a_fraction_on_the_wire<T> ? 2U : 1U>{},
+                  place_at<At + place_of_the_map_of_rfc9581<T>>{}) ||
+            !give(std::type_identity<std::int64_t>{}, place_at<At + place_of_the_seconds_of_rfc9581<T>>{}))
+            return false;
+        if constexpr (has_a_fraction_on_the_wire<T>) {
+            if (!give(key_of_the_fraction_of_rfc9581<D>{}, place_at<At + place_of_the_key_of_the_fraction_of_rfc9581<T>>{}) ||
+                !give(std::type_identity<std::uint32_t>{}, place_at<At + place_of_the_fraction_of_rfc9581<T>>{}))
+                return false;
+        }
+        return give(seconds_and_fraction_of_rfc9581<D>{}, place_at<At + place_of_the_seconds_of_rfc9581<T>>{});
     } else if constexpr (typed_std_array<T>) {
         return give(typed_array_of<typename T::value_type, std::tuple_size_v<T>>{}, place_at<At>{});
     } else if constexpr (is_a_std_array<T>) {
@@ -489,7 +583,41 @@ template <byte B, std::size_t N> struct heads_are_compared {
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
     }
     template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept { return true; }
+    template <std::size_t Pairs, std::size_t At>
+    constexpr bool operator()(map_that_starts_with_the_base_time<Pairs>, place_at<At>) const noexcept
+    {
+        const shortest_head of_the_map = head_in_shortest_form(major_type::map, Pairs);
+        const shortest_head of_the_key = head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
+        return std::ranges::equal(of_the_map.used(), all.subspan(At, of_the_map.size), equal_bytes) &&
+               std::ranges::equal(of_the_key.used(), all.subspan(At + of_the_map.size, of_the_key.size), equal_bytes);
+    }
+    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    {
+        const shortest_head expected = head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
+        return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
+    }
+    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    {
+        return true;
+    }
 };
+
+template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(std::span<const B, N> all, T &value) noexcept;
+
+// The whole seconds and the fraction of an item of RFC 9581 as they stand in the bytes, with no check.
+template <duration_of_rfc9581 D, std::size_t At, byte B, std::size_t N>
+constexpr seconds_and_fraction seconds_and_fraction_at(std::span<const B, N> all) noexcept
+{
+    seconds_and_fraction found{};
+    load<std::int64_t, At>(all, found.seconds);
+    if constexpr (!std::same_as<D, std::chrono::seconds>) {
+        constexpr std::size_t place_of_the_fraction =
+            At + rfc8949::size_of_initial_byte + sizeof(std::int64_t) +
+            head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>).size;
+        found.fraction = std::int64_t{argument_after_the_head_at<std::uint32_t, place_of_the_fraction>(all)};
+    }
+    return found;
+}
 
 template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     std::span<const B, N> all;
@@ -514,6 +642,21 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     constexpr bool operator()(tag_head_with<Number>, place_at<At>) const noexcept
     {
         return true;
+    }
+    template <std::size_t Pairs, std::size_t At>
+    constexpr bool operator()(map_that_starts_with_the_base_time<Pairs>, place_at<At>) const noexcept
+    {
+        return true;
+    }
+    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    {
+        return true;
+    }
+    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    {
+        const seconds_and_fraction found = seconds_and_fraction_at<D, At>(all);
+        return found.fraction <= greatest_fraction_of_a_second_of<D> && found >= least_seconds_and_fraction_of<D> &&
+               found <= greatest_seconds_and_fraction_of<D>;
     }
     template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept
     {
@@ -566,6 +709,12 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         std::int32_t days{};
         load<std::int32_t, At + size_of_the_tag_head_of<T>()>(all, days);
         value = T{std::chrono::sys_days{std::chrono::days{saturating_days(days)}}};
+    } else if constexpr (extended_time_or_duration<T>) {
+        using D = typename duration_of_the_extended_type<T>::type;
+        seconds_and_fraction found = seconds_and_fraction_at<D, At + place_of_the_seconds_of_rfc9581<T>>(all);
+        found.fraction = std::min(found.fraction, greatest_fraction_of_a_second_of<D>);
+        value = T{duration_of_seconds_and_fraction_in_range<D>(
+            std::clamp(found, least_seconds_and_fraction_of<D>, greatest_seconds_and_fraction_of<D>))};
     } else if constexpr (boolean<T>) {
         value = byte_at<At>(all) == head_of<bool>() + (rfc8949::information_of_true - rfc8949::information_of_false);
     } else if constexpr (schema_null<T> || undefined<T>) {
@@ -730,6 +879,37 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
     } else if constexpr (std::same_as<T, double>) {
         put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
                                      std::bit_cast<std::uint64_t>(value));
+    } else if constexpr (extended_time_or_duration<T>) {
+        using D = typename duration_of_the_extended_type<T>::type;
+        D since{};
+        if constexpr (is_an_extended_time<T>)
+            since = value.time_since_epoch();
+        else
+            since = value;
+        const seconds_and_fraction parts = seconds_and_fraction_of(since);
+        constexpr shortest_head of_the_tag = head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>);
+        constexpr shortest_head of_the_map = head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U);
+        constexpr shortest_head of_the_key = head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
+        constexpr std::size_t place_of_the_map = place_of_the_map_of_rfc9581<T>;
+        constexpr std::size_t place_of_the_key = place_of_the_map + of_the_map.size;
+        constexpr std::size_t place_of_the_seconds = place_of_the_seconds_of_rfc9581<T>;
+        std::ranges::copy(std::span{of_the_tag.bytes}.template first<place_of_the_map>(),
+                          out.template subspan<At, place_of_the_map>().begin());
+        std::ranges::copy(std::span{of_the_map.bytes}.template first<place_of_the_key - place_of_the_map>(),
+                          out.template subspan<At + place_of_the_map, place_of_the_key - place_of_the_map>().begin());
+        std::ranges::copy(std::span{of_the_key.bytes}.template first<place_of_the_seconds - place_of_the_key>(),
+                          out.template subspan<At + place_of_the_key, place_of_the_seconds - place_of_the_key>().begin());
+        store<std::int64_t, At + place_of_the_seconds>(out, parts.seconds);
+        if constexpr (has_a_fraction_on_the_wire<T>) {
+            constexpr shortest_head of_the_key_of_the_fraction =
+                head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
+            constexpr std::size_t place_of_its_key = place_of_the_key_of_the_fraction_of_rfc9581<T>;
+            constexpr std::size_t place_of_the_fraction = place_of_the_fraction_of_rfc9581<T>;
+            std::ranges::copy(std::span{of_the_key_of_the_fraction.bytes}.template first<place_of_the_fraction - place_of_its_key>(),
+                              out.template subspan<At + place_of_its_key, place_of_the_fraction - place_of_its_key>().begin());
+            store<std::uint32_t, At + place_of_the_fraction>(
+                out, static_cast<std::uint32_t>(std::clamp<std::int64_t>(parts.fraction, 0, greatest_fraction_of_a_second_of<D>)));
+        }
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (typed_std_array<T>) {
@@ -2392,7 +2572,9 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
 /// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that
-/// holds no value. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
+/// holds no value. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with the
+/// whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or more,
+/// which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
 /// `std::vector` of the same elements is; a `std::span` of elements is written and is not read.
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)

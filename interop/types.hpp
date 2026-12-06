@@ -101,6 +101,14 @@ struct schema_rec_of_spans {
     std::optional<std::uint8_t> seats;
     std::span<const std::string> tags;
 };
+// The times and durations of RFC 9581 in cbor::schema, each with a fixed width.
+struct schema_rec_of_times {
+    static constexpr cbor::tag tag{3607};
+    std::chrono::sys_time<std::chrono::nanoseconds> fine;
+    std::chrono::sys_time<std::chrono::milliseconds> coarse;
+    std::chrono::microseconds lap;
+    std::chrono::seconds whole;
+};
 using label = cbor::tagged_item<3602, std::string>;
 using std::chrono::year, std::chrono::month, std::chrono::day;
 

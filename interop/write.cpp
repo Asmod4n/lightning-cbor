@@ -79,4 +79,9 @@ write("u8_5", std::uint8_t{5});
     cbor::schema::encode(of_spans, schema_rec_of_spans{rec.id, rec.name, rec.motor, rec.sizes, rec.stamp, rec.price, rec.paint,
                                                        rec.built, rec.sold, rec.seats, rec.tags});
     print_the_item<schema_rec_of_spans>("schema_struct_of_spans", of_spans);
+    std::vector<std::byte> of_times;
+    cbor::schema::encode(of_times, schema_rec_of_times{std::chrono::sys_time<std::chrono::nanoseconds>{std::chrono::nanoseconds{1363896240000000007}},
+                                                       std::chrono::sys_time<std::chrono::milliseconds>{std::chrono::milliseconds{-1500}},
+                                                       std::chrono::microseconds{2500001}, std::chrono::seconds{-90}});
+    print_the_item<schema_rec_of_times>("schema_struct_of_times", of_times);
 }
