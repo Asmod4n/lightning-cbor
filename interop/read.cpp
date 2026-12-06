@@ -105,6 +105,11 @@ int main(int, char **argv)
         {"etime_tai", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::value_out_of_range)},
         {"etime_decimal_fraction", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::incorrect_type)},
         {"duration_negative", gives(std::chrono::milliseconds{-1500})},
+        {"typed_array_little_endian", gives(std::vector<std::uint16_t>{1, 515})},
+        {"typed_array_big_endian", gives(std::vector<std::uint16_t>{1, 515})},
+        {"array_of_numbers", gives(std::vector<std::uint16_t>{1, 515})},
+        {"typed_array_of_another_type", is_refused_as<std::vector<std::uint16_t>>(cbor::errc::incorrect_type)},
+        {"typed_array_with_half_an_element", is_refused_as<std::vector<std::uint16_t>>(cbor::errc::incorrect_type)},
         {"path", [](const std::vector<std::byte> &bytes) {
              std::uint32_t id = 0;
              auto r = cbor::at_path<"$.a[1].id">(bytes, id);

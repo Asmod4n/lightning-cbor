@@ -14,6 +14,7 @@ read_cases = {c["name"]: c for c in cases if c["direction"] == "read"}
 classes = ("the partner cannot represent it", "the partner acts against the RFC", "the library refuses what the RFC allows")
 float_formats = {"float16": ">e", "float32": ">f", "float64": ">d", "float": ">d"}
 jobs = str(os.cpu_count())
+tags_of_typed_arrays = range(64, 88)
 
 
 def run(command, cwd=None, stdin=None):
@@ -47,6 +48,12 @@ def same(expected, got, loses, offsets):
         return float(got["time"]) == float(number)
     if kind == "tag" and found == "date" and "tag_100_as_a_date" in loses and expected["tag"] == "100":
         return kind_of(expected["value"]) == "int" and expected["value"]["int"] == got["date"]
+    if kind == "tag" and "typed_array_as_its_elements" in loses and found in ("typed_array", "array") and int(
+            expected["tag"]) in tags_of_typed_arrays and kind_of(expected["value"]) == "bstr":
+        numbers = numbers_of_a_typed_array(int(expected["tag"]), bytes.fromhex(expected["value"]["bstr"]))
+        if found == "typed_array":
+            return got["typed_array"] in numbers["names"] and [float(e) for e in got["elements"]] == [float(n) for n in numbers["values"]]
+        return same({"array": numbers["items"]}, got, loses, offsets)
     if kind != found:
         return False
     if kind == "array":
@@ -66,6 +73,19 @@ def same(expected, got, loses, offsets):
     if kind == "tag":
         return expected["tag"] == got["tag"] and same(expected["value"], got["value"], loses, offsets)
     return expected[kind] == got[kind]
+
+
+def numbers_of_a_typed_array(tag, content):
+    """The elements of a typed array of RFC 8746 section 2.1: the tag is 0b010_f_s_e_ll, where f says float, s says
+    signed, e says little endian, and the element has 2 ** (f + ll) bytes."""
+    is_float, is_signed, is_little, ll = tag >> 4 & 1, tag >> 3 & 1, tag >> 2 & 1, tag & 3
+    size = 1 << (is_float + ll)
+    letter = {2: "e", 4: "f", 8: "d"}[size] if is_float else {1: "b", 2: "h", 4: "i", 8: "q"}[size]
+    letter = letter if is_float or is_signed else letter.upper()
+    values = [v[0] for v in struct.iter_unpack(("<" if is_little else ">") + letter, content)]
+    kind = "Float" if is_float else "Int" if is_signed else "Uint"
+    items = [{"float64": struct.pack(">d", v).hex()} if is_float else {"int": str(v)} for v in values]
+    return {"values": values, "items": items, "names": ("%s%dArray" % (kind, size * 8), "Big%s%dArray" % (kind, size * 8))}
 
 
 def the_offsets_point_at_the_members(item, offsets):
