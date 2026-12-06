@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace
@@ -187,4 +188,128 @@ TEST_CASE("an integer of 128 bits is a member of a struct and the content of an 
     const ledger with_no_change{two_to_the_power_64, std::nullopt, ""};
     REQUIRE(cbor::structs::decode(encoded(with_no_change), back));
     CHECK(back == with_no_change);
+}
+
+// A program that does not know how large a number of its peer is takes it as a cbor::bignum. A new one is
+// empty, and only decode fills it: a small number and a bignum that fits fill the integer of 128 bits, so the
+// program computes with it at once.
+TEST_CASE("a bignum is empty until decode fills it, and holds an integer of 128 bits where the number fits")
+{
+    cbor::bignum number;
+    CHECK(std::holds_alternative<std::monostate>(number.value()));
+
+    const std::vector<std::byte> bytes_1 = encoded(std::uint64_t{5});
+    REQUIRE(cbor::structs::decode(bytes_1, number));
+    REQUIRE(std::holds_alternative<cbor::positive_bignum>(number.value()));
+    CHECK(std::get<cbor::positive_bignum>(number.value()) == 5);
+
+    const std::vector<std::byte> bytes_2 = encoded(std::int64_t{-5});
+    REQUIRE(cbor::structs::decode(bytes_2, number));
+    REQUIRE(std::holds_alternative<cbor::negative_bignum>(number.value()));
+    CHECK(std::get<cbor::negative_bignum>(number.value()) == -5);
+
+    const std::vector<std::byte> bytes_3 = encoded(greatest_unsigned);
+    REQUIRE(cbor::structs::decode(bytes_3, number));
+    CHECK(std::get<cbor::positive_bignum>(number.value()) == greatest_unsigned);
+
+    const std::vector<std::byte> bytes_4 = encoded(least_signed);
+    REQUIRE(cbor::structs::decode(bytes_4, number));
+    CHECK(std::get<cbor::negative_bignum>(number.value()) == least_signed);
+
+    // The value 2^127 is a tag 2 for the unsigned type; a cbor::bignum takes it as a number from 0.
+    const std::vector<std::byte> bytes_5 = encoded(two_to_the_power_127);
+    REQUIRE(cbor::structs::decode(bytes_5, number));
+    CHECK(std::get<cbor::positive_bignum>(number.value()) == two_to_the_power_127);
+
+    // After an error the destination holds what a new one holds.
+    const std::vector<std::byte> bytes_6 = encoded(std::string{"12"});
+    auto r = cbor::structs::decode(bytes_6, number);
+    CHECK(!r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == 0);
+    CHECK(std::holds_alternative<std::monostate>(number.value()));
+}
+
+// A number above 128 bits goes to a library of the user for larger integers. That library needs the bytes of
+// the number and whether it is negative. The input is made from what the library wrote: one more byte in the
+// number, and the head of the byte string counts it.
+TEST_CASE("a bignum above 128 bits gives its bytes and its sign")
+{
+    const std::size_t size_of_the_two_heads = 2;
+    for (const bool is_negative : {false, true}) {
+        std::vector<std::byte> bytes = is_negative ? encoded(least_signed) : encoded(greatest_unsigned);
+        const std::size_t count_of_the_number = bytes.size() - size_of_the_two_heads + 1;
+        *std::next(bytes.begin()) = head_of_a_string_of<std::vector<std::byte>>(count_of_the_number);
+        bytes.insert(std::next(bytes.begin(), size_of_the_two_heads), bytes.back());
+        cbor::bignum number;
+        auto r = cbor::structs::decode(bytes, number);
+        REQUIRE(r);
+        CHECK(r.offset == bytes.size());
+        const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&number.value());
+        REQUIRE(content != nullptr);
+        CHECK(content->is_negative == is_negative);
+        CHECK(content->bytes.size() == count_of_the_number);
+        CHECK(std::ranges::equal(content->bytes, std::span{bytes}.subspan(size_of_the_two_heads)));
+        for (std::size_t kept = 0; kept < bytes.size(); ++kept) {
+            cbor::bignum cut;
+            const std::span<const std::byte> part = std::span{bytes}.first(kept);
+            auto c = cbor::structs::decode(part, cut);
+            CHECK(!c);
+            CHECK(c.ec == cbor::errc::unexpected_end);
+        }
+    }
+    // Seventeen bytes whose first is zero are a number of 128 bits, and the bignum holds the integer.
+    std::vector<std::byte> with_a_leading_zero = encoded(greatest_unsigned);
+    *std::next(with_a_leading_zero.begin()) =
+        head_of_a_string_of<std::vector<std::byte>>(with_a_leading_zero.size() - size_of_the_two_heads + 1);
+    with_a_leading_zero.insert(std::next(with_a_leading_zero.begin(), size_of_the_two_heads), std::byte{});
+    cbor::bignum number;
+    REQUIRE(cbor::structs::decode(with_a_leading_zero, number));
+    CHECK(std::get<cbor::positive_bignum>(number.value()) == greatest_unsigned);
+}
+
+// A bignum stands where a data item stands, and its bytes stay alive in a cbor::owning.
+TEST_CASE("a bignum is a member of a struct, an element of a vector, and lives in an owning")
+{
+    struct account {
+        std::string name;
+        cbor::bignum balance;
+        std::optional<cbor::bignum> limit;
+    };
+    struct written_account {
+        std::string name;
+        unsigned_128 balance;
+        std::optional<signed_128> limit;
+    };
+    account read{};
+    const std::vector<std::byte> bytes_7 = encoded(written_account{"n", two_to_the_power_64, least_signed});
+    REQUIRE(cbor::structs::decode(bytes_7, read));
+    CHECK(read.name == "n");
+    CHECK(std::get<cbor::positive_bignum>(read.balance.value()) == two_to_the_power_64);
+    REQUIRE(read.limit);
+    CHECK(std::get<cbor::negative_bignum>(read.limit->value()) == least_signed);
+
+    // A std::vector of integers of 128 bits is an array of items, each a basic integer or a bignum; it is no
+    // typed array, because RFC 8746 has no element of 128 bits.
+    const std::vector<unsigned_128> written{1, two_to_the_power_64, greatest_unsigned};
+    const std::vector<std::byte> of_several = encoded(written);
+    std::vector<unsigned_128> same_type;
+    REQUIRE(cbor::structs::decode(of_several, same_type));
+    CHECK(same_type == written);
+    std::vector<cbor::bignum> several;
+    REQUIRE(cbor::structs::decode(of_several, several));
+    REQUIRE(several.size() == written.size());
+    CHECK(std::get<cbor::positive_bignum>(several.back().value()) == greatest_unsigned);
+
+    cbor::owning<cbor::bignum> kept;
+    {
+        std::vector<std::byte> bytes = encoded(greatest_unsigned);
+        const std::size_t size_of_the_two_heads = 2;
+        *std::next(bytes.begin()) = head_of_a_string_of<std::vector<std::byte>>(bytes.size() - size_of_the_two_heads + 1);
+        bytes.insert(std::next(bytes.begin(), size_of_the_two_heads), bytes.back());
+        REQUIRE(cbor::structs::decode(std::move(bytes), kept));
+    }
+    const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&kept->value());
+    REQUIRE(content != nullptr);
+    CHECK(content->bytes.size() == 17);
 }

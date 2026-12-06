@@ -40,6 +40,19 @@ template <class T> std::function<std::string(const std::vector<std::byte> &)> is
     };
 }
 
+std::function<std::string(const std::vector<std::byte> &)> holds_the_content_of_17_bytes(bool is_negative)
+{
+    return [is_negative](const std::vector<std::byte> &bytes) {
+        cbor::bignum number;
+        auto r = cbor::structs::decode(bytes, number);
+        const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&number.value());
+        const std::size_t count_of_the_number = 17;
+        const bool is_right = r && content && content->is_negative == is_negative &&
+                              content->bytes.size() == count_of_the_number && content->bytes.front() == std::byte{1};
+        return std::string{is_right ? "ok" : "FAIL"};
+    };
+}
+
 int main(int, char **argv)
 {
     const std::map<std::string, std::function<std::string(const std::vector<std::byte> &)>> cases{
@@ -118,6 +131,20 @@ int main(int, char **argv)
         {"bignum_above_64_bits", gives(static_cast<unsigned_128>(1) << 64)},
         {"bignum_below_64_bits", gives(-static_cast<signed_128>(static_cast<unsigned_128>(1) << 64) - 1)},
         {"small_integer_into_128_bits", gives(static_cast<signed_128>(-25))},
+        {"bignum_of_17_bytes", holds_the_content_of_17_bytes(false)},
+        {"negative_bignum_of_17_bytes", holds_the_content_of_17_bytes(true)},
+        {"bignum_that_fits_128_bits", [](const std::vector<std::byte> &bytes) {
+             cbor::bignum number;
+             auto r = cbor::structs::decode(bytes, number);
+             const cbor::positive_bignum *value = std::get_if<cbor::positive_bignum>(&number.value());
+             return std::string{r && value && *value == static_cast<unsigned_128>(1) << 64 ? "ok" : "FAIL"};
+         }},
+        {"basic_integer_into_a_bignum", [](const std::vector<std::byte> &bytes) {
+             cbor::bignum number;
+             auto r = cbor::structs::decode(bytes, number);
+             const cbor::negative_bignum *value = std::get_if<cbor::negative_bignum>(&number.value());
+             return std::string{r && value && *value == -25 ? "ok" : "FAIL"};
+         }},
         {"path", [](const std::vector<std::byte> &bytes) {
              std::uint32_t id = 0;
              auto r = cbor::at_path<"$.a[1].id">(bytes, id);
