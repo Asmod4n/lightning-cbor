@@ -372,10 +372,12 @@ inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class T>
 concept set = is_a_set<T> && !std::floating_point<typename T::key_type> && !std::same_as<typename T::key_type, bool> &&
+              !integer_of_128_bits<typename T::key_type> &&
               !std::same_as<typename T::key_type, std::byte>;
 
 template <class T>
-concept map = !floating_point<typename T::key_type> && requires(T &value, typename T::key_type key) {
+concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<typename T::key_type> &&
+              requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
     { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
     value.clear();
@@ -423,6 +425,7 @@ concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<
 template <class T>
 concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
+                    integer_of_128_bits<T> ||
                     span_that_is_written<T>;
 
 }
@@ -494,6 +497,24 @@ template <unsigned_integer T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer;
 }
+#if defined(__SIZEOF_INT128__)
+inline constexpr std::uint64_t tag_of_an_unsigned_bignum = 2;
+inline constexpr std::uint64_t tag_of_a_negative_bignum = 3;
+
+// An integer of 128 bits takes a basic integer, which the preferred serialization writes for every value that fits
+// 64 bits, and a bignum (RFC 8949, section 3.4.3). The unsigned type takes no negative value.
+template <integer_of_128_bits T> constexpr bool takes(const head &found) noexcept
+{
+    const bool holds_a_negative_value = std::same_as<T, signed_integer_of_128_bits>;
+    if (found.major == major_type::unsigned_integer)
+        return true;
+    if (found.major == major_type::negative_integer)
+        return holds_a_negative_value;
+    return found.major == major_type::tag &&
+           (found.argument == tag_of_an_unsigned_bignum ||
+            (holds_a_negative_value && found.argument == tag_of_a_negative_bignum));
+}
+#endif
 template <signed_integer T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer || found.major == major_type::negative_integer;
@@ -761,6 +782,98 @@ template <byte B, signed_integer T> constexpr cursor<B> read(cursor<B> at, T &va
         return {};
     return next;
 }
+
+#if defined(__SIZEOF_INT128__)
+inline constexpr std::size_t bytes_of_128_bits = sizeof(unsigned_integer_of_128_bits);
+inline constexpr std::size_t bytes_of_64_bits = sizeof(std::uint64_t);
+inline constexpr unsigned bits_of_64_bits = std::numeric_limits<std::uint64_t>::digits;
+
+template <byte B>
+constexpr unsigned_integer_of_128_bits
+number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits> bytes) noexcept
+{
+    const std::uint64_t upper = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template first<bytes_of_64_bits>()));
+    const std::uint64_t lower = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template last<bytes_of_64_bits>()));
+    return (static_cast<unsigned_integer_of_128_bits>(upper) << bits_of_64_bits) | lower;
+}
+
+// The number n that the content of a bignum holds. `from_the_content` starts at the content and ends where the
+// input ends. Where 16 bytes stand there, they are loaded as one piece and the bytes behind the content are
+// shifted out. A content of more than 16 bytes is a number of 128 bits only when the bytes before its last 16
+// are zero.
+template <byte B>
+constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> content, std::span<const B> from_the_content,
+                                                          unsigned_integer_of_128_bits &number) noexcept
+{
+    if (content.size() > bytes_of_128_bits) [[unlikely]] {
+        const std::span<const B> before_the_last_16 = content.first(content.size() - bytes_of_128_bits);
+        if (!std::ranges::all_of(before_the_last_16, [](B one) { return to_uint8(one) == 0; })) [[unlikely]]
+            return false;
+        number = number_of_16_bytes_in_network_byte_order(content.template last<bytes_of_128_bits>());
+        return true;
+    }
+    if (content.empty()) [[unlikely]] {
+        number = 0;
+        return true;
+    }
+    const unsigned bits_behind_the_content =
+        static_cast<unsigned>(bytes_of_128_bits - content.size()) * rfc8949::bits_of_a_byte;
+    if (from_the_content.size() >= bytes_of_128_bits) [[likely]] {
+        number = number_of_16_bytes_in_network_byte_order(from_the_content.template first<bytes_of_128_bits>()) >>
+                 bits_behind_the_content;
+        return true;
+    }
+    std::array<B, bytes_of_128_bits> at_the_end_of_16_bytes{};
+    std::ranges::copy(content, std::span{at_the_end_of_16_bytes}.last(content.size()).begin());
+    number = number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits>{at_the_end_of_16_bytes});
+    return true;
+}
+
+// The value of the number n with its sign: n, or -1 - n, which is the bitwise not of n. The signed type holds it
+// when n is below 2^127.
+template <integer_of_128_bits T>
+constexpr bool the_number_and_its_sign_give_the_value(unsigned_integer_of_128_bits number, bool is_negative, T &value) noexcept
+{
+    if constexpr (std::same_as<T, signed_integer_of_128_bits>) {
+        constexpr unsigned_integer_of_128_bits two_to_the_power_127 = static_cast<unsigned_integer_of_128_bits>(1)
+                                                                      << (std::numeric_limits<unsigned char>::digits * bytes_of_128_bits - 1);
+        if (number >= two_to_the_power_127) [[unlikely]]
+            return false;
+        value = static_cast<T>(is_negative ? ~number : number);
+        return true;
+    } else {
+        value = number;
+        return !is_negative;
+    }
+}
+
+template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    if (found.major != major_type::tag) {
+        if (!the_number_and_its_sign_give_the_value(found.argument, found.major == major_type::negative_integer, value))
+            [[unlikely]]
+            return {};
+        return next;
+    }
+    const bool is_negative = found.argument == tag_of_a_negative_bignum;
+    head of_the_bytes{};
+    next = read_head(std::move(next), of_the_bytes);
+    if (!next || of_the_bytes.major != major_type::byte_string) [[unlikely]]
+        return {};
+    const std::size_t count_of_the_bytes_left = next.remaining();
+    front_and_rest<B> all_that_is_left = split_at(std::move(next), count_of_the_bytes_left);
+    front_and_rest<B> content = split_at(start_at(all_that_is_left.front), of_the_bytes.argument);
+    unsigned_integer_of_128_bits number = 0;
+    if (!content.rest || !the_content_of_the_bignum_gives_the_number(content.front, all_that_is_left.front, number) ||
+        !the_number_and_its_sign_give_the_value(number, is_negative, value)) [[unlikely]]
+        return {};
+    return std::move(content.rest);
+}
+#endif
 
 template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
@@ -1669,7 +1782,21 @@ template <data_item T, byte B>
     cursor<B> next = read_head(start_at(encoded), found);
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
-    if constexpr (typed_array_that_is_read<T>) {
+    if constexpr (integer_of_128_bits<T>) {
+        if (found.major != major_type::tag)
+            return {place_of_the_head, errc::value_out_of_range};
+        const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
+        const decode_result of_the_head_of_the_bytes = find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
+        if (of_the_head_of_the_bytes.ec != errc{})
+            return {place_of_the_bytes + of_the_head_of_the_bytes.offset, of_the_head_of_the_bytes.ec};
+        head of_the_bytes{};
+        cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
+        if (of_the_bytes.major != major_type::byte_string)
+            return {place_of_the_bytes, errc::incorrect_type};
+        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest)
+            return {encoded.size(), errc::unexpected_end};
+        return {place_of_the_head, errc::value_out_of_range};
+    } else if constexpr (typed_array_that_is_read<T>) {
         using E = std::ranges::range_value_t<T>;
         if (found.major == major_type::array) {
             if constexpr (is_a_std_array<T>) {
@@ -2156,6 +2283,34 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
         sink.put(data_item_of(value));
     }
 }
+
+#if defined(__SIZEOF_INT128__)
+// A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949, sections
+// 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
+template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
+{
+    bool is_negative = false;
+    if constexpr (std::same_as<T, signed_integer_of_128_bits>)
+        is_negative = value < 0;
+    const auto as_stored = static_cast<unsigned_integer_of_128_bits>(value);
+    const unsigned_integer_of_128_bits number = is_negative ? ~as_stored : as_stored;
+    const auto upper = static_cast<std::uint64_t>(number >> bits_of_64_bits);
+    const auto lower = static_cast<std::uint64_t>(number & std::numeric_limits<std::uint64_t>::max());
+    if (upper == 0) {
+        sink.put_head(head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer, lower));
+        return;
+    }
+    const std::array<std::uint64_t, 2> in_network_byte_order{
+        std::endian::native == std::endian::little ? std::byteswap(upper) : upper,
+        std::endian::native == std::endian::little ? std::byteswap(lower) : lower};
+    const auto bytes = std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
+    const auto leading_zero_bytes = static_cast<std::size_t>(std::countl_zero(upper)) / rfc8949::bits_of_a_byte;
+    const std::span<const std::byte> without_leading_zeroes = std::span<const std::byte>{bytes}.subspan(leading_zero_bytes);
+    sink.put_head(head_in_shortest_form(major_type::tag, is_negative ? tag_of_a_negative_bignum : tag_of_an_unsigned_bignum));
+    sink.put_head(head_in_shortest_form(major_type::byte_string, without_leading_zeroes.size()));
+    sink.put(without_leading_zeroes);
+}
+#endif
 
 template <class S, enumeration T> constexpr void append(S &sink, const T &value)
 {
