@@ -1,0 +1,122 @@
+// The bench of encode in cbor::schema for a std::vector of structs of a fixed size, by the count of the structs:
+// 1, 2, 4, 16 and 1000. A short sequence shows what the first elements cost; the long one shows the cost of one
+// element. record: 40 bytes in memory and 36 on the wire. of_every_kind: 56 bytes in memory and 48 on the wire,
+// with signed integers, a nested struct, a std::array and a time. Each row encodes as many times as fill
+// COLD_BYTES, into a std::vector that keeps its memory. -DCBOR_PREFER_VECTOR_WIDTH=<bits> caps the width of
+// the vectors that the library uses.
+#include "memory_probe.hpp"
+
+#include <benchmark/benchmark.h>
+#include <cbor/schema.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace schema_sequences_of_structs
+{
+
+struct record {
+    static constexpr cbor::tag tag{2001};
+    std::uint32_t id;
+    double price;
+    bool ok;
+    std::uint32_t count;
+    std::uint16_t kind;
+    std::int64_t stamp;
+    bool operator==(const record &) const = default;
+};
+enum class shade : std::int16_t { dark = -300, light = 300 };
+struct place {
+    static constexpr cbor::tag tag{2002};
+    std::int8_t row;
+    std::int32_t column;
+    bool operator==(const place &) const = default;
+};
+struct of_every_kind {
+    static constexpr cbor::tag tag{2004};
+    std::int8_t small;
+    shade tone;
+    place where;
+    std::array<std::int16_t, 3> three;
+    float ratio;
+    std::chrono::sys_seconds at;
+    bool on;
+    std::nullptr_t nothing;
+    std::uint8_t last;
+    bool operator==(const of_every_kind &) const = default;
+};
+template <class E> struct in_a_vector {
+    static constexpr cbor::tag tag{2003};
+    std::vector<E> elements;
+};
+
+}
+
+namespace
+{
+using schema_sequences_of_structs::record, schema_sequences_of_structs::of_every_kind, schema_sequences_of_structs::in_a_vector,
+    schema_sequences_of_structs::shade, schema_sequences_of_structs::place;
+
+void fill(std::vector<record> &made, std::size_t i)
+{
+    const auto n = static_cast<std::uint32_t>(i);
+    made.push_back(record{n * 7919U, static_cast<double>(n) * 0.5, n % 2 == 0, n + 3, static_cast<std::uint16_t>(n % 9),
+                          n % 3 == 0 ? -std::int64_t{n} * 1000003 : std::int64_t{n} * 1000003});
+}
+void fill(std::vector<of_every_kind> &made, std::size_t i)
+{
+    const auto n = static_cast<std::int32_t>(i);
+    const bool odd = n % 2 == 1;
+    made.push_back(of_every_kind{static_cast<std::int8_t>(odd ? -n % 100 : n % 100),
+                                 odd ? shade::dark : shade::light,
+                                 place{static_cast<std::int8_t>(odd ? -1 : 1), odd ? -n * 1009 : n * 1009},
+                                 {static_cast<std::int16_t>(-n), static_cast<std::int16_t>(n), std::int16_t{-32768}},
+                                 static_cast<float>(n) * 1.5F,
+                                 std::chrono::sys_seconds{std::chrono::seconds{std::int64_t{1765000000} + n}},
+                                 odd,
+                                 nullptr,
+                                 static_cast<std::uint8_t>(n)});
+}
+
+template <class E> void encode(benchmark::State &state)
+{
+    in_a_vector<E> value;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(state.range(0)); ++i)
+        fill(value.elements, i);
+    char const *const given = std::getenv("COLD_BYTES");
+    if (given == nullptr)
+        throw std::logic_error("bench: COLD_BYTES is not set");
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    in_a_vector<E> read;
+    if (!cbor::schema::decode(message, read) || read.elements != value.elements)
+        throw std::logic_error("bench: the values are not the ones that were written");
+    const std::size_t count = static_cast<std::size_t>(std::stoull(std::string{given})) / message.size();
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            message.clear();
+            cbor::schema::encode(message, value);
+            benchmark::DoNotOptimize(message);
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(count));
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+BENCHMARK(encode<record>)->Name("encode_records")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
+BENCHMARK(encode<of_every_kind>)->Name("encode_structs_of_every_kind")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
+
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
+}
+
+BENCHMARK_MAIN();
