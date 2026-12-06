@@ -500,7 +500,8 @@ namespace structs
 /// passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at the start of `encoded` and reads the
 /// item behind it. An enumeration is read as its underlying type, and every value of that type is taken: the
 /// value need not be an enumerator. A `std::chrono::sys_seconds` is tag 1 with an integer, or with a
-/// floating-point number that has no fraction; a `std::chrono::year_month_day` is tag 100 with the days since
+/// floating-point number that has no fraction, or the extended time of RFC 9581 (tag 1001) with no fraction; a
+/// `std::chrono::year_month_day` is tag 100 with the days since
 /// 1970-01-01. A `std::chrono::sys_time` of milliseconds, microseconds or nanoseconds is the extended time of
 /// RFC 9581 (tag 1001), and a `std::chrono::seconds`, `milliseconds`, `microseconds` or `nanoseconds` is its
 /// duration (tag 1002): key 1 holds the whole seconds and one of the keys -3 to -18 the fraction; a fraction

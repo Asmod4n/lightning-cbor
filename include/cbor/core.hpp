@@ -883,9 +883,22 @@ template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chr
 
 template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept;
 
+template <byte B>
+constexpr cursor<B> read_the_whole_seconds_of_an_extended_time(cursor<B> at, std::chrono::sys_seconds &value) noexcept;
+
 template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
-    return read_behind_the_tag(read_the_tag_number(std::move(at), tag_of_the_standard_type<T>), value);
+    head found{};
+    at = read_head(std::move(at), found);
+    if (found.major != major_type::tag) [[unlikely]]
+        return {};
+    if (found.argument == tag_of_the_standard_type<T>) [[likely]]
+        return read_behind_the_tag(std::move(at), value);
+    if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+        if (found.argument == tag_of_an_extended_time)
+            return read_the_whole_seconds_of_an_extended_time(std::move(at), value);
+    }
+    return {};
 }
 
 template <byte B, string T> constexpr void assign_string(T &value, std::span<const B> content)
@@ -1542,6 +1555,19 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
     return read_behind_the_tag_of_rfc9581(std::move(at), value, encoded, report);
 }
 
+template <byte B>
+[[gnu::cold]] constexpr cursor<B> read_the_whole_seconds_of_an_extended_time(cursor<B> at,
+                                                                             std::chrono::sys_seconds &value) noexcept
+{
+    no_report report;
+    parts_of_an_extended_time parts{};
+    at = read_the_map_of_an_extended_time(std::move(at), parts, std::span<const B>{}, report);
+    if (!at || parts.fraction != 0) [[unlikely]]
+        return {};
+    value = std::chrono::sys_seconds{std::chrono::seconds{parts.seconds}};
+    return at;
+}
+
 template <byte B, extended_time_or_duration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     no_report report;
@@ -1744,6 +1770,18 @@ template <tagged_standard_type T, byte B>
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
         return of_the_head;
+    if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+        head found{};
+        cursor<B> behind_the_tag = read_head(start_at(encoded), found);
+        if (found.major == major_type::tag && found.argument == tag_of_an_extended_time) {
+            const std::size_t place_of_the_map = encoded.size() - behind_the_tag.remaining();
+            parts_of_an_extended_time parts{};
+            report_of_the_error report;
+            if (!read_the_map_of_an_extended_time(std::move(behind_the_tag), parts, encoded, report))
+                return report.found;
+            return {place_of_the_map, errc::value_out_of_range};
+        }
+    }
     const cursor<B> content = read_the_tag_number(start_at(encoded), tag_of_the_standard_type<T>);
     if (!content)
         return {place_of_the_tag, errc::incorrect_type};

@@ -271,3 +271,37 @@ TEST_CASE("an extended time and a duration stand where a data item stands")
     REQUIRE(cbor::at_path<"$[1].took">(bytes, took));
     CHECK(took == one.took);
 }
+
+// RFC 9581 says that an extended time with key 1 alone means what tag 1 means. A peer that writes every time as
+// tag 1001 must be readable by a program that keeps whole seconds, and a fraction that the type cannot hold must
+// not be dropped without a word.
+TEST_CASE("a sys_seconds reads an extended time that has no fraction")
+{
+    using namespace std::chrono;
+    std::vector<std::byte> whole;
+    cbor::structs::encode(whole, sys_time<milliseconds>{milliseconds{1363896240000}});
+    sys_seconds read{};
+    auto r = cbor::structs::decode(whole, read);
+    REQUIRE(r);
+    CHECK(r.offset == whole.size());
+    CHECK(read == sys_seconds{seconds{1363896240}});
+
+    std::vector<std::byte> before_the_epoch;
+    cbor::structs::encode(before_the_epoch, sys_time<milliseconds>{milliseconds{-90000}});
+    REQUIRE(cbor::structs::decode(before_the_epoch, read));
+    CHECK(read == sys_seconds{seconds{-90}});
+
+    std::vector<std::byte> with_a_fraction;
+    cbor::structs::encode(with_a_fraction, sys_time<milliseconds>{milliseconds{1363896240500}});
+    sys_seconds refused{seconds{7}};
+    auto f = cbor::structs::decode(with_a_fraction, refused);
+    CHECK(!f);
+    CHECK(f.ec == cbor::errc::value_out_of_range);
+
+    for (std::size_t kept = 0; kept < whole.size(); ++kept) {
+        sys_seconds cut{};
+        auto c = cbor::structs::decode(std::span{whole}.first(kept), cut);
+        CHECK(!c);
+        CHECK(c.ec == cbor::errc::unexpected_end);
+    }
+}
