@@ -16,6 +16,9 @@
 #include <variant>
 #include <vector>
 
+__extension__ typedef unsigned __int128 unsigned_128;
+__extension__ typedef __int128 signed_128;
+
 struct rec {
     std::uint32_t id;
     std::string name;

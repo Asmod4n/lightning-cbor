@@ -90,6 +90,8 @@ std::string neutral(const jsoncons::ojson &value)
         return std::format("{{\"time\": \"{}\"}}", value.as_double());
     if (tag == jsoncons::semantic_tag::ext && value.is_byte_string())
         return std::format("{{\"tag\": \"{}\", \"value\": {}}}", value.ext_tag(), neutral_without_its_semantic_tag(value));
+    if (tag == jsoncons::semantic_tag::bigint)
+        return std::format("{{\"int\": \"{}\"}}", value.as<std::string>());
     return std::format("{{\"unknown\": {}}}", json_text_of(name_of(tag) + " " + value.to_string()));
 }
 

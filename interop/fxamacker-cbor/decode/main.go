@@ -61,6 +61,10 @@ func neutral(value any) any {
 		return map[string]any{"time": secondsOf(v)}
 	case cbor.SimpleValue:
 		return map[string]any{"simple": uint8(v)}
+	case big.Int:
+		return map[string]any{"int": v.String()}
+	case *big.Int:
+		return map[string]any{"int": v.String()}
 	}
 	return map[string]any{"unknown": fmt.Sprintf("%T %v", value, value)}
 }

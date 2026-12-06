@@ -16,6 +16,7 @@ float_formats = {"float16": ">e", "float32": ">f", "float64": ">d", "float": ">d
 jobs = str(os.cpu_count())
 tags_of_typed_arrays = range(64, 88)
 tag_of_a_set = "258"
+tags_of_bignums = ("2", "3")
 
 
 def run(command, cwd=None, stdin=None):
@@ -60,6 +61,9 @@ def same(expected, got, loses, offsets):
                     dict(loses, map_order=""), offsets)
     if kind == "tag" and expected["tag"] == tag_of_a_set and "tag_258_as_its_array" in loses and found == "array":
         return same(expected["value"], got, loses, offsets)
+    if kind == "tag" and expected["tag"] in tags_of_bignums and found == "int" and kind_of(expected["value"]) == "bstr":
+        number = int.from_bytes(bytes.fromhex(expected["value"]["bstr"]), "big")
+        return int(got["int"]) == (number if expected["tag"] == "2" else -1 - number)
     if kind != found:
         return False
     if kind == "array":

@@ -170,6 +170,12 @@ static uint8_t print_content(struct walk *walk, const QCBORItem *item)
         print_hex(out, item->val.string);
         fputs("\"}", out);
         break;
+    case QCBOR_TYPE_POSBIGNUM:
+    case QCBOR_TYPE_NEGBIGNUM:
+        fprintf(out, "{\"tag\": \"%d\", \"value\": {\"bstr\": \"", item->uDataType == QCBOR_TYPE_POSBIGNUM ? 2 : 3);
+        print_hex(out, item->val.bigNum);
+        fputs("\"}}", out);
+        break;
     case QCBOR_TYPE_TEXT_STRING:
         fputs("{\"tstr\": ", out);
         print_json_string(out, item->val.string);
