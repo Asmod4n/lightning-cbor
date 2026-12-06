@@ -330,7 +330,7 @@ concept array = is_a_vector<T> && !std::is_arithmetic_v<std::ranges::range_value
                 !std::same_as<std::ranges::range_value_t<T>, std::byte>;
 
 template <class T>
-concept map = requires(T &value, typename T::key_type key) {
+concept map = !floating_point<typename T::key_type> && requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
     { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
     value.clear();

@@ -145,6 +145,7 @@ if(PROJECT_IS_TOP_LEVEL)
                                    SAYS "no matching function for call to 'decode")
     the_wrong_use_does_not_compile(schema_optional_of_an_optional SAYS "no matching function for call to 'decode")
     the_wrong_use_does_not_compile(schema_map_with_a_floating_key SAYS "no matching function for call to 'decode")
+    the_wrong_use_does_not_compile(map_with_a_floating_key SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(path_with_braces_that_are_not_empty
                                    SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(schema_index_argument_into_a_tuple
