@@ -9,6 +9,8 @@ fetched = subprocess.run(("git", "-C", guard.repository, "fetch", "-q", "origin"
 print("The state of this repository is state.sql on the branch state. " +
       ("The branch was fetched now." if fetched.returncode == 0 else "The fetch of the branch failed: " + fetched.stderr.strip()))
 print("Read it before any work: python3 <(git show state:state.py) in-force")
+print("The goals of the owner:")
+print("\n".join(guard.the_goals()))
 week = 7 * 24 * 3600
 for image in ("compiler", "floor", "interop"):
     created = subprocess.run(("podman", "image", "inspect", "--format", "{{.Created.Unix}}", "localhost/%s:latest" % image),

@@ -41,3 +41,12 @@ def key_of_the_tested_files():
 
 def stamp_of(key):
     return os.path.join(build_root, "green", key)
+
+
+def the_goals():
+    """The goals of the owner, as the state holds them. The goals are what a session works towards; there is no
+    list of rules beside them."""
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    db.executescript(git("show", "state:state.sql"))
+    return ["goal %d: %s" % row for row in db.execute("SELECT number, text FROM goal ORDER BY number")]
