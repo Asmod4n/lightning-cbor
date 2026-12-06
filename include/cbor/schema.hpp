@@ -20,6 +20,11 @@
 #include <numeric>
 #include <ranges>
 #include <span>
+#if defined(__cpp_impl_reflection) && __has_include(<simd>)
+#define CBOR_FILLS_A_STRUCT_IN_ONE_PIECE
+#include <functional>
+#include <simd>
+#endif
 #if __has_include(<stdfloat>)
 #include <stdfloat>
 #endif
@@ -667,6 +672,109 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     }
 }
 
+template <class T> struct filled_in_one_piece {
+    T item{};
+};
+template <class T> inline constexpr bool is_filled_in_one_piece = false;
+template <class T> inline constexpr bool is_filled_in_one_piece<filled_in_one_piece<T>> = true;
+
+#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
+template <class M>
+concept part_of_a_word = schema_unsigned<M> || schema_signed<M> || boolean<M> || floating_point<M> || schema_enumeration<M>;
+
+inline constexpr std::size_t words_of_a_vector = 4;
+inline constexpr std::size_t bytes_of_a_word = sizeof(std::uint64_t);
+
+template <class T, std::size_t I>
+inline constexpr std::size_t place_in_the_object_of_member = [] {
+    const std::ptrdiff_t bytes = std::meta::offset_of(public_members_of<T>[I]).bytes;
+    if (!std::in_range<std::size_t>(bytes))
+        throw std::logic_error("cbor: a member has a place before its object");
+    return static_cast<std::size_t>(bytes);
+}();
+
+template <class T, std::size_t I>
+inline constexpr bool member_lies_in_one_word =
+    part_of_a_word<type_of_member<I, T>> && !std::meta::is_bit_field(public_members_of<T>[I]) &&
+    place_in_the_object_of_member<T, I> % bytes_of_a_word + sizeof(type_of_member<I, T>) <= bytes_of_a_word;
+
+template <class T, std::size_t... I> constexpr bool every_member_lies_in_one_word(std::index_sequence<I...>) noexcept
+{
+    return (member_lies_in_one_word<T, I> && ...);
+}
+
+template <class T>
+concept struct_of_whole_words =
+    std::endian::native == std::endian::little && structure<T> && std::is_trivially_copyable_v<T> &&
+    sizeof(T) % bytes_of_a_word == 0 && sizeof(T) / bytes_of_a_word >= words_of_a_vector &&
+    every_member_lies_in_one_word<T>(std::make_index_sequence<count_of_members<T>>{});
+
+template <part_of_a_word M> constexpr std::uint64_t bits_in_the_object_of(M value) noexcept
+{
+    if constexpr (schema_enumeration<M>)
+        return bits_in_the_object_of(std::to_underlying(value));
+    else if constexpr (boolean<M>)
+        return value ? 1 : 0;
+    else if constexpr (std::same_as<M, float>)
+        return std::bit_cast<std::uint32_t>(value);
+    else if constexpr (std::same_as<M, double>)
+        return std::bit_cast<std::uint64_t>(value);
+    else
+        return static_cast<std::make_unsigned_t<M>>(value);
+}
+
+template <struct_of_whole_words T, std::size_t At, byte B, std::size_t N>
+constexpr void load_in_one_piece(std::span<const B, N> all, T &value) noexcept
+{
+    if consteval {
+        load<T, At>(all, value);
+    } else {
+        constexpr std::size_t words = sizeof(T) / bytes_of_a_word;
+        const auto word = [&]<std::size_t W, std::size_t... I>(std::in_place_index_t<W>, std::index_sequence<I...>) {
+            const auto part = [&]<std::size_t J>(std::in_place_index_t<J>) -> std::uint64_t {
+                if constexpr (place_in_the_object_of_member<T, J> / bytes_of_a_word == W) {
+                    type_of_member<J, T> loaded{};
+                    load<type_of_member<J, T>, At + offset_of_the_member<T, J>()>(all, loaded);
+                    return bits_in_the_object_of(loaded)
+                           << (rfc8949::bits_of_a_byte * (place_in_the_object_of_member<T, J> % bytes_of_a_word));
+                } else {
+                    return 0;
+                }
+            };
+            return (part(std::in_place_index<I>) | ... | std::uint64_t{0});
+        };
+        const std::array<std::uint64_t, words> made = [&]<std::size_t... W>(std::index_sequence<W...>) {
+            return std::array<std::uint64_t, words>{
+                word(std::in_place_index<W>, std::make_index_sequence<count_of_members<T>>{})...};
+        }(std::make_index_sequence<words>{});
+        constexpr std::size_t words_in_vectors = words / words_of_a_vector * words_of_a_vector;
+        std::array<std::uint64_t, words> image;
+        for (std::size_t first = 0; first < words_in_vectors; first += words_of_a_vector) {
+            const std::simd::vec<std::uint64_t, words_of_a_vector> wide(
+                [&](int i) { return made[first + static_cast<std::size_t>(i)]; });
+            std::simd::unchecked_store(wide, std::span{image}.subspan(first).template first<words_of_a_vector>());
+        }
+        std::ranges::copy(std::span{made}.subspan(words_in_vectors), std::span{image}.subspan(words_in_vectors).begin());
+        std::ranges::copy(std::as_bytes(std::span{image}),
+                          std::as_writable_bytes(std::span<T, 1>{std::addressof(value), 1}).begin());
+    }
+}
+
+template <class Signature> struct parameter_as_declared;
+template <class R, class A> struct parameter_as_declared<std::function<R(A)>> : std::type_identity<A> {
+};
+template <class F, class Leaf>
+concept takes_its_item_by_value = requires {
+    typename parameter_as_declared<decltype(std::function{std::declval<F &>()})>::type;
+} && std::same_as<typename parameter_as_declared<decltype(std::function{std::declval<F &>()})>::type, Leaf>;
+
+template <class F, class Leaf>
+using leaf_that_the_walk_fills =
+    std::conditional_t<struct_of_whole_words<Leaf> && takes_its_item_by_value<F, Leaf>, filled_in_one_piece<Leaf>, Leaf>;
+#else
+template <class F, class Leaf> using leaf_that_the_walk_fills = Leaf;
+#endif
+
 template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value)
 {
     if constexpr (schema_enumeration<T>) {
@@ -775,11 +883,9 @@ template <class T, byte B, std::size_t N> constexpr bool the_layout_is_the_one_o
     return visit_the_layout<T, 0>(heads) && visit_the_layout<T, 0>(arguments);
 }
 
-// Loads the fixed members of T from the fixed part `all`, which starts at `place` of the message. Where
-// the types are checked, it loads nothing when a head or a signed number is not the one that T states.
 template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
-constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::size_t place,
-                                   Report &report) noexcept
+constexpr bool the_fixed_part_has_the_layout_or_report(std::span<const B, N> all, std::size_t place,
+                                                       Report &report) noexcept
 {
     if constexpr (types_are_checked) {
         if (!the_layout_is_the_one_of<T>(all)) [[unlikely]] {
@@ -790,6 +896,17 @@ constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::siz
             return false;
         }
     }
+    return true;
+}
+
+// Loads the fixed members of T from the fixed part `all`, which starts at `place` of the message. Where
+// the types are checked, it loads nothing when a head or a signed number is not the one that T states.
+template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
+constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::size_t place,
+                                   Report &report) noexcept
+{
+    if (!the_fixed_part_has_the_layout_or_report<types_are_checked, T>(all, place, report)) [[unlikely]]
+        return false;
     load<T, 0>(all, value);
     return true;
 }
@@ -905,6 +1022,24 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return {};
     return std::move(item.rest);
 }
+
+#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
+template <bool types_are_checked, byte B, class T, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, filled_in_one_piece<T> &value, std::span<const B> encoded,
+                                Report &report) noexcept
+{
+    constexpr std::size_t size = encoded_size_of<T>();
+    const std::size_t place = encoded.size() - at.remaining();
+    front_and_rest<B> item = split_at_or_report_the_end(std::move(at), size, encoded, report);
+    if (!item.rest) [[unlikely]]
+        return {};
+    const std::span<const B, size> all = item.front.template first<size>();
+    if (!the_fixed_part_has_the_layout_or_report<types_are_checked, T>(all, place, report)) [[unlikely]]
+        return {};
+    load_in_one_piece<T, 0>(all, value.item);
+    return std::move(item.rest);
+}
+#endif
 
 template <bool types_are_checked, byte B, string T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
@@ -1825,6 +1960,9 @@ constexpr std::uint64_t place_of_the_element(std::uint64_t count_before) noexcep
 template <class Named, class V>
 concept is_read_as =
     std::same_as<Named, V> ||
+#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
+    std::same_as<filled_in_one_piece<Named>, V> ||
+#endif
     (text_string<Named> && text_string<V> && !is_a_checked_text_string<Named> && !is_a_checked_text_string<V>) ||
     (byte_string<Named> && byte_string<V>);
 
@@ -2029,7 +2167,12 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     } else {
                         of_the_element = read_the_element(before, value.leaf);
                         if (of_the_element.ec == errc{}) [[likely]]
-                            value.each(std::as_const(value.leaf));
+                        {
+                            if constexpr (is_filled_in_one_piece<std::remove_cvref_t<decltype(value.leaf)>>)
+                                value.each(std::as_const(value.leaf.item));
+                            else
+                                value.each(std::as_const(value.leaf));
+                        }
                     }
                     // An element that does not hold the item selects nothing (RFC 9535, section 2.1.2).
                     if (of_the_element.ec == errc{}) [[likely]]
@@ -2529,7 +2672,7 @@ template <bool types_are_checked, class T, path_expression Path, byte B, class F
 constexpr decode_result call_for_each_item_at_the_schema_path(std::span<const B> bytes, F &each,
                                                               const Arguments &arguments)
 {
-    walk_of_a_schema<F, leaf_of_the_walk<T, Path>> walk{each};
+    walk_of_a_schema<F, leaf_that_the_walk_fills<F, leaf_of_the_walk<T, Path>>> walk{each};
     const decode_result of_the_walk =
         read_at_the_schema_path<types_are_checked, true, Path, 0, T>(bytes, bytes, arguments, walk);
     if (of_the_walk.ec != errc{}) [[unlikely]]
