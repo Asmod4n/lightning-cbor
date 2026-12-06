@@ -1,10 +1,12 @@
 #include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <list>
 #include <set>
 #include <span>
@@ -159,4 +161,103 @@ TEST_CASE("a set refuses an element twice and names its place")
     CHECK(!u);
     CHECK(u.ec == cbor::errc::duplicate_key);
     CHECK(u.offset == of_one.size());
+}
+
+// A container of one number type has one wire form, the typed array of RFC 8746, whichever C++ container
+// holds the numbers. So each such container comes back, and each reads what a std::vector wrote.
+TEST_CASE("a container of numbers that is no vector is a typed array too")
+{
+    CHECK(it_comes_back_and_every_cut_fails(std::array<double, 3>{1.5, -2.0, 0.0}));
+    CHECK(it_comes_back_and_every_cut_fails(std::array<std::uint8_t, 0>{}));
+    CHECK(it_comes_back_and_every_cut_fails(std::deque<std::int32_t>{-5, 0, 70000}));
+    CHECK(it_comes_back_and_every_cut_fails(std::list<std::uint16_t>{1, 515}));
+    CHECK(it_comes_back_and_every_cut_fails(std::deque<double>{}));
+
+    const std::vector<std::uint16_t> written{1, 515, 65535};
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, written);
+
+    std::vector<std::byte> of_an_array;
+    cbor::structs::encode(of_an_array, std::array<std::uint16_t, 3>{1, 515, 65535});
+    CHECK(of_an_array == encoded);
+    std::vector<std::byte> of_a_deque;
+    cbor::structs::encode(of_a_deque, std::deque<std::uint16_t>{1, 515, 65535});
+    CHECK(of_a_deque == encoded);
+    std::vector<std::byte> of_a_list;
+    cbor::structs::encode(of_a_list, std::list<std::uint16_t>{1, 515, 65535});
+    CHECK(of_a_list == encoded);
+
+    std::array<std::uint16_t, 3> fixed{};
+    REQUIRE(cbor::structs::decode(encoded, fixed));
+    CHECK(fixed == std::array<std::uint16_t, 3>{1, 515, 65535});
+    std::deque<std::uint16_t> queue{7};
+    REQUIRE(cbor::structs::decode(encoded, queue));
+    CHECK(queue == std::deque<std::uint16_t>{1, 515, 65535});
+    std::list<std::uint16_t> chain{7};
+    REQUIRE(cbor::structs::decode(encoded, chain));
+    CHECK(chain == std::list<std::uint16_t>{1, 515, 65535});
+
+    // The typed array holds three elements, and a std::array of two is another type.
+    std::array<std::uint16_t, 2> two{};
+    auto r = cbor::structs::decode(encoded, two);
+    CHECK(!r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == 0);
+}
+
+// The tag of the other byte order differs in one bit of the tag number (RFC 8746, section 2.1, the field e).
+// The message is made from what the library wrote: that bit cleared and each element reversed. A peer on a
+// big-endian machine sends this form, and each container must give the same numbers from it.
+TEST_CASE("a typed array in big endian is read by each container of numbers")
+{
+    const std::vector<std::uint32_t> value{1, 0x01020304, 4294967295};
+    std::vector<std::byte> bytes;
+    cbor::structs::encode(bytes, value);
+    const std::size_t size_of_the_heads = bytes.size() - value.size() * sizeof(std::uint32_t);
+    const std::byte bit_of_the_byte_order{0b100};
+    *std::next(bytes.begin()) &= ~bit_of_the_byte_order;
+    for (std::size_t at = size_of_the_heads; at < bytes.size(); at += sizeof(std::uint32_t))
+        std::ranges::reverse(std::span{bytes}.subspan(at, sizeof(std::uint32_t)));
+
+    std::array<std::uint32_t, 3> fixed{};
+    REQUIRE(cbor::structs::decode(bytes, fixed));
+    CHECK(fixed == std::array<std::uint32_t, 3>{1, 0x01020304, 4294967295});
+    std::deque<std::uint32_t> queue;
+    REQUIRE(cbor::structs::decode(bytes, queue));
+    CHECK(queue == std::deque<std::uint32_t>{1, 0x01020304, 4294967295});
+    std::list<std::uint32_t> chain;
+    REQUIRE(cbor::structs::decode(bytes, chain));
+    CHECK(chain == std::list<std::uint32_t>{1, 0x01020304, 4294967295});
+}
+
+// A function that has its elements in memory of its own writes them through a std::span, with no copy into
+// a std::vector first. The bytes must be those that the vector of the same elements gives.
+TEST_CASE("a std::span of elements writes what the vector of them writes")
+{
+    const std::vector<double> numbers{1.5, -2.0};
+    std::vector<std::byte> of_the_vector;
+    cbor::structs::encode(of_the_vector, numbers);
+    std::vector<std::byte> of_the_span;
+    cbor::structs::encode(of_the_span, std::span<const double>{numbers});
+    CHECK(of_the_span == of_the_vector);
+
+    const std::vector<std::string> texts{"a", "", "bc"};
+    std::vector<std::byte> of_the_texts;
+    cbor::structs::encode(of_the_texts, texts);
+    std::vector<std::byte> of_the_span_of_texts;
+    cbor::structs::encode(of_the_span_of_texts, std::span<const std::string>{texts});
+    CHECK(of_the_span_of_texts == of_the_texts);
+
+    // A span of std::uint8_t is a typed array of numbers, and a span of std::byte is a byte string: the two
+    // items differ, because the element type says which one the user means.
+    const std::vector<std::uint8_t> small{1, 2, 255};
+    const std::vector<std::byte> raw{std::byte{1}, std::byte{2}, std::byte{255}};
+    std::vector<std::byte> of_the_numbers;
+    cbor::structs::encode(of_the_numbers, std::span<const std::uint8_t>{small});
+    std::vector<std::byte> of_the_bytes;
+    cbor::structs::encode(of_the_bytes, std::span<const std::byte>{raw});
+    CHECK(of_the_numbers != of_the_bytes);
+    std::vector<std::uint8_t> back;
+    REQUIRE(cbor::structs::decode(of_the_numbers, back));
+    CHECK(back == small);
 }

@@ -148,6 +148,7 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(map_with_a_floating_key SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(set_with_a_floating_key SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(deque_of_bool SAYS "no matching function for call to 'read")
+    the_wrong_use_does_not_compile(span_as_a_destination SAYS "a std::span of elements is written and is not read")
     the_wrong_use_does_not_compile(variant_with_a_set SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(path_with_braces_that_are_not_empty
                                    SAYS "no matching function for call to 'at_path")
