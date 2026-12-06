@@ -220,3 +220,81 @@ TEST_CASE_TEMPLATE("encode into a span writes no byte behind the item", E, of_ev
         CHECK(std::ranges::all_of(std::span{room}.last(bytes_behind), [&](std::byte b) { return b == untouched; }));
     }
 }
+
+namespace
+{
+
+// The places in a vector of nine structs whose elements are read in different ways by a wide read: the first,
+// one in the middle, and the last two, which lie too near the end for a wide read.
+constexpr std::size_t count_of_the_changed_vector = 9;
+constexpr std::array<std::size_t, 4> changed_elements{0, 4, 7, 8};
+constexpr unsigned bits_of_a_byte = 8;
+
+enum class reader { decode, unverified_decode };
+
+template <class T> auto read_with(reader which, const std::vector<std::byte> &bytes, T &value)
+{
+    return which == reader::decode ? cbor::schema::decode(bytes, value) : cbor::schema::unverified_decode(bytes, value);
+}
+
+} // namespace
+
+// A vector of one struct is read member by member. A change of one bit of a struct in a longer vector must give
+// what the same change gives there: the same refusal with the same error at the same place of the struct, or the
+// same value. So a wide read accepts nothing that the read of one struct refuses, and gives no other value.
+TEST_CASE_TEMPLATE("a changed bit of a struct in a vector is read as in a vector of that struct alone", E, of_every_kind,
+                   wider_in_memory, wider_on_the_wire, with_default_values)
+{
+    const std::vector<E> elements = elements_up_to<E>(count_of_the_changed_vector);
+    const std::vector<std::byte> together = encoded(in_a_vector<E>{elements});
+    const std::size_t size_of_one =
+        encoded(in_a_vector<E>{elements_up_to<E>(2)}).size() - encoded(in_a_vector<E>{elements_up_to<E>(1)}).size();
+    const std::size_t size_of_the_heads = together.size() - elements.size() * size_of_one;
+    for (const reader which : {reader::decode, reader::unverified_decode}) {
+        for (const std::size_t changed : changed_elements) {
+            const std::vector<std::byte> alone = encoded(in_a_vector<E>{{elements[changed]}});
+            for (std::size_t byte = 0; byte < size_of_one; ++byte) {
+                for (unsigned bit = 0; bit < bits_of_a_byte; ++bit) {
+                    const std::byte turned{static_cast<unsigned char>(1U << bit)};
+                    std::vector<std::byte> changed_alone = alone;
+                    changed_alone[size_of_the_heads + byte] ^= turned;
+                    std::vector<std::byte> changed_together = together;
+                    changed_together[size_of_the_heads + changed * size_of_one + byte] ^= turned;
+                    in_a_vector<E> read_alone;
+                    in_a_vector<E> read_together;
+                    const auto result_alone = read_with(which, changed_alone, read_alone);
+                    const auto result_together = read_with(which, changed_together, read_together);
+                    CAPTURE(changed);
+                    CAPTURE(byte);
+                    CAPTURE(bit);
+                    REQUIRE(static_cast<bool>(result_together) == static_cast<bool>(result_alone));
+                    if (!result_alone) {
+                        CHECK(result_together.ec == result_alone.ec);
+                        CHECK(result_together.offset == result_alone.offset + changed * size_of_one);
+                    } else {
+                        // The values are compared as bytes, because a changed float can be a NaN.
+                        REQUIRE(read_together.elements.size() == elements.size());
+                        CHECK(encoded(in_a_vector<E>{{read_together.elements[changed]}}) == encoded(read_alone));
+                        read_together.elements[changed] = elements[changed];
+                        CHECK(read_together.elements == elements);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A message that ends inside its structs is refused by every reader, and no reader reads behind its end.
+TEST_CASE_TEMPLATE("a vector of structs that is cut short is refused", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+{
+    const std::vector<std::byte> whole = encoded(in_a_vector<E>{elements_up_to<E>(count_of_the_changed_vector)});
+    for (const reader which : {reader::decode, reader::unverified_decode}) {
+        for (std::size_t size = 0; size < whole.size(); ++size) {
+            // The copy has exactly `size` bytes, so a read behind them is a read behind the allocation.
+            const std::vector<std::byte> cut(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(size));
+            in_a_vector<E> read;
+            CAPTURE(size);
+            CHECK_FALSE(read_with(which, cut, read));
+        }
+    }
+}
