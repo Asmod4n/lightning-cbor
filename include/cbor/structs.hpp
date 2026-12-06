@@ -589,6 +589,48 @@ template <byte B, class A, detail::data_item T> constexpr void encode(std::vecto
 }
 
 }
+
+namespace detail
+{
+
+template <const auto &value>
+inline constexpr std::size_t size_of_the_encoded_item_of = [] {
+    std::vector<std::byte> bytes;
+    structs::encode(bytes, value);
+    return bytes.size();
+}();
+
+template <const auto &value>
+inline constexpr std::array<std::byte, size_of_the_encoded_item_of<value>> encoded_item_of = [] {
+    std::vector<std::byte> bytes;
+    structs::encode(bytes, value);
+    std::array<std::byte, size_of_the_encoded_item_of<value>> item{};
+    std::ranges::copy(bytes, item.begin());
+    return item;
+}();
+
+}
+
+namespace structs
+{
+
+/// Gives the data item of `value` as the compiler made it: a `std::array` of exactly its bytes. They are the
+/// bytes that `encode` writes into a destination for `value`: the preferred serialization of RFC 8949, section
+/// 4.1, with the keys of each struct in the order of section 4.2.1, so every CBOR decoder reads them. `value`
+/// names an object that is usable in constant expressions and has static storage duration: a `constexpr`
+/// variable at namespace scope, a `static constexpr` variable of a function, or a member or an element of one.
+/// In a header such a variable is `inline constexpr`, so that every translation unit names the same object. A
+/// value that `encode` refuses with an exception, such as a `std::chrono::year_month_day` that is no date of the
+/// calendar, does not compile. The compiler evaluates the item within its limit of steps for a constant
+/// expression, which a value of several kilobytes can pass.
+template <const auto &value>
+    requires detail::data_item<std::remove_cvref_t<decltype(value)>>
+constexpr const std::array<std::byte, detail::size_of_the_encoded_item_of<value>> &encode() noexcept
+{
+    return detail::encoded_item_of<value>;
+}
+
+}
 }
 
 #endif

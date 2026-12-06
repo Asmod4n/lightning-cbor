@@ -109,6 +109,12 @@ struct schema_rec_of_times {
     std::chrono::microseconds lap;
     std::chrono::seconds whole;
 };
+// A value that the compiler knows: its item is made at compile time.
+struct known_rec {
+    std::string_view body;
+    std::uint16_t info;
+};
+inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<3602, std::string>;
 using std::chrono::year, std::chrono::month, std::chrono::day;
 
