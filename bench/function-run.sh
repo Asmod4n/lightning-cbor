@@ -12,18 +12,26 @@ export GLIBC_TUNABLES=glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_t
 . /bench/round.sh
 . /cmake/warnings.sh
 
+# g++ reads the members of a struct through reflection where it has it, as the tests do; clang has none.
+flags_for() {
+	case $1 in
+	gxx) echo "$flags -freflection" ;;
+	*) echo "$flags" ;;
+	esac
+}
+
 pch_of() {
 	local tag=$1 cc=$2 key header warnings
 	warnings=$(warnings_for "$cc")
-	key=$( { cat "$dir/std.hpp"; "$cc" --version; echo "$flags $warnings"; "$cc" -march=native -### -E -x c++ - < /dev/null 2>&1 | grep -oE '(-march=[a-z0-9_-]+|"-target-cpu" "[a-z0-9_-]+")'; } |
+	key=$( { cat "$dir/std.hpp"; "$cc" --version; echo "$(flags_for "$tag") $warnings"; "$cc" -march=native -### -E -x c++ - < /dev/null 2>&1 | grep -oE '(-march=[a-z0-9_-]+|"-target-cpu" "[a-z0-9_-]+")'; } |
 		sha256sum | cut -c1-16)
 	header=/pch/$tag-$key/std.hpp
 	if [ ! -e "$header.done" ]; then
 		mkdir -p "/pch/$tag-$key"
 		cp "$dir/std.hpp" "$header"
 		case $tag in
-		gxx) "$cc" $flags $warnings -x c++-header "$header" -o "$header.gch" ;;
-		clang) "$cc" $flags $warnings -Xclang -fno-pch-timestamp -x c++-header "$header" -o "$header.pch" ;;
+		gxx) "$cc" $(flags_for "$tag") $warnings -x c++-header "$header" -o "$header.gch" ;;
+		clang) "$cc" $(flags_for "$tag") $warnings -Xclang -fno-pch-timestamp -x c++-header "$header" -o "$header.pch" ;;
 		esac
 		touch "$header.done"
 	fi
@@ -34,10 +42,11 @@ pch_of() {
 }
 
 compile() {
-	local tag=$1 cc=$2 v=$3 pch=$4 src=$v flags_of_the_arm=$flags
+	local tag=$1 cc=$2 v=$3 pch=$4 src=$v flags_of_the_arm
+	flags_of_the_arm=$(flags_for "$tag")
 	[ "$v" = aa ] && src=a
 	if [ "$v" = b ] && [ -n "${FLAGS_OF_B:-}" ]; then
-		flags_of_the_arm="$flags $FLAGS_OF_B"
+		flags_of_the_arm="$(flags_for "$tag") $FLAGS_OF_B"
 		pch=
 	fi
 	mkdir -p "$dir/bin" "$dir/log"
@@ -182,6 +191,7 @@ print(json.dumps({
     "bench_sources_commit": env["BENCH_COMMIT"],
     "image": env["IMAGE"],
     "flags": flags,
+    "flags_added_for_gxx": "-freflection",
     "flags_added_for_b": env.get("FLAGS_OF_B", ""),
     "warnings": {"gxx": warnings_gxx.strip(), "clang": warnings_clang.strip()},
     "link_flags": env.get("LINK_FLAGS_USED", "-pie -fuse-ld=mold"),
