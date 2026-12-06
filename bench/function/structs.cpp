@@ -8,6 +8,7 @@
 // build chooses the destination: with no macro a std::vector of the struct that names that tag;
 // ARM_VARIANT_OF_TWO a std::vector of a std::variant with one other alternative before the struct;
 // ARM_VARIANT_OF_EIGHT with seven other alternatives before it, so the struct is the last that is compared.
+// structs_decode_times: one array of 400000 std::chrono::sys_seconds (tag 1), read into one std::vector.
 // Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again.
 #include "memory_probe.hpp"
 
@@ -16,6 +17,7 @@
 #include <glaze/cbor.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -246,6 +248,32 @@ void structs_encode_records(benchmark::State &state)
     }
     state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(messages * records_of_a_message));
 }
+// structs_decode_times: cbor::structs::decode of one array of std::chrono::sys_seconds, each tag 1 before an
+// integer of four bytes, into one std::vector that is used again.
+void structs_decode_times(benchmark::State &state)
+{
+    static const std::vector<char> bytes = [] {
+        const std::size_t count_of_times = 400000;
+        const std::int64_t first_second = 1700000000;
+        const std::int64_t seconds_between_two = 977;
+        std::vector<std::chrono::sys_seconds> times;
+        for (std::size_t made = 0; made < count_of_times; ++made)
+            times.push_back(std::chrono::sys_seconds{
+                std::chrono::seconds{first_second + static_cast<std::int64_t>(made) * seconds_between_two}});
+        std::vector<char> encoded;
+        cbor::structs::encode(encoded, times);
+        return encoded;
+    }();
+    std::vector<std::chrono::sys_seconds> times;
+    for (auto _ : state) {
+        auto read = cbor::structs::decode(bytes, times);
+        if (!read)
+            throw std::runtime_error{"structs_decode_times: the decode failed"};
+        benchmark::DoNotOptimize(times.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(times.size()));
+}
+BENCHMARK(structs_decode_times);
 BENCHMARK(structs_encode_records);
 BENCHMARK(structs_decode_records_string);
 BENCHMARK(structs_decode_records_view);
