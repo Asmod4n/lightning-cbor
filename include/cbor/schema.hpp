@@ -252,6 +252,10 @@ concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::v
 template <class T>
 concept typed_vector = is_a_sequence_of_any_count<T> && typed_array_element<typename T::value_type>;
 
+// A std::deque and a std::list of numbers are written through a block of this many elements, so that the sink
+// takes many elements in one piece.
+inline constexpr std::size_t count_of_elements_in_a_block_of_a_typed_array = 256;
+
 template <class E, std::size_t Count> struct typed_array_of {
 };
 
@@ -1038,11 +1042,19 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
         }
     }
-    value.resize(count);
-    if constexpr (is_a_vector<T>)
+    if constexpr (is_a_vector<T>) {
+        value.resize(count);
         copy_the_elements_from(content.front, std::span<E>{value});
-    else
-        fill_each_element_from_little_endian(content.front, value);
+    } else {
+        value.clear();
+        std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
+        const std::span<const B> of_whole_elements = content.front.first(std::size_t{count} * sizeof(E));
+        for (auto bytes_of_a_block : of_whole_elements | std::views::chunk(block.size() * sizeof(E))) {
+            const std::span<E> elements_of_the_block = std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
+            copy_the_elements_from(std::span<const B>{bytes_of_a_block}, elements_of_the_block);
+            value.append_range(elements_of_the_block);
+        }
+    }
     return std::move(content.rest);
 }
 
@@ -1698,10 +1710,16 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
         put_the_head_in_native_width_into(
             sink, major_type::byte_string,
             saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
-        if constexpr (is_a_deque_or_a_list<T>)
-            put_each_element_in_little_endian(sink, value);
-        else
+        if constexpr (!is_a_deque_or_a_list<T>) {
             put_the_elements(sink, std::span<const E>{value});
+        } else {
+            std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
+            for (auto elements_of_a_block : value | std::views::chunk(block.size())) {
+                const auto end_of_the_copied = std::ranges::copy(elements_of_a_block, block.begin()).out;
+                const auto count_of_the_copied = static_cast<std::size_t>(std::ranges::distance(block.begin(), end_of_the_copied));
+                put_the_elements(sink, std::span<const E>{block}.first(count_of_the_copied));
+            }
+        }
     } else {
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
         if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
