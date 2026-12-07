@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -10,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 // at_path with several paths gives what at_path gives for each path and its value, in one pass over the bytes.
@@ -478,4 +480,123 @@ TEST_CASE("the parameters of the function point into the message where they are 
     REQUIRE(cbor::at_path<"$.statuses[*]", "$.text", "$.user.name">(
         bytes, [&](std::string_view text, std::string_view name) { all.append(text).append(name); }));
     CHECK(all == "firstAnnsecondBobthirdCyfourthDi");
+}
+
+namespace
+{
+
+// A document with a deep item between the fields that are read, a key that is no text and no integer, and an
+// inner map behind a tag.
+struct deep {
+    std::vector<std::vector<std::vector<std::map<std::string, std::vector<std::uint16_t>>>>> levels;
+};
+struct inner_of_a_tagged {
+    static constexpr cbor::tag tag{2201};
+    std::string name;
+};
+struct with_a_deep_item {
+    std::string first;
+    deep between;
+    inner_of_a_tagged tagged;
+    std::string last;
+};
+
+with_a_deep_item a_document_with_a_deep_item()
+{
+    return {"first", {{{{{{"a", {1, 2, 3}}, {"b", {}}}}, {}}, {{{{"c", {65535}}}}}}}, {"inside the tag"}, "last"};
+}
+
+} // namespace
+
+// The pass skips the deep item between two fields and enters the map behind the tag, as one path does.
+TEST_CASE("several paths pass a deep item and enter an item behind a tag")
+{
+    const std::vector<std::byte> bytes = encoded(a_document_with_a_deep_item());
+    std::string first;
+    std::string last;
+    std::string inside;
+    const auto result = cbor::at_path<"$.last", "$.tagged.name", "$.first">(bytes, last, inside, first);
+    REQUIRE(result);
+    CHECK(first == "first");
+    CHECK(last == "last");
+    CHECK(inside == "inside the tag");
+    std::string alone;
+    REQUIRE(cbor::at_path<"$.tagged.name">(bytes, alone));
+    CHECK(alone == inside);
+}
+
+// A key that is an array, and a key that is a text of digits beside the integer of those digits: the pass takes
+// the key that the path names and passes the others.
+TEST_CASE("several paths tell a text key from an integer key and pass a key that is an array")
+{
+    using key = std::tuple<std::uint8_t, std::uint8_t>;
+    const std::vector<std::byte> with_array_keys = encoded(std::map<key, std::string>{{{1, 2}, "under an array"}});
+    std::optional<std::string> by_name{"set before the call"};
+    std::optional<std::string> by_index{"set before the call"};
+    REQUIRE(cbor::at_path<"$.a", "$[1]">(with_array_keys, by_name, by_index));
+    CHECK_FALSE(by_name.has_value());
+    CHECK_FALSE(by_index.has_value());
+
+    struct by_text {
+        std::map<std::string, std::string> texts;
+        std::map<std::int32_t, std::string> numbers;
+    };
+    const std::vector<std::byte> bytes = encoded(by_text{{{"1", "the text one"}}, {{1, "the integer one"}, {-1, "minus one"}}});
+    std::string under_the_text;
+    std::string under_the_integer;
+    std::string under_minus_one;
+    std::optional<std::string> integer_in_the_texts{"set before the call"};
+    REQUIRE(cbor::at_path<"$.texts['1']", "$.numbers[1]", "$.numbers[-1]", "$.texts[1]">(bytes, under_the_text, under_the_integer,
+                                                                                    under_minus_one, integer_in_the_texts));
+    CHECK(under_the_text == "the text one");
+    CHECK(under_the_integer == "the integer one");
+    CHECK(under_minus_one == "minus one");
+    CHECK_FALSE(integer_in_the_texts.has_value());
+}
+
+TEST_CASE("several paths into an empty map and an empty array")
+{
+    struct empties {
+        std::map<std::string, std::string> names;
+        std::vector<std::string> list;
+    };
+    const std::vector<std::byte> bytes = encoded(empties{});
+    std::optional<std::string> name{"set before the call"};
+    std::optional<std::string> element{"set before the call"};
+    REQUIRE(cbor::at_path<"$.names.a", "$.list[0]">(bytes, name, element));
+    CHECK_FALSE(name.has_value());
+    CHECK_FALSE(element.has_value());
+    std::string required;
+    const auto refused = cbor::at_path<"$.names.a", "$.list[0]">(bytes, name, required);
+    CHECK_FALSE(refused);
+    CHECK(refused.ec == cbor::errc::path_not_found);
+}
+
+// A call with sixteen paths, so that the count of paths that a user may give is no small number that the
+// library was only tried with.
+TEST_CASE("sixteen paths in one call")
+{
+    std::map<std::string, std::uint32_t> written;
+    for (std::uint32_t i = 0; i < 16; ++i)
+        written.emplace(std::string(1, static_cast<char>('a' + i)), i * 3);
+    const std::vector<std::byte> bytes = encoded(written);
+    std::array<std::uint32_t, 16> read{};
+    REQUIRE(cbor::at_path<"$.a", "$.b", "$.c", "$.d", "$.e", "$.f", "$.g", "$.h", "$.i", "$.j", "$.k", "$.l", "$.m", "$.n", "$.o", "$.p">(
+        bytes, read[0], read[1], read[2], read[3], read[4], read[5], read[6], read[7], read[8], read[9], read[10], read[11], read[12],
+        read[13], read[14], read[15]));
+    for (std::uint32_t i = 0; i < 16; ++i)
+        CHECK(read[i] == i * 3);
+}
+
+// The function gets the fields of each selected item also where a deep item stands between them.
+TEST_CASE("the fields of each selected item are read past a deep item")
+{
+    const std::vector<std::byte> bytes =
+        encoded(std::vector<with_a_deep_item>{a_document_with_a_deep_item(), a_document_with_a_deep_item()});
+    std::string all;
+    REQUIRE(cbor::at_path<"$[*]", "$.first", "$.last", "$.tagged.name">(
+        bytes, [&](const std::string &first, const std::string &last, const std::string &inside) {
+            all.append(first).append(last).append(inside);
+        }));
+    CHECK(all == "firstlastinside the tagfirstlastinside the tag");
 }
