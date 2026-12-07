@@ -8,6 +8,8 @@
 // every_tweet_as_a_struct: cbor::structs::decode into a struct that names only the time, the text, and the name
 //   and the handle of the author of each tweet.
 // every_tweet_by_a_wildcard: cbor::at_path<"$.statuses[*]"> with a function object that takes such a struct.
+// every_tweet_by_a_wildcard_and_four_paths: cbor::at_path<"$.statuses[*]", ...> with the four fields as four
+//   further paths and a function object with four parameters.
 // Every row fills views and copies no text. Each row reads as many copies of the document as fill COLD_BYTES,
 // each copy in a block of its own.
 #include "memory_probe.hpp"
@@ -160,6 +162,29 @@ void every_tweet_by_a_wildcard(benchmark::State &state)
         throw std::logic_error("bench: not every tweet was read");
 }
 
+void every_tweet_by_a_wildcard_and_four_paths(benchmark::State &state)
+{
+    const std::vector<std::vector<char>> &all = the_copies();
+    std::size_t tweets = 0;
+    std::size_t bytes_of_text = 0;
+    for (auto _ : state) {
+        for (const std::vector<char> &copy : all) {
+            tweets = 0;
+            const auto result = cbor::at_path<"$.statuses[*]", "$.created_at", "$.text", "$.user.name", "$.user.screen_name">(
+                copy, [&](std::string_view created_at, std::string_view text, std::string_view name, std::string_view screen_name) {
+                    ++tweets;
+                    bytes_of_text += text.size() + created_at.size() + name.size() + screen_name.size();
+                });
+            if (!result) [[unlikely]]
+                throw std::logic_error("bench: the document was refused");
+            benchmark::DoNotOptimize(bytes_of_text);
+        }
+    }
+    if (tweets != count_of_tweets)
+        throw std::logic_error("bench: not every tweet was read");
+}
+
+BENCHMARK(every_tweet_by_a_wildcard_and_four_paths);
 BENCHMARK(seven_fields_by_several_paths);
 BENCHMARK(seven_fields_by_single_paths);
 BENCHMARK(every_tweet_as_a_struct);

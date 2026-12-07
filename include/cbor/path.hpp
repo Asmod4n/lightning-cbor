@@ -379,6 +379,22 @@ template <class R, class A> struct parameter_of_the_signature<std::function<R(A)
 template <class F>
 using parameter_of = typename parameter_of_the_signature<decltype(std::function{std::declval<F &>()})>::type;
 
+// The types of every parameter of a function, from the same signature.
+template <class Signature> struct parameters_of_the_signature;
+template <class R, class... A> struct parameters_of_the_signature<std::function<R(A...)>> {
+    using type = std::tuple<std::remove_cvref_t<A>...>;
+    static constexpr bool each_takes_a_const_value =
+        ((!std::is_lvalue_reference_v<A> || std::is_const_v<std::remove_reference_t<A>>) && ...);
+};
+template <class F>
+using signature_of = parameters_of_the_signature<decltype(std::function{std::declval<F &>()})>;
+
+// The values that several paths name inside one item that a wildcard or a slice selected.
+template <class Paths, class... Ts> struct fields_of_a_selected_item;
+template <class T> inline constexpr bool is_the_fields_of_a_selected_item = false;
+template <class Paths, class... Ts>
+inline constexpr bool is_the_fields_of_a_selected_item<fields_of_a_selected_item<Paths, Ts...>> = true;
+
 template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
     std::string_view text;
     std::span<const B> encoded;
@@ -408,11 +424,28 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
             return skip_data_items(std::move(at), found.pending, encoded, report);
         if (before_the_slice == segments.size()) {
             const std::size_t place = encoded.size() - at.remaining();
-            at = read(std::move(at), leaf);
-            if (!at) [[unlikely]] {
-                const decode_result inside = find_the_error_inside<Leaf>(encoded, place);
-                report(inside.ec, inside.offset);
-                return {};
+            if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
+                // Each selected item gets values of its own, so that no value of the item before reaches a call.
+                leaf = Leaf{};
+                at = leaf.fill_in_one_pass(std::move(at), encoded);
+                if (!at) [[unlikely]] {
+                    leaf = Leaf{};
+                    const decode_result inside = leaf.fill_by_the_single_reads(encoded.subspan(place));
+                    if (inside.ec != errc{}) {
+                        report(inside.ec, place + inside.offset);
+                        return {};
+                    }
+                    at = skip_data_items(start_at(encoded.subspan(place)), 1, encoded, report);
+                    if (!at) [[unlikely]]
+                        return {};
+                }
+            } else {
+                at = read(std::move(at), leaf);
+                if (!at) [[unlikely]] {
+                    const decode_result inside = find_the_error_inside<Leaf>(encoded, place);
+                    report(inside.ec, inside.offset);
+                    return {};
+                }
             }
             each(std::as_const(leaf));
             return skip_data_items(std::move(at), found.pending, encoded, report);
@@ -650,6 +683,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     std::array<bool, Paths> is_filled{};
     std::array<std::size_t, Paths> place_of{};
     std::size_t count_of_open_destinations = Paths;
+    bool passes_the_whole_item = false;
 
     template <std::size_t I> constexpr cursor<B> read_the_destination(cursor<B> at)
     {
@@ -732,7 +766,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     }
                     if (!at) [[unlikely]]
                         return {};
-                    if (count_of_open_destinations == 0)
+                    if (count_of_open_destinations == 0 && !passes_the_whole_item)
                         return at;
                 }
                 return at;
@@ -765,7 +799,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     at = take_the_child(std::move(at), node.children[next]);
                     if (!at) [[unlikely]]
                         return {};
-                    if (count_of_open_destinations == 0)
+                    if (count_of_open_destinations == 0 && !passes_the_whole_item)
                         return at;
                     elements_passed = place_of_the_element + 1;
                 }
@@ -807,8 +841,7 @@ template <byte B, path_expression... paths, class... Ts>
     return of_the_first;
 }
 
-template <path_expression... paths, byte B, class... Ts>
-constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...values)
+template <path_expression... paths> constexpr void the_paths_stand_together() noexcept
 {
     constexpr const auto &tree = tree_of_the_paths<paths...>;
     static_assert(tree.fault != fault_of_several_paths::a_path_selects_several_items,
@@ -821,27 +854,98 @@ constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...v
                   "cbor: one of the paths is the start of another");
     static_assert(tree.fault != fault_of_several_paths::a_path_names_the_root,
                   "cbor: among several paths no path names the root");
+}
+
+// Fills the values from the item at `at` in one pass. Gives a cursor where every value is filled or is a
+// std::optional whose item is not there, which is then empty; the cursor stands behind the item where
+// `passes_the_whole_item` is true. Gives no cursor in every other case; the single reads then decide.
+template <path_expression... paths, byte B, class... Ts>
+constexpr cursor<B> fill_in_one_pass(cursor<B> at, std::span<const B> encoded, bool passes_the_whole_item,
+                                     std::size_t &place_of_the_first, Ts &...values)
+{
+    constexpr const auto &tree = tree_of_the_paths<paths...>;
     constexpr std::size_t count = sizeof...(Ts);
-    walk_of_several_paths<B, tree, count, Ts...> walk{bytes, {paths.view()...}, std::tie(values...)};
-    const cursor<B> end = walk.template pass_the_node<0>(start_at(bytes));
+    walk_of_several_paths<B, tree, count, Ts...> walk{encoded, {paths.view()...}, std::tie(values...)};
+    walk.passes_the_whole_item = passes_the_whole_item;
+    cursor<B> end = walk.template pass_the_node<0>(std::move(at));
     constexpr std::array<bool, count> may_be_absent{optional_item<Ts>...};
-    bool every_destination_is_settled = static_cast<bool>(end);
+    bool every_value_is_settled = static_cast<bool>(end);
     for (std::size_t i = 0; i < count; ++i)
-        every_destination_is_settled = every_destination_is_settled && (walk.is_filled[i] || may_be_absent[i]);
-    if (every_destination_is_settled) [[likely]] {
-        const auto empty_the_absent = [&]<std::size_t I>(std::in_place_index_t<I>) {
-            if constexpr (optional_item<std::tuple_element_t<I, std::tuple<Ts...>>>) {
-                if (!walk.is_filled[I])
-                    std::get<I>(walk.destinations).reset();
-            }
-        };
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (empty_the_absent(std::in_place_index<I>), ...);
-        }(std::index_sequence_for<Ts...>{});
-        return {walk.is_filled.front() ? walk.place_of.front() : 0, errc{}};
-    }
+        every_value_is_settled = every_value_is_settled && (walk.is_filled[i] || may_be_absent[i]);
+    if (!every_value_is_settled) [[unlikely]]
+        return {};
+    const auto empty_the_absent = [&]<std::size_t I>(std::in_place_index_t<I>) {
+        if constexpr (optional_item<std::tuple_element_t<I, std::tuple<Ts...>>>) {
+            if (!walk.is_filled[I])
+                std::get<I>(walk.destinations).reset();
+        }
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (empty_the_absent(std::in_place_index<I>), ...);
+    }(std::index_sequence_for<Ts...>{});
+    place_of_the_first = walk.is_filled.front() ? walk.place_of.front() : 0;
+    return end;
+}
+
+template <path_expression... paths, byte B, class... Ts>
+constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...values)
+{
+    the_paths_stand_together<paths...>();
+    std::size_t place_of_the_first = 0;
+    if (fill_in_one_pass<paths...>(start_at(bytes), bytes, false, place_of_the_first, values...)) [[likely]]
+        return {place_of_the_first, errc{}};
     ((values = Ts{}), ...);
     return the_single_reads_decide<B, paths...>(bytes, values...);
+}
+
+template <path_expression... paths> struct paths_inside_a_selected_item {
+};
+
+template <path_expression... paths, class... Ts>
+struct fields_of_a_selected_item<paths_inside_a_selected_item<paths...>, Ts...> {
+    std::tuple<Ts...> values{};
+    template <byte B> constexpr cursor<B> fill_in_one_pass(cursor<B> at, std::span<const B> encoded)
+    {
+        std::size_t place_of_the_first = 0;
+        return std::apply(
+            [&](Ts &...value) {
+                return detail::fill_in_one_pass<paths...>(std::move(at), encoded, true, place_of_the_first, value...);
+            },
+            values);
+    }
+    // The single read of each path in the bytes that start with the selected item.
+    template <byte B> constexpr decode_result fill_by_the_single_reads(std::span<const B> from_the_item)
+    {
+        return std::apply([&](Ts &...value) { return the_single_reads_decide<B, paths...>(from_the_item, value...); },
+                          values);
+    }
+};
+
+template <class Paths, class Parameters> struct fields_for;
+template <class Paths, class... Ts> struct fields_for<Paths, std::tuple<Ts...>> {
+    using type = fields_of_a_selected_item<Paths, Ts...>;
+};
+
+template <class Parameters> inline constexpr bool each_is_a_data_item = false;
+template <class... Ts> inline constexpr bool each_is_a_data_item<std::tuple<Ts...>> = (data_item<Ts> && ...);
+template <class Parameters> inline constexpr bool one_holds_a_view = false;
+template <class... Ts> inline constexpr bool one_holds_a_view<std::tuple<Ts...>> = (holds_a_view<Ts> || ...);
+
+// A function object that takes one item for each of `Count` paths, each as a value or a reference to const.
+template <class F, std::size_t Count>
+concept takes_an_item_for_each_path = requires { typename signature_of<F>::type; } &&
+                                      std::tuple_size_v<typename signature_of<F>::type> == Count &&
+                                      each_is_a_data_item<typename signature_of<F>::type> &&
+                                      signature_of<F>::each_takes_a_const_value;
+
+template <path_expression first, path_expression... inside, byte B, class F>
+constexpr decode_result call_for_the_fields_of_each_item(std::span<const path_argument> arguments, std::span<const B> bytes,
+                                                         F &each)
+{
+    the_paths_stand_together<inside...>();
+    using fields = typename fields_for<paths_inside_a_selected_item<inside...>, typename signature_of<F>::type>::type;
+    const auto call = [&](const fields &of_one_item) { std::apply(each, of_one_item.values); };
+    return call_for_each_item_at_the_path(first.view(), first.steps(), arguments, bytes, call);
 }
 
 }
@@ -945,7 +1049,7 @@ constexpr decode_result at_path(R encoded, Ts &...values)
 /// selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in brackets, each
 /// part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each` takes one
 /// parameter, whose type says as what each item is read; the reference that it gets is valid during the call
-/// only, and what `each` returns is ignored. A function object that cannot be copied does not compile. An
+/// only, and what `each` returns is ignored. An
 /// element that does not hold the item that the rest of `path` names gives no call and no error. An item of
 /// another kind than `path` states is an error, where RFC 9535 selects nothing: a selector on an item that
 /// is no array, a name on an item that is no map, and an item that is not of the type of the parameter; so a
@@ -995,6 +1099,69 @@ constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
     return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
                                                   std::span<const detail::path_argument>{arguments},
                                                   detail::bytes_of(encoded), each);
+}
+
+/// Calls `each` once for every item that `path` selects, with the items that the further paths name inside that
+/// item: `cbor::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view text,
+/// std::string_view name) { ... })`. `path` holds a wildcard or a slice, as in the form with one path and a
+/// function. `each` takes one parameter for each further path, in their order; the type of a parameter says
+/// as what its item is read, and it is a value or a reference to const. One pass over a selected item fills
+/// them. An element that does not hold the item that the rest of `path` names gives no call and no error, as
+/// in the form with one path. A selected item that does not hold the item of a further path ends the call with `path_not_found`;
+/// where the parameter of that path is a `std::optional`, the call is made with an empty one. An item of
+/// another kind than a further path or a parameter states is an error. The call ends at the first error, after
+/// the calls for the items before it. A parameter that is a view is valid during the call only. The further
+/// paths hold no wildcard, no slice and no pair of braces, none is the same as another and none is the start
+/// of another. A function object with a call operator that is a template or that is overloaded has no one
+/// signature and does not compile.
+template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
+          detail::index_argument... Indices>
+    requires(path.selects_several_items()) &&
+            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+            (!detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type>) &&
+            (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_the_fields_of_each_item<path, second, more...>(
+        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
+}
+
+/// Does not compile: a temporary that owns its bytes ends before the views into it are used.
+template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
+          detail::index_argument... Indices>
+    requires(path.selects_several_items()) &&
+            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
+            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+
+/// The same calls with parameters of which one or more point into `encoded`.
+template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
+          detail::index_argument... Indices>
+    requires(path.selects_several_items()) &&
+            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
+            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_the_fields_of_each_item<path, second, more...>(
+        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
+}
+
+/// The same calls from the bytes that the view `encoded` points at.
+template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
+          detail::index_argument... Indices>
+    requires(path.selects_several_items()) &&
+            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
+            std::ranges::view<R> && std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    return detail::call_for_the_fields_of_each_item<path, second, more...>(
+        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
 }
 
 }

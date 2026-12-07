@@ -316,3 +316,166 @@ TEST_CASE("the forms with one path still take their calls")
     REQUIRE(cbor::at_path<"$.tags[-1]">(bytes, last));
     CHECK(last == "zzz");
 }
+
+// The form with a wildcard: the first path selects items, and a function object gets, for each selected item,
+// the items that the further paths name inside it.
+namespace
+{
+
+struct author {
+    std::string name;
+    std::string screen_name;
+    std::uint32_t followers;
+};
+struct post {
+    std::string created_at;
+    std::string text;
+    author user;
+    std::optional<std::string> lang;
+    std::uint32_t likes;
+};
+struct feed {
+    std::vector<post> statuses;
+    std::uint32_t count;
+};
+
+// The second and the fourth post have no language, so their maps hold no key for it.
+feed a_feed()
+{
+    return {{{"Mon", "first", {"Ann", "ann", 1}, "en", 10},
+             {"Tue", "second", {"Bob", "bob", 2}, std::nullopt, 20},
+             {"Wed", "third", {"Cy", "cy", 3}, "ja", 30},
+             {"Thu", "fourth", {"Di", "di", 4}, std::nullopt, 40}},
+            4};
+}
+
+// What a call gets for one post.
+struct seen {
+    std::string text;
+    std::string screen_name;
+    std::optional<std::string> lang;
+    std::uint32_t likes = 0;
+    bool operator==(const seen &) const = default;
+};
+
+std::vector<seen> what_the_posts_hold(const feed &of)
+{
+    std::vector<seen> all;
+    for (const post &one : of.statuses)
+        all.push_back({one.text, one.user.screen_name, one.lang, one.likes});
+    return all;
+}
+
+} // namespace
+
+TEST_CASE("a function gets the fields of every selected item")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    std::vector<seen> calls;
+    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
+        bytes, [&](const std::string &text, std::string_view screen_name, const std::optional<std::string> &lang, std::uint32_t likes) {
+            calls.push_back({text, std::string{screen_name}, lang, likes});
+        });
+    REQUIRE(result);
+    CHECK(calls == what_the_posts_hold(a_feed()));
+    // The place of the result is the place of the array, as with one path and a wildcard.
+    std::size_t count = 0;
+    const auto with_one_path = cbor::at_path<"$.statuses[*].text">(bytes, [&](const std::string &) { ++count; });
+    REQUIRE(with_one_path);
+    CHECK(result.offset == with_one_path.offset);
+}
+
+// The second post has no language. A parameter that is no std::optional needs it, so the call ends there with
+// the error that the path into that post gives alone, after the call for the first post.
+TEST_CASE("a selected item that lacks a field ends the call with path_not_found")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    std::vector<std::string> calls;
+    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.lang">(
+        bytes, [&](const std::string &text, const std::string &) { calls.push_back(text); });
+    std::string alone;
+    const auto single = cbor::at_path<"$.statuses[1].lang">(bytes, alone);
+    CHECK_FALSE(result);
+    CHECK(result.ec == cbor::errc::path_not_found);
+    CHECK(result.ec == single.ec);
+    CHECK(result.offset == single.offset);
+    CHECK(calls == std::vector<std::string>{"first"});
+}
+
+TEST_CASE("an item of another kind in a selected item ends the call at its place")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    std::size_t calls = 0;
+    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.likes">(
+        bytes, [&](const std::string &, const std::string &) { ++calls; });
+    std::string alone;
+    const auto single = cbor::at_path<"$.statuses[0].likes">(bytes, alone);
+    CHECK_FALSE(result);
+    CHECK(result.ec == cbor::errc::incorrect_type);
+    CHECK(result.offset == single.offset);
+    CHECK(calls == 0);
+}
+
+TEST_CASE("a slice and an index from an argument select the items whose fields are read")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    std::vector<std::string> calls;
+    REQUIRE(cbor::at_path<"$.statuses[1:3]", "$.text", "$.likes">(
+        bytes, [&](const std::string &text, std::uint32_t) { calls.push_back(text); }));
+    CHECK(calls == std::vector<std::string>{"second", "third"});
+
+    const std::vector<std::byte> two_feeds = encoded(std::vector<feed>{feed{{}, 0}, a_feed()});
+    calls.clear();
+    REQUIRE(cbor::at_path<"$[{}].statuses[*]", "$.text", "$.likes">(
+        two_feeds, [&](const std::string &text, std::uint32_t) { calls.push_back(text); }, 1));
+    CHECK(calls == std::vector<std::string>{"first", "second", "third", "fourth"});
+}
+
+// For every changed bit and every cut: what the calls got is what the path into that post gives alone, and no
+// call is made behind an error. A cut copy has exactly its bytes.
+TEST_CASE("the fields of each call are the ones that the single paths give, for every changed bit and every cut")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    constexpr unsigned bits_of_a_byte = 8;
+    for (std::size_t at = 0; at < bytes.size(); ++at) {
+        for (unsigned bit = 0; bit <= bits_of_a_byte; ++bit) {
+            std::vector<std::byte> changed = bytes;
+            if (bit < bits_of_a_byte)
+                changed[at] ^= std::byte{static_cast<unsigned char>(1U << bit)};
+            else
+                changed.resize(at);
+            std::vector<seen> calls;
+            const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
+                changed, [&](const std::string &text, const std::string &screen_name, const std::optional<std::string> &lang,
+                             std::uint32_t likes) { calls.push_back({text, screen_name, lang, likes}); });
+            CAPTURE(at);
+            CAPTURE(bit);
+            if (bit == bits_of_a_byte)
+                CHECK_FALSE(result);
+            for (std::size_t i = 0; i < calls.size(); ++i) {
+                seen alone;
+                const auto text = cbor::at_path<"$.statuses[{}].text">(changed, alone.text, i);
+                const auto name = cbor::at_path<"$.statuses[{}].user.screen_name">(changed, alone.screen_name, i);
+                const auto lang = cbor::at_path<"$.statuses[{}].lang">(changed, alone.lang, i);
+                const auto likes = cbor::at_path<"$.statuses[{}].likes">(changed, alone.likes, i);
+                CAPTURE(i);
+                // A path alone walks only to its item; the call for a post also needs the bytes of the whole
+                // post, so each single read of a post that got its call succeeds.
+                REQUIRE(text);
+                REQUIRE(name);
+                REQUIRE(lang);
+                REQUIRE(likes);
+                CHECK(calls[i] == alone);
+            }
+        }
+    }
+}
+
+TEST_CASE("the parameters of the function point into the message where they are views")
+{
+    const std::vector<std::byte> bytes = encoded(a_feed());
+    std::string all;
+    REQUIRE(cbor::at_path<"$.statuses[*]", "$.text", "$.user.name">(
+        bytes, [&](std::string_view text, std::string_view name) { all.append(text).append(name); }));
+    CHECK(all == "firstAnnsecondBobthirdCyfourthDi");
+}
