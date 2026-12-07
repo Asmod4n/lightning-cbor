@@ -171,13 +171,15 @@ TEST_CASE("an optional view points into the message")
     CHECK(*std::get<1>(read) == "a name");
 }
 
-// Other libraries write an empty member as its key with null. decode reads that as the empty member, so that
-// it reads what they write; encode still writes no key.
-TEST_CASE("a null under the key of an optional member is read as the empty member")
+// The member of a struct is a key that is absent or present with its value. A null under the key is no value
+// of the member, so it is refused at the place of that null.
+TEST_CASE("a null under the key of an optional member is refused")
 {
+    const std::vector<std::byte> written = encoded(with_the_member_as_null{5, nullptr});
     with_a_member read{1, "set before the call"};
-    REQUIRE(cbor::structs::decode(encoded(with_the_member_as_null{5, nullptr}), read));
-    CHECK(read == with_a_member{5, std::nullopt});
+    const auto refused = cbor::structs::decode(written, read);
+    CHECK_FALSE(refused);
+    CHECK(refused.ec == cbor::errc::incorrect_type);
 }
 
 TEST_CASE("a member that is a list of optionals comes back")

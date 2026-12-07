@@ -114,9 +114,7 @@ constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encod
     if constexpr (Report::is_wanted) {
         const std::size_t offset = encoded.size() - at.remaining();
         cursor<B> next;
-        if constexpr (optional_item<M>)
-            next = read(std::move(at), place);
-        else if constexpr (is_an_optional<M>)
+        if constexpr (is_an_optional<M>)
             next = read(std::move(at), place.emplace());
         else
             next = read(std::move(at), place);
@@ -130,9 +128,7 @@ constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encod
         }
         return next;
     } else {
-        if constexpr (optional_item<M>)
-            return read(std::move(at), place);
-        else if constexpr (is_an_optional<M>)
+        if constexpr (is_an_optional<M>)
             return read(std::move(at), place.emplace());
         else
             return read(std::move(at), place);
