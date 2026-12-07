@@ -17,7 +17,7 @@ struct record {
 #endif
     record() {}
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::tag{2001}, own);
 
 void use(std::vector<std::byte> &encoded)
 {

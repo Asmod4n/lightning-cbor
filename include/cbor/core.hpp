@@ -71,21 +71,17 @@
 namespace cbor
 {
 
-/// The members of a class that go to the wire, for a class that is no aggregate because it has a constructor, a
-/// base class or a private member. A specialisation names public data members of the class itself: `template <>
+/// The tag of a struct or a class and the members that go to the wire, also for a class that is no aggregate
+/// because it has a constructor, a base class or a private member. A specialisation names public data members of the class itself: `template <>
 /// struct cbor::describe_members<person> { static constexpr std::tuple pointers{&person::id, &person::name};
 /// static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. `CBOR_DEFINE_TYPE_MEMBERS` writes
-/// it. A member `static constexpr std::optional<cbor::tag> tag` names the tag of the class; a description with
-/// no such member, or with `cbor::untagged`, names none. A partial specialisation describes every instance of a class template. The class is then read and
+/// it. Its member `static constexpr cbor::tag tag{1500};` names the tag of the class: a description exists to
+/// give a class its tag, so each one names a tag. A partial specialisation describes every instance of a class template. The class is then read and
 /// written as a struct with those members under those names, and a member that the description leaves out
 /// stays as it is. The description stands before the first use of the class with the library. No member is
 /// const, a reference, a bit-field or a member of an anonymous union. cbor::schema does not take such a class.
 template <class T> struct describe_members {
 };
-
-/// The tag of a cbor::describe_members that names no tag: `CBOR_DEFINE_TYPE_MEMBERS(person, cbor::untagged, id,
-/// name);`. The class is then a map with no tag in front.
-inline constexpr std::nullopt_t untagged = std::nullopt;
 
 template <class B>
 concept byte = std::same_as<B, std::byte> || std::same_as<B, unsigned char> || std::same_as<B, char>;

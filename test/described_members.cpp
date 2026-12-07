@@ -14,7 +14,8 @@
 #include <vector>
 
 // A class that is no aggregate names the public members that go to the wire in a cbor::describe_members, which
-// CBOR_DEFINE_TYPE_MEMBERS writes. The cases prove that such a class is read and written as the aggregate with
+// CBOR_DEFINE_TYPE_MEMBERS writes. A description gives the class its tag, so each twin aggregate names the same
+// tag. The cases prove that such a class is read and written as the aggregate with
 // the same members is, in every place a struct stands, and that a member outside the description is not touched.
 namespace described
 {
@@ -37,6 +38,7 @@ class person
 
 // The aggregate with the members that the description of person names.
 struct person_as_an_aggregate {
+    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string name;
     std::optional<std::string> town;
@@ -55,6 +57,7 @@ struct with_no_member {
     with_no_member() {}
 };
 struct aggregate_with_no_member {
+    static constexpr cbor::tag tag{2001};
 };
 
 struct base {
@@ -64,6 +67,7 @@ struct with_a_base : base {
     std::uint8_t own = 0;
 };
 struct only_own {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t own;
 };
 
@@ -73,15 +77,10 @@ struct aggregate_with_a_description {
     std::uint8_t hidden;
 };
 struct only_shown {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t shown;
 };
 
-struct with_a_tag {
-    static constexpr cbor::tag tag{2001};
-    std::uint8_t number = 0;
-    with_a_tag() = default;
-    explicit with_a_tag(std::uint8_t value) : number{value} {}
-};
 // The description names the tag of the class, as the second argument of the macro.
 struct with_a_tag_in_its_description {
     std::uint8_t number = 0;
@@ -121,6 +120,7 @@ template <class T> struct crate {
     explicit crate(T value) : inside{std::move(value)} {}
 };
 template <class T> struct aggregate_box {
+    static constexpr cbor::tag tag{2001};
     T inside;
 };
 
@@ -131,7 +131,19 @@ struct renamed {
     explicit renamed(std::uint8_t value) : first{value} {}
 };
 struct with_the_other_name {
+    static constexpr cbor::tag tag{2001};
     std::uint8_t erste;
+};
+
+// The members of person with a text where the number stands.
+struct with_a_text_as_id {
+    static constexpr cbor::tag tag{2001};
+    std::string id;
+    std::string name;
+};
+struct with_a_text {
+    static constexpr cbor::tag tag{2001};
+    std::string text;
 };
 
 template <class T> std::vector<std::byte> encoded(const T &value)
@@ -143,20 +155,21 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 
 }
 
-CBOR_DEFINE_TYPE_MEMBERS(described::person, cbor::untagged, id, name, town);
-CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, cbor::untagged, town, name, id);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_no_member, cbor::untagged);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, cbor::untagged, own);
-CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, cbor::untagged, shown);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag, cbor::untagged, number);
+CBOR_DEFINE_TYPE_MEMBERS(described::person, cbor::tag{2001}, id, name, town);
+CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, cbor::tag{2001}, town, name, id);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_no_member, cbor::tag{2001});
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, cbor::tag{2001}, own);
+CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, cbor::tag{2001}, shown);
 CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag_in_its_description, cbor::tag{2001}, number);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, cbor::untagged, text);
-CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, cbor::untagged, inside);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, cbor::tag{2001}, text);
+CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, cbor::tag{2001}, inside);
 template <class T> struct cbor::describe_members<described::crate<T>> {
+    static constexpr cbor::tag tag{2001};
     static constexpr std::tuple pointers{&described::crate<T>::inside};
     static constexpr std::array<std::string_view, 1> names{"inside"};
 };
 template <> struct cbor::describe_members<described::renamed> {
+    static constexpr cbor::tag tag{2001};
     static constexpr std::tuple pointers{&described::renamed::first};
     static constexpr std::array<std::string_view, 1> names{"erste"};
 };
@@ -170,7 +183,6 @@ TEST_CASE("a described class is written as the aggregate with those members")
     CHECK(encoded(with_no_member{}) == encoded(aggregate_with_no_member{}));
     CHECK(encoded(with_a_base{}) == encoded(only_own{0}));
     CHECK(encoded(aggregate_with_a_description{1, 2}) == encoded(only_shown{1}));
-    CHECK(encoded(with_a_tag{4}) == encoded(aggregate_with_a_tag{4}));
     CHECK(encoded(with_a_tag_in_its_description{4}) == encoded(aggregate_with_a_tag{4}));
     CHECK(encoded(box<std::uint8_t>{3}) == encoded(aggregate_box<std::uint8_t>{3}));
     CHECK(encoded(crate<std::string>{"s"}) == encoded(aggregate_box<std::string>{"s"}));
@@ -215,11 +227,6 @@ TEST_CASE("a described class stands where a struct stands")
     CHECK(read.lead.has_value());
     CHECK(read.lead->id == 3);
 
-    with_a_tag tagged;
-    const auto of_the_tag = cbor::structs::decode(encoded(aggregate_with_a_tag{4}), tagged);
-    CHECK(of_the_tag.ec == cbor::errc{});
-    CHECK(tagged.number == 4);
-
     with_a_tag_in_its_description tagged_from_outside;
     const auto of_the_described_tag = cbor::structs::decode(encoded(aggregate_with_a_tag{4}), tagged_from_outside);
     CHECK(of_the_described_tag.ec == cbor::errc{});
@@ -256,10 +263,6 @@ TEST_CASE("at_path reads into a described class and reads a member of it")
 // is the place of the item under the key "id", which here is a text.
 TEST_CASE("an item of another type under a described member gives the error and its place")
 {
-    struct with_a_text_as_id {
-        std::string id;
-        std::string name;
-    };
     const std::vector<std::byte> out = encoded(with_a_text_as_id{"seven", "Ada"});
     person read;
     person_as_an_aggregate same{};
@@ -271,9 +274,6 @@ TEST_CASE("an item of another type under a described member gives the error and 
 
 TEST_CASE("a view in a described class points into the input")
 {
-    struct with_a_text {
-        std::string text;
-    };
     const std::vector<std::byte> out = encoded(with_a_text{"kept"});
     with_a_view read;
     const auto result = cbor::structs::decode(out, read);

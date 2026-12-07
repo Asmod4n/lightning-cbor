@@ -11,9 +11,9 @@ struct record {
     std::uint8_t own = 0;
     record() {}
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::tag{2001}, own);
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::tag{2001}, own);
 #endif
 
 void use(std::vector<std::byte> &encoded)
