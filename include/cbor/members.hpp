@@ -26,10 +26,6 @@
 namespace cbor::detail
 {
 
-template <class T> inline constexpr bool is_a_pair_or_a_tuple = false;
-template <class First, class Second> inline constexpr bool is_a_pair_or_a_tuple<std::pair<First, Second>> = true;
-template <class... Ts> inline constexpr bool is_a_pair_or_a_tuple<std::tuple<Ts...>> = true;
-
 #if defined(__cpp_impl_reflection)
 
 template <class T> consteval std::vector<std::meta::info> list_the_public_members()

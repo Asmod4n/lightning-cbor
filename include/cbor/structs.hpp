@@ -40,6 +40,13 @@ struct holds_itself<tagged_item<Number, T>, Seen...> : holds_itself<T, Seen...> 
 template <class... Ts, class... Seen>
 struct holds_itself<std::variant<Ts...>, Seen...> : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {
 };
+template <class First, class Second, class... Seen>
+struct holds_itself<std::pair<First, Second>, Seen...>
+    : std::bool_constant<holds_itself<First, Seen...>::value || holds_itself<Second, Seen...>::value> {
+};
+template <class... Ts, class... Seen>
+struct holds_itself<std::tuple<Ts...>, Seen...> : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {
+};
 template <class T, class Indices, class... Seen> struct a_member_holds;
 template <class T, std::size_t... I, class... Seen>
 struct a_member_holds<T, std::index_sequence<I...>, Seen...>

@@ -435,6 +435,26 @@ concept array_of_any_count = array<T> || deque_or_list<T>;
 template <class T>
 concept array_of_items = array_of_any_count<T> || std_array<T>;
 
+template <class T> inline constexpr bool is_a_pair_or_a_tuple = false;
+template <class First, class Second> inline constexpr bool is_a_pair_or_a_tuple<std::pair<First, Second>> = true;
+template <class... Ts> inline constexpr bool is_a_pair_or_a_tuple<std::tuple<Ts...>> = true;
+
+// An element that is an object of its own: no reference, no const type, and not the type of std::ignore.
+template <class E>
+concept element_that_a_tuple_owns =
+    std::same_as<E, std::remove_cvref_t<E>> && !std::same_as<E, std::remove_cvref_t<decltype(std::ignore)>>;
+
+template <class T> inline constexpr bool owns_each_of_its_elements = false;
+template <class First, class Second>
+inline constexpr bool owns_each_of_its_elements<std::pair<First, Second>> =
+    element_that_a_tuple_owns<First> && element_that_a_tuple_owns<Second>;
+template <class... Ts>
+inline constexpr bool owns_each_of_its_elements<std::tuple<Ts...>> = (element_that_a_tuple_owns<Ts> && ...);
+
+// A std::pair or a std::tuple: an array of as many items as it has elements, each of its own type.
+template <class T>
+concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T>;
+
 inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class T>
@@ -461,7 +481,7 @@ concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges
     ;
 
 template <class T>
-concept container = array_of_items<T> || set<T> || map<T> || structure<T>;
+concept container = array_of_items<T> || tuple_of_items<T> || set<T> || map<T> || structure<T>;
 
 template <class T> inline constexpr bool is_a_tagged_data_item = false;
 
@@ -516,7 +536,11 @@ template <std::uint64_t Number, class T>
 struct tagged_item {
     static_assert(!detail::structure<T>, "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
     T content;
-    constexpr bool operator==(const tagged_item &) const = default;
+    template <std::same_as<T> U>
+    constexpr bool operator==(const tagged_item<Number, U> &other) const
+    {
+        return content == other.content;
+    }
 };
 
 namespace detail
@@ -638,6 +662,10 @@ template <array_of_any_count T> constexpr bool takes(const head &found) noexcept
     return found.major == major_type::array;
 }
 template <std_array T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array && found.argument == std::tuple_size_v<T>;
+}
+template <tuple_of_items T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array && found.argument == std::tuple_size_v<T>;
 }
@@ -1449,6 +1477,18 @@ template <byte B, std_array T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
+template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        static_cast<void>(((next = read(std::move(next), std::get<I>(value)), static_cast<bool>(next)) && ...));
+    }(std::make_index_sequence<std::tuple_size_v<T>>{});
+    return next;
+}
+
 template <byte B> constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, head &found)
 {
     cursor<B> next = read_head(std::move(at), found);
@@ -2003,6 +2043,20 @@ template <data_item T, byte B>
                 return find_the_error_inside<std::ranges::range_value_t<T>>(encoded, place);
         }
         return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (tuple_of_items<T>) {
+        decode_result of_the_first_element_that_fails{place_of_the_head, errc::not_well_formed};
+        const auto the_element_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            std::tuple_element_t<I, T> probe{};
+            const std::size_t place = encoded.size() - next.remaining();
+            next = read(std::move(next), probe);
+            if (!next)
+                of_the_first_element_that_fails = find_the_error_inside<std::tuple_element_t<I, T>>(encoded, place);
+            return static_cast<bool>(next);
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            static_cast<void>((the_element_is_read(std::in_place_index<I>) && ...));
+        }(std::make_index_sequence<std::tuple_size_v<T>>{});
+        return of_the_first_element_that_fails;
     } else if constexpr (map<T>) {
         T probe{};
         for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
@@ -2607,6 +2661,12 @@ constexpr void append(S &sink, const T &value)
     sink.put(head_in_shortest_form(major_type::array, value.size()).used());
     for (const auto &element : value)
         append(sink, element);
+}
+
+template <class S, tuple_of_items T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type::array, std::tuple_size_v<T>).used());
+    std::apply([&](const auto &...element) { (append(sink, element), ...); }, value);
 }
 
 template <class S, set T> constexpr void append(S &sink, const T &value)
