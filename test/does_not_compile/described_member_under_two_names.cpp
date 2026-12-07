@@ -17,7 +17,7 @@ template <> struct cbor::describe_members<record> {
     static constexpr std::array<std::string_view, 2> names{"one", "other"};
 };
 #else
-CBOR_DEFINE_TYPE_MEMBERS(record, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
 #endif
 
 void use(std::vector<std::byte> &encoded)

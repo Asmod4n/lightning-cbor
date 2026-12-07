@@ -12,9 +12,9 @@ struct record {
     record() {}
 };
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, own, other);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own, other);
 #else
-CBOR_DEFINE_TYPE_MEMBERS(record, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
 #endif
 
 void use(std::vector<std::byte> &encoded)

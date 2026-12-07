@@ -82,8 +82,18 @@ struct with_a_tag {
     with_a_tag() = default;
     explicit with_a_tag(std::uint8_t value) : number{value} {}
 };
+// The description names the tag of the class, as the second argument of the macro.
+struct with_a_tag_in_its_description {
+    std::uint8_t number = 0;
+    with_a_tag_in_its_description() = default;
+    explicit with_a_tag_in_its_description(std::uint8_t value) : number{value} {}
+};
 struct aggregate_with_a_tag {
     static constexpr cbor::tag tag{2001};
+    std::uint8_t number;
+};
+
+struct only_number {
     std::uint8_t number;
 };
 
@@ -133,14 +143,15 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 
 }
 
-CBOR_DEFINE_TYPE_MEMBERS(described::person, id, name, town);
-CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, town, name, id);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_no_member);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, own);
-CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, shown);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag, number);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, text);
-CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, inside);
+CBOR_DEFINE_TYPE_MEMBERS(described::person, cbor::untagged, id, name, town);
+CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, cbor::untagged, town, name, id);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_no_member, cbor::untagged);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, cbor::untagged, own);
+CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, cbor::untagged, shown);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag, cbor::untagged, number);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag_in_its_description, cbor::tag{2001}, number);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, cbor::untagged, text);
+CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, cbor::untagged, inside);
 template <class T> struct cbor::describe_members<described::crate<T>> {
     static constexpr std::tuple pointers{&described::crate<T>::inside};
     static constexpr std::array<std::string_view, 1> names{"inside"};
@@ -160,6 +171,7 @@ TEST_CASE("a described class is written as the aggregate with those members")
     CHECK(encoded(with_a_base{}) == encoded(only_own{0}));
     CHECK(encoded(aggregate_with_a_description{1, 2}) == encoded(only_shown{1}));
     CHECK(encoded(with_a_tag{4}) == encoded(aggregate_with_a_tag{4}));
+    CHECK(encoded(with_a_tag_in_its_description{4}) == encoded(aggregate_with_a_tag{4}));
     CHECK(encoded(box<std::uint8_t>{3}) == encoded(aggregate_box<std::uint8_t>{3}));
     CHECK(encoded(crate<std::string>{"s"}) == encoded(aggregate_box<std::string>{"s"}));
     CHECK(encoded(crate<std::uint8_t>{3}) == encoded(aggregate_box<std::uint8_t>{3}));
@@ -207,6 +219,14 @@ TEST_CASE("a described class stands where a struct stands")
     const auto of_the_tag = cbor::structs::decode(encoded(aggregate_with_a_tag{4}), tagged);
     CHECK(of_the_tag.ec == cbor::errc{});
     CHECK(tagged.number == 4);
+
+    with_a_tag_in_its_description tagged_from_outside;
+    const auto of_the_described_tag = cbor::structs::decode(encoded(aggregate_with_a_tag{4}), tagged_from_outside);
+    CHECK(of_the_described_tag.ec == cbor::errc{});
+    CHECK(tagged_from_outside.number == 4);
+    // An item with no tag is not the class: the tag is a part of it.
+    const auto with_no_tag = cbor::structs::decode(encoded(only_number{4}), tagged_from_outside);
+    CHECK(with_no_tag.ec == cbor::errc::incorrect_type);
 
     crate<std::string> of_a_text;
     const auto of_the_crate = cbor::structs::decode(encoded(aggregate_box<std::string>{"s"}), of_a_text);

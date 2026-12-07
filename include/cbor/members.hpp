@@ -38,14 +38,16 @@
 #define CBOR_POINTER_TO_THE_MEMBER(type, member) &type::member,
 #define CBOR_NAME_OF_THE_MEMBER(type, member) ::std::string_view{#member},
 
-/// Writes the cbor::describe_members of `type` with the listed members, each under its own name:
-/// `CBOR_DEFINE_TYPE_MEMBERS(person, id, name);`. It stands outside every namespace, after the class and before
+/// Writes the cbor::describe_members of `type` with its tag and the listed members, each under its own name:
+/// `CBOR_DEFINE_TYPE_MEMBERS(person, cbor::tag{1500}, id, name);`. `tag_of_the_type` is a cbor::tag, or
+/// `cbor::untagged` for a class with no tag. It stands outside every namespace, after the class and before
 /// the first use of the class with the library. Each name is a public non-static data member of the class
 /// itself. The list takes up to 342 names. A type whose name holds a comma needs an alias. One use describes one
 /// instance of a class template. The macro must not name a member of an anonymous union: a compiler with no
 /// reflection cannot refuse it, and reading such a member can read an object that is not alive.
-#define CBOR_DEFINE_TYPE_MEMBERS(type, ...)                                                                            \
+#define CBOR_DEFINE_TYPE_MEMBERS(type, tag_of_the_type, ...)                                                           \
     template <> struct cbor::describe_members<type> {                                                                  \
+        static constexpr ::std::optional<::cbor::tag> tag = tag_of_the_type;                                           \
         static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};         \
         static constexpr ::std::array<::std::string_view,                                                              \
                                       ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>        \
@@ -272,9 +274,16 @@ concept has_a_static_member_tag = requires {
 template <class T>
 concept has_a_tag_from_outside = std::same_as<decltype(cbor::tag_of<T>), const cbor::tag>;
 
+template <class T>
+concept has_a_tag_in_its_description = lists_its_members<T> && requires {
+    requires std::same_as<decltype(cbor::describe_members<T>::tag), const std::optional<cbor::tag>>;
+    requires cbor::describe_members<T>::tag.has_value();
+};
+
 template <structure T>
 inline constexpr std::size_t count_of_the_ways_that_name_the_tag =
-    (has_a_static_member_tag<T> ? 1U : 0U) + (has_a_tag_from_outside<T> ? 1U : 0U);
+    (has_a_static_member_tag<T> ? 1U : 0U) + (has_a_tag_from_outside<T> ? 1U : 0U) +
+    (has_a_tag_in_its_description<T> ? 1U : 0U);
 
 template <structure T> constexpr bool the_struct_names_a_tag() noexcept
 {
@@ -301,6 +310,10 @@ template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexce
         static_assert(is_a_tag_for_the_user(T::tag.number),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
         return T::tag.number;
+    } else if constexpr (has_a_tag_in_its_description<T>) {
+        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag->number),
+                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
+        return cbor::describe_members<T>::tag->number;
     } else {
         static_assert(is_a_tag_for_the_user(cbor::tag_of<T>.number),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");

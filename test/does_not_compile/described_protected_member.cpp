@@ -16,9 +16,9 @@ class record
     std::uint8_t own = 0;
 };
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, own, hidden);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own, hidden);
 #else
-CBOR_DEFINE_TYPE_MEMBERS(record, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
 #endif
 
 void use(std::vector<std::byte> &encoded)

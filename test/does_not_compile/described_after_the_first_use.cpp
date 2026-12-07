@@ -14,7 +14,7 @@ struct record {
 };
 #ifdef WRONG_USE
 #else
-CBOR_DEFINE_TYPE_MEMBERS(record, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
 #endif
 
 void use(std::vector<std::byte> &encoded)
@@ -22,6 +22,6 @@ void use(std::vector<std::byte> &encoded)
     cbor::structs::encode(encoded, record{});
 }
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, own);
 #else
 #endif

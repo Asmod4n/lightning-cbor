@@ -10,7 +10,7 @@ struct record {
     std::uint32_t number = 0;
 };
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, number);
+CBOR_DEFINE_TYPE_MEMBERS(record, cbor::untagged, number);
 #endif
 
 bool use(const std::vector<std::byte> &encoded, record &value)
