@@ -38,19 +38,21 @@
 #define CBOR_POINTER_TO_THE_MEMBER(type, member) &type::member,
 #define CBOR_NAME_OF_THE_MEMBER(type, member) ::std::string_view{#member},
 
-/// Writes the cbor::describe_members of `type` with its tag and the listed members, each under its own name:
-/// `CBOR_DEFINE_TYPE_MEMBERS(person, cbor::tag{1500}, id, name);`. `tag_of_the_type` is a cbor::tag. It stands outside every namespace, after the class and before
-/// the first use of the class with the library. Each name is a public non-static data member of the class
-/// itself. The list takes up to 342 names. A type whose name holds a comma needs an alias. One use describes one
-/// instance of a class template. The macro must not name a member of an anonymous union: a compiler with no
-/// reflection cannot refuse it, and reading such a member can read an object that is not alive.
-#define CBOR_DEFINE_TYPE_MEMBERS(type, tag_of_the_type, ...)                                                           \
+/// Writes the cbor::describe_members of `type`: its tag number, and the listed members, each under its own name.
+/// `CBOR_DEFINE_TYPE_MEMBERS(point, 1500);` tags an aggregate, and the library finds its members.
+/// `CBOR_DEFINE_TYPE_MEMBERS(person, 1501, id, name);` tags any class and names the members that go to the wire.
+/// It stands outside every namespace, in the header of the class, before the first use of the class with the
+/// library. Each name is a public non-static data member of the class itself. The list takes up to 342 names. A
+/// type whose name holds a comma needs an alias. One use describes one instance of a class template. The macro
+/// must not name a member of an anonymous union: a compiler with no reflection cannot refuse it, and reading
+/// such a member can read an object that is not alive.
+#define CBOR_DEFINE_TYPE_MEMBERS(type, tag_number_of_the_type, ...)                                                    \
     template <> struct cbor::describe_members<type> {                                                                  \
-        static constexpr ::cbor::tag tag = tag_of_the_type;                                                            \
-        static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};         \
-        static constexpr ::std::array<::std::string_view,                                                              \
-                                      ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>        \
-            names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};                                         \
+        static constexpr ::std::uint64_t tag_number{tag_number_of_the_type};                                           \
+        __VA_OPT__(static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
+                   static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
+                                                                         CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
+                       names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};)                              \
     }
 
 namespace cbor::detail
@@ -131,12 +133,23 @@ template <class T, class... Ps> consteval bool every_pointer_is_the_address_of_a
 
 #endif
 
+// The checks that hold for every description, with a list of members and with none.
+template <has_a_description T> struct checked_description_of {
+    static_assert(requires {
+        requires std::unsigned_integral<std::remove_const_t<decltype(cbor::describe_members<T>::tag_number)>>;
+        requires !std::same_as<std::remove_const_t<decltype(cbor::describe_members<T>::tag_number)>, bool>;
+    }, "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t tag_number{number};");
+    static_assert(requires { cbor::describe_members<T>::pointers; } == requires { cbor::describe_members<T>::names; },
+                  "cbor: a cbor::describe_members has its pointers and its names together, or neither");
+    static_assert(lists_its_members<T> || std::is_aggregate_v<T>,
+                  "cbor: a class that is no aggregate lists its members in its cbor::describe_members");
+    static constexpr bool holds = true;
+};
+
 template <lists_its_members T> struct description_of {
     static constexpr const auto &pointers = cbor::describe_members<T>::pointers;
     static constexpr const auto &names = cbor::describe_members<T>::names;
     static constexpr std::size_t count = std::tuple_size_v<std::remove_cvref_t<decltype(pointers)>>;
-    static_assert(requires { requires std::same_as<decltype(cbor::describe_members<T>::tag), const cbor::tag>; },
-                  "cbor: a cbor::describe_members names the tag of the class: static constexpr cbor::tag tag{number};");
     static_assert(count == std::size(names), "cbor: a cbor::describe_members has one name for each pointer");
     static_assert(every_pointer_is_a_data_member_of_the_class_itself<T>(pointers),
                   "cbor: a cbor::describe_members names a non-static data member of the class itself: no member "
@@ -169,6 +182,8 @@ template <class T> inline constexpr auto public_members_of = std::define_static_
 
 template <class T> constexpr std::size_t count_the_members() noexcept
 {
+    if constexpr (has_a_description<T>)
+        static_assert(checked_description_of<T>::holds);
     if constexpr (lists_its_members<T>)
         return description_of<T>::count;
     else
@@ -192,6 +207,8 @@ inline constexpr std::size_t count_of_annotated_tags =
 
 template <class T> constexpr std::size_t count_the_members() noexcept
 {
+    if constexpr (has_a_description<T>)
+        static_assert(checked_description_of<T>::holds);
     if constexpr (lists_its_members<T>)
         return description_of<T>::count;
     else
@@ -276,7 +293,7 @@ template <class T>
 concept has_a_tag_from_outside = std::same_as<decltype(cbor::tag_of<T>), const cbor::tag>;
 
 template <class T>
-concept has_a_tag_in_its_description = lists_its_members<T>;
+concept has_a_tag_in_its_description = has_a_description<T>;
 
 template <structure T>
 inline constexpr std::size_t count_of_the_ways_that_name_the_tag =
@@ -309,9 +326,10 @@ template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexce
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
         return T::tag.number;
     } else if constexpr (has_a_tag_in_its_description<T>) {
-        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag.number),
+        static_assert(checked_description_of<T>::holds);
+        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag_number),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return cbor::describe_members<T>::tag.number;
+        return cbor::describe_members<T>::tag_number;
     } else {
         static_assert(is_a_tag_for_the_user(cbor::tag_of<T>.number),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");

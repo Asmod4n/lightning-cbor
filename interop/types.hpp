@@ -53,7 +53,7 @@ struct described_rec {
     }
     bool operator==(const described_rec &) const = default;
 };
-CBOR_DEFINE_TYPE_MEMBERS(described_rec, cbor::tag{3602}, id, name);
+CBOR_DEFINE_TYPE_MEMBERS(described_rec, 3602, id, name);
 struct other_rec {
     static constexpr cbor::tag tag{3604};
     double weight;

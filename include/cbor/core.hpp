@@ -71,16 +71,18 @@
 namespace cbor
 {
 
-/// The tag of a struct or a class and the members that go to the wire, also for a class that is no aggregate
-/// because it has a constructor, a base class or a private member. A specialisation names public data members of the class itself: `template <>
-/// struct cbor::describe_members<person> { static constexpr std::tuple pointers{&person::id, &person::name};
-/// static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. `CBOR_DEFINE_TYPE_MEMBERS` writes
-/// it. Its member `static constexpr cbor::tag tag{1500};` names the tag of the class: a description exists to
-/// give a class its tag, so each one names a tag. A partial specialisation describes every instance of a class template. The class is then read and
-/// written as a struct with those members under those names, and a member that the description leaves out
-/// stays as it is. The description stands before the first use of the class with the library. No member is
-/// const, a reference, a bit-field or a member of an anonymous union. cbor::schema does not take such a class.
+/// The tag number of a struct or a class, and for a class that is no aggregate the members that go to the wire.
+/// `CBOR_DEFINE_TYPE_MEMBERS` writes a specialisation. By hand: `template <> struct cbor::describe_members<person>
+/// { static constexpr std::uint64_t tag_number{1500}; static constexpr std::tuple pointers{&person::id,
+/// &person::name}; static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. An aggregate needs
+/// the tag number only, and the library finds its members. A partial specialisation describes every instance of
+/// a class template. `pointers` names public data members of the class itself; none is const, a reference, a
+/// bit-field or a member of an anonymous union. A member that the description leaves out is not read and not
+/// written; in an object that the library makes, it has the value that the default constructor gives it. The
+/// description stands in the header of the class, before the first use of the class with the library: a
+/// description that only some translation units see is a fault that no compiler reports.
 template <class T> struct describe_members {
+    using is_the_primary_template = void;
 };
 
 template <class B>
@@ -502,10 +504,14 @@ concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<type
 };
 
 template <class T>
-concept lists_its_members = sizeof(cbor::describe_members<T>) != 0 && requires { cbor::describe_members<T>::pointers; };
+concept has_a_description =
+    sizeof(cbor::describe_members<T>) != 0 && !requires { typename cbor::describe_members<T>::is_the_primary_template; };
 
 template <class T>
-concept structure = std::is_class_v<T> && (lists_its_members<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
+concept lists_its_members = has_a_description<T> && requires { cbor::describe_members<T>::pointers; };
+
+template <class T>
+concept structure = std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
                     !is_a_tagged_item<T> && !undefined<T>
 #if defined(__SIZEOF_INT128__)
                     && !std::same_as<T, bignum_content>

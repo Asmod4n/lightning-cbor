@@ -15,11 +15,11 @@ struct record {
     record() {}
 };
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, cbor::tag{2001}, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001, own);
 #endif
 }
 #ifndef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(app::record, cbor::tag{2001}, own);
+CBOR_DEFINE_TYPE_MEMBERS(app::record, 2001, own);
 #endif
 using app::record;
 

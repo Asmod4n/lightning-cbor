@@ -1,7 +1,9 @@
 #include <cbor/path.hpp>
+#include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -53,11 +55,36 @@ struct described_in_another_order {
     described_in_another_order() {}
 };
 
-struct with_no_member {
-    with_no_member() {}
+// An aggregate needs the tag number only: the library finds its members.
+struct tagged_point {
+    std::uint16_t x;
+    std::uint16_t y;
+    bool operator==(const tagged_point &) const = default;
 };
-struct aggregate_with_no_member {
+struct point_with_the_tag_inside {
     static constexpr cbor::tag tag{2001};
+    std::uint16_t x;
+    std::uint16_t y;
+};
+
+// A class for cbor::schema: the list has another order than the class, and one member stands outside it.
+class reading
+{
+  public:
+    std::uint64_t first = 0;
+    std::uint64_t kept_by_the_class = 77;
+    std::uint64_t second = 0;
+    reading() = default;
+    reading(std::uint64_t one, std::uint64_t two) : first{one}, second{two} {}
+};
+struct reading_as_an_aggregate {
+    static constexpr cbor::tag tag{2001};
+    std::uint64_t second;
+    std::uint64_t first;
+};
+struct readings {
+    static constexpr cbor::tag tag{2002};
+    std::vector<reading> all;
 };
 
 struct base {
@@ -155,21 +182,22 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 
 }
 
-CBOR_DEFINE_TYPE_MEMBERS(described::person, cbor::tag{2001}, id, name, town);
-CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, cbor::tag{2001}, town, name, id);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_no_member, cbor::tag{2001});
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, cbor::tag{2001}, own);
-CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, cbor::tag{2001}, shown);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag_in_its_description, cbor::tag{2001}, number);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, cbor::tag{2001}, text);
-CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, cbor::tag{2001}, inside);
+CBOR_DEFINE_TYPE_MEMBERS(described::person, 2001, id, name, town);
+CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, 2001, town, name, id);
+CBOR_DEFINE_TYPE_MEMBERS(described::tagged_point, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::reading, 2001, second, first);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, 2001, own);
+CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, 2001, shown);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag_in_its_description, 2001, number);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, 2001, text);
+CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, 2001, inside);
 template <class T> struct cbor::describe_members<described::crate<T>> {
-    static constexpr cbor::tag tag{2001};
+    static constexpr std::uint64_t tag_number{2001};
     static constexpr std::tuple pointers{&described::crate<T>::inside};
     static constexpr std::array<std::string_view, 1> names{"inside"};
 };
 template <> struct cbor::describe_members<described::renamed> {
-    static constexpr cbor::tag tag{2001};
+    static constexpr std::uint64_t tag_number{2001};
     static constexpr std::tuple pointers{&described::renamed::first};
     static constexpr std::array<std::string_view, 1> names{"erste"};
 };
@@ -180,7 +208,7 @@ TEST_CASE("a described class is written as the aggregate with those members")
 {
     CHECK(encoded(person{7, "Ada", 1}) == encoded(person_as_an_aggregate{7, "Ada", std::nullopt}));
     CHECK(encoded(described_in_another_order{}) == encoded(person_as_an_aggregate{7, "Ada", std::nullopt}));
-    CHECK(encoded(with_no_member{}) == encoded(aggregate_with_no_member{}));
+    CHECK(encoded(tagged_point{3, 4}) == encoded(point_with_the_tag_inside{3, 4}));
     CHECK(encoded(with_a_base{}) == encoded(only_own{0}));
     CHECK(encoded(aggregate_with_a_description{1, 2}) == encoded(only_shown{1}));
     CHECK(encoded(with_a_tag_in_its_description{4}) == encoded(aggregate_with_a_tag{4}));
@@ -279,4 +307,45 @@ TEST_CASE("a view in a described class points into the input")
     const auto result = cbor::structs::decode(out, read);
     CHECK(result.ec == cbor::errc{});
     CHECK(read.text == "kept");
+}
+
+// cbor::schema writes the members of a described class in the order of its list, as it writes the members of an
+// aggregate in the order of their declaration. Its fast paths write whole objects, so they are closed for a
+// described class: the member outside the list must keep its value, alone and in a sequence long enough for the
+// path that handles many elements at once.
+TEST_CASE("cbor::schema reads and writes a described class member by member")
+{
+    std::vector<std::byte> of_the_class, of_the_aggregate;
+    cbor::schema::encode(of_the_class, reading{1, 2});
+    cbor::schema::encode(of_the_aggregate, reading_as_an_aggregate{2, 1});
+    CHECK(of_the_class == of_the_aggregate);
+
+    reading read;
+    read.kept_by_the_class = 99;
+    const auto result = cbor::schema::decode(of_the_class, read);
+    CHECK(result.ec == cbor::errc{});
+    CHECK(read.first == 1);
+    CHECK(read.second == 2);
+    CHECK(read.kept_by_the_class == 99);
+
+    constexpr std::size_t more_than_one_vector_of_elements = 100;
+    readings written;
+    for (std::uint64_t i = 0; i < more_than_one_vector_of_elements; ++i)
+        written.all.emplace_back(i, i + 1000);
+    std::vector<std::byte> of_many;
+    cbor::schema::encode(of_many, written);
+    readings many;
+    const auto of_the_sequence = cbor::schema::decode(of_many, many);
+    CHECK(of_the_sequence.ec == cbor::errc{});
+    CHECK(many.all.size() == more_than_one_vector_of_elements);
+    CHECK(std::ranges::all_of(many.all, [](const reading &one) { return one.kept_by_the_class == 77; }));
+    CHECK(many.all.back().first == more_than_one_vector_of_elements - 1);
+    CHECK(many.all.back().second == more_than_one_vector_of_elements - 1 + 1000);
+
+    tagged_point point{};
+    std::vector<std::byte> of_the_point;
+    cbor::schema::encode(of_the_point, tagged_point{3, 4});
+    const auto of_the_tagged_aggregate = cbor::schema::decode(of_the_point, point);
+    CHECK(of_the_tagged_aggregate.ec == cbor::errc{});
+    CHECK(point == tagged_point{3, 4});
 }

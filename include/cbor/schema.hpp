@@ -300,7 +300,7 @@ constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 }
 template <record T>
 inline constexpr bool is_a_schema_type<T> =
-    !lists_its_members<T> && every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
+    every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
@@ -774,7 +774,8 @@ template <class T, std::size_t... I> constexpr bool every_member_lies_in_one_wor
 
 template <class T>
 concept struct_of_whole_words =
-    std::endian::native == std::endian::little && structure<T> && std::is_trivially_copyable_v<T> &&
+    std::endian::native == std::endian::little && structure<T> && !lists_its_members<T> &&
+    std::is_trivially_copyable_v<T> &&
     sizeof(T) % bytes_of_a_word == 0 && sizeof(T) / bytes_of_a_word >= words_of_a_vector &&
     every_member_lies_in_one_word<T>(std::make_index_sequence<count_of_members<T>>{});
 
@@ -1002,7 +1003,7 @@ template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noex
         return std::tuple_size_v<T> > 0 && sizeof(T) == std::tuple_size_v<T> * sizeof(typename T::value_type) &&
                (typed_std_array<T> || every_value_is_a_run_of_bytes_in_memory<typename T::value_type>());
     else if constexpr (schema_struct_of_fixed_size<T>)
-        return std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> &&
+        return !lists_its_members<T> && std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> &&
                std::meta::bases_of(^^T, std::meta::access_context::unchecked()).empty() &&
                every_member_is_a_run_of_bytes_in_memory<T>(std::make_index_sequence<count_of_members<T>>{});
     else

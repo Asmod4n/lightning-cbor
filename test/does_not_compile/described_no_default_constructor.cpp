@@ -12,7 +12,7 @@ struct record {
     std::uint8_t own = 0;
     explicit record(std::uint8_t value) : own{value} {}
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, cbor::tag{2001}, own);
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001, own);
 
 bool use(std::vector<std::byte> &encoded, record &value)
 {
