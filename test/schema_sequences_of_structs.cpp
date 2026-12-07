@@ -9,6 +9,10 @@
 #include <limits>
 #include <ranges>
 #include <span>
+#if __has_include(<stdfloat>)
+#include <stdfloat>
+#endif
+#include <variant>
 #include <vector>
 
 // encode writes the structs of a sequence in more than one way: one store for each member, or one shuffle of
@@ -83,6 +87,41 @@ struct with_default_values {
     bool operator==(const with_default_values &) const = default;
 };
 
+enum class wide_flag : std::uint64_t { none = 0, all = 0xffffffffffffffffULL };
+
+// A nested struct whose tag head has five bytes.
+struct with_a_long_tag {
+    static constexpr cbor::tag tag{70000};
+    std::int16_t depth;
+    bool operator==(const with_a_long_tag &) const = default;
+};
+
+// The kinds of members that the other types do not hold: a std::array of structs, a std::array of bool, a
+// std::monostate, an enumeration over 64 bits, and a float of 16 bits where the compiler has one.
+struct of_rare_kinds {
+    static constexpr cbor::tag tag{2107};
+    std::array<with_a_long_tag, 2> nested;
+    std::array<bool, 3> flags;
+    std::monostate nothing;
+    wide_flag flag;
+#if defined(__STDCPP_FLOAT16_T__)
+    std::float16_t half;
+#endif
+    std::int8_t last;
+    bool operator==(const of_rare_kinds &) const = default;
+};
+
+// An item of 64 bytes: the greatest that one wide vector holds.
+struct of_64_bytes_on_the_wire {
+    static constexpr cbor::tag tag{2108};
+    std::array<std::uint64_t, 5> wide;
+    std::int64_t stamp;
+    std::uint32_t count;
+    bool on;
+    std::nullptr_t nothing;
+    bool operator==(const of_64_bytes_on_the_wire &) const = default;
+};
+
 template <class E> struct in_a_vector {
     static constexpr cbor::tag tag{2110};
     std::vector<E> elements;
@@ -132,6 +171,28 @@ template <> with_default_values element_number<with_default_values>(std::size_t 
             odd ? 0.0 : 2.0,
             std::chrono::sys_seconds{std::chrono::seconds{odd ? 86400 : -86400}}};
 }
+template <> of_rare_kinds element_number<of_rare_kinds>(std::size_t i)
+{
+    const bool odd = i % 2 == 1;
+    return {{{{static_cast<std::int16_t>(odd ? -32768 : 32767)}, {static_cast<std::int16_t>(i)}}},
+            {odd, !odd, i % 3 == 0},
+            std::monostate{},
+            odd ? wide_flag::all : wide_flag::none,
+#if defined(__STDCPP_FLOAT16_T__)
+            static_cast<std::float16_t>(odd ? -1.5F : 0.25F),
+#endif
+            static_cast<std::int8_t>(odd ? -128 : 127)};
+}
+template <> of_64_bytes_on_the_wire element_number<of_64_bytes_on_the_wire>(std::size_t i)
+{
+    const bool odd = i % 2 == 1;
+    const std::uint64_t greatest = std::numeric_limits<std::uint64_t>::max();
+    return {{greatest - i, i, greatest / 3, i * 0x0101010101010101ULL, 1},
+            odd ? std::numeric_limits<std::int64_t>::min() + static_cast<std::int64_t>(i) : static_cast<std::int64_t>(i),
+            static_cast<std::uint32_t>(0xfffffff0U + i % 16),
+            odd,
+            nullptr};
+}
 template <> with_a_date element_number<with_a_date>(std::size_t i)
 {
     return {std::chrono::year{2026} / std::chrono::December / std::chrono::day{static_cast<unsigned>(1 + i % 28)},
@@ -160,7 +221,8 @@ constexpr std::array<std::size_t, 13> counts{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 6
 } // namespace
 
 TEST_CASE_TEMPLATE("a vector of structs is decoded to the values that were encoded", E, of_every_kind, wider_in_memory,
-                   wider_on_the_wire, with_a_date, with_default_values)
+                   wider_on_the_wire, with_a_date, with_default_values, of_rare_kinds,
+                   of_64_bytes_on_the_wire)
 {
     for (const std::size_t count : counts) {
         const in_a_vector<E> written{elements_up_to<E>(count)};
@@ -176,7 +238,8 @@ TEST_CASE_TEMPLATE("a vector of structs is decoded to the values that were encod
 // A sequence of one element has no room for a wide load or a wide store, so its element is written member by
 // member. The bytes of each element of a longer sequence are the bytes of that element when it stands alone.
 TEST_CASE_TEMPLATE("each element of a vector has the bytes it has alone", E, of_every_kind, wider_in_memory,
-                   wider_on_the_wire, with_a_date, with_default_values)
+                   wider_on_the_wire, with_a_date, with_default_values, of_rare_kinds,
+                   of_64_bytes_on_the_wire)
 {
     const std::size_t size_of_one =
         encoded(in_a_vector<E>{elements_up_to<E>(2)}).size() - encoded(in_a_vector<E>{elements_up_to<E>(1)}).size();
@@ -194,7 +257,8 @@ TEST_CASE_TEMPLATE("each element of a vector has the bytes it has alone", E, of_
     }
 }
 
-TEST_CASE_TEMPLATE("a span of structs has the bytes of the vector", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+TEST_CASE_TEMPLATE("a span of structs has the bytes of the vector", E, of_every_kind, wider_in_memory, wider_on_the_wire,
+                   of_rare_kinds, of_64_bytes_on_the_wire)
 {
     for (const std::size_t count : counts) {
         const std::vector<E> elements = elements_up_to<E>(count);
@@ -204,7 +268,8 @@ TEST_CASE_TEMPLATE("a span of structs has the bytes of the vector", E, of_every_
 }
 
 // The room of a span is exact: encode writes the item and no byte behind it.
-TEST_CASE_TEMPLATE("encode into a span writes no byte behind the item", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+TEST_CASE_TEMPLATE("encode into a span writes no byte behind the item", E, of_every_kind, wider_in_memory, wider_on_the_wire,
+                   of_rare_kinds, of_64_bytes_on_the_wire)
 {
     constexpr std::byte untouched{0xa5};
     constexpr std::size_t bytes_behind = 80;
@@ -243,7 +308,7 @@ template <class T> auto read_with(reader which, const std::vector<std::byte> &by
 // what the same change gives there: the same refusal with the same error at the same place of the struct, or the
 // same value. So a wide read accepts nothing that the read of one struct refuses, and gives no other value.
 TEST_CASE_TEMPLATE("a changed bit of a struct in a vector is read as in a vector of that struct alone", E, of_every_kind,
-                   wider_in_memory, wider_on_the_wire, with_default_values)
+                   wider_in_memory, wider_on_the_wire, with_default_values, of_rare_kinds, of_64_bytes_on_the_wire)
 {
     const std::vector<E> elements = elements_up_to<E>(count_of_the_changed_vector);
     const std::vector<std::byte> together = encoded(in_a_vector<E>{elements});
@@ -285,7 +350,8 @@ TEST_CASE_TEMPLATE("a changed bit of a struct in a vector is read as in a vector
 }
 
 // A message that ends inside its structs is refused by every reader, and no reader reads behind its end.
-TEST_CASE_TEMPLATE("a vector of structs that is cut short is refused", E, of_every_kind, wider_in_memory, wider_on_the_wire)
+TEST_CASE_TEMPLATE("a vector of structs that is cut short is refused", E, of_every_kind, wider_in_memory, wider_on_the_wire,
+                   of_rare_kinds, of_64_bytes_on_the_wire)
 {
     const std::vector<std::byte> whole = encoded(in_a_vector<E>{elements_up_to<E>(count_of_the_changed_vector)});
     for (const reader which : {reader::decode, reader::unverified_decode}) {
@@ -297,4 +363,13 @@ TEST_CASE_TEMPLATE("a vector of structs that is cut short is refused", E, of_eve
             CHECK_FALSE(read_with(which, cut, read));
         }
     }
+}
+
+// The item of this type has the size of the widest vector, so a wide read and a wide store take it whole.
+TEST_CASE("the item of the widest struct has 64 bytes")
+{
+    constexpr std::size_t bytes_of_the_widest_vector = 64;
+    CHECK(encoded(in_a_vector<of_64_bytes_on_the_wire>{elements_up_to<of_64_bytes_on_the_wire>(2)}).size() -
+              encoded(in_a_vector<of_64_bytes_on_the_wire>{elements_up_to<of_64_bytes_on_the_wire>(1)}).size() ==
+          bytes_of_the_widest_vector);
 }
