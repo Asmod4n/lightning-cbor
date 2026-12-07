@@ -5,6 +5,7 @@
 #define CBOR_CORE_HPP
 
 #include "error.hpp"
+#include "rfc3629.hpp"
 #include "rfc8949.hpp"
 
 #include <algorithm>
@@ -216,6 +217,9 @@ concept unsigned_integer =
     !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> && !std::same_as<T, char16_t> &&
     !std::same_as<T, char32_t>;
 
+template <class T>
+concept character = std::same_as<T, char8_t> || std::same_as<T, char16_t> || std::same_as<T, char32_t>;
+
 template <class T> inline constexpr bool is_a_copied_text_string = false;
 template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char, Traits, A>> = true;
@@ -418,7 +422,7 @@ template <class K, class H, class E, class A> inline constexpr bool is_a_set<std
 
 template <class E>
 concept item_that_is_no_number_and_no_byte =
-    (!std::is_arithmetic_v<E> || integer_of_128_bits<E>) && !std::same_as<E, std::byte>;
+    (!std::is_arithmetic_v<E> || integer_of_128_bits<E> || character<E>) && !std::same_as<E, std::byte>;
 
 template <class T>
 concept array = is_a_vector<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
@@ -529,7 +533,7 @@ template <class T>
 concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item = scalar<T> || string<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+concept data_item = scalar<T> || character<T> || string<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
                     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
@@ -648,6 +652,10 @@ template <signed_integer T> constexpr bool takes(const head &found) noexcept
 template <string T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type_of<T>;
+}
+template <character T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::text_string;
 }
 template <boolean T> constexpr bool takes(const head &found) noexcept
 {
@@ -775,7 +783,7 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 #endif
 }
 
-inline constexpr const char *text_is_not_utf8 = "cbor: a std::u8string holds a text that is not UTF-8";
+inline constexpr const char *text_is_not_utf8 = "cbor: a text or a character is not UTF-8";
 inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
 inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
 
@@ -1218,6 +1226,76 @@ template <byte B, string T> constexpr void assign_string(T &value, std::span<con
             value.assign(same_bytes.begin(), same_bytes.end());
         }
     }
+}
+
+constexpr std::size_t count_of_octets_of(char32_t scalar_value) noexcept
+{
+    return std::size_t{1} + static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_one_octet) +
+           static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_two_octets) +
+           static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_three_octets);
+}
+
+constexpr bool is_a_unicode_scalar_value(char32_t value) noexcept
+{
+    return value <= rfc3629::last_character_of_four_octets &&
+           (value < rfc3629::first_surrogate || value > rfc3629::last_surrogate);
+}
+
+template <character T>
+inline constexpr std::size_t most_octets_of_one =
+    std::same_as<T, char8_t>    ? count_of_octets_of(rfc3629::last_character_of_one_octet)
+    : std::same_as<T, char16_t> ? count_of_octets_of(rfc3629::last_character_of_three_octets)
+                                : rfc3629::most_octets_of_a_character;
+
+struct character_and_its_octets {
+    char32_t scalar_value;
+    std::size_t count_of_octets;
+};
+
+// The first character of `content` by the grammar of RFC 3629, section 4. A count of zero says that the
+// content does not start with a character.
+template <byte B> constexpr character_and_its_octets first_character_of(std::span<const B> content) noexcept
+{
+    if (content.empty()) [[unlikely]]
+        return {};
+    const std::uint8_t first = to_uint8(content.front());
+    const std::size_t count = first < rfc3629::tail_octet             ? 1
+                              : first < rfc3629::first_octet_of_two   ? 0
+                              : first < rfc3629::first_octet_of_three ? 2
+                              : first < rfc3629::first_octet_of_four  ? 3
+                              : first < rfc3629::first_octet_of_none  ? 4
+                                                                      : 0;
+    if (count == 0 || count > content.size()) [[unlikely]]
+        return {};
+    const std::uint8_t bits_of_the_first_octet =
+        count == 1 ? first : static_cast<std::uint8_t>(first & (rfc3629::bits_of_a_tail_octet >> (count - 1)));
+    char32_t scalar_value = bits_of_the_first_octet;
+    for (const B octet : content.first(count).subspan(1)) {
+        const std::uint8_t tail = to_uint8(octet);
+        if ((tail & ~rfc3629::bits_of_a_tail_octet) != rfc3629::tail_octet) [[unlikely]]
+            return {};
+        scalar_value = (scalar_value << rfc3629::count_of_bits_of_a_tail_octet) |
+                       static_cast<char32_t>(tail & rfc3629::bits_of_a_tail_octet);
+    }
+    if (!is_a_unicode_scalar_value(scalar_value) || count_of_octets_of(scalar_value) != count) [[unlikely]]
+        return {};
+    return {scalar_value, count};
+}
+
+template <byte B, character T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> after_the_head = read_head(std::move(at), found);
+    if (!after_the_head || !takes<T>(found) || found.argument > most_octets_of_one<T>) [[unlikely]]
+        return {};
+    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    if (!content.rest) [[unlikely]]
+        return {};
+    const character_and_its_octets first = first_character_of(content.front);
+    if (first.count_of_octets == 0 || first.count_of_octets != content.front.size()) [[unlikely]]
+        return {};
+    value = static_cast<T>(first.scalar_value);
+    return std::move(content.rest);
 }
 
 #if defined(WITH_UTF8CHECKS)
@@ -2104,6 +2182,19 @@ template <data_item T, byte B>
                 return find_the_error_inside<typename T::mapped_type>(encoded, place_of_the_value);
         }
         return {place_of_the_head, errc::not_well_formed};
+    } else if constexpr (character<T>) {
+        const front_and_rest<B> content = split_at(std::move(next), found.argument);
+        if (!content.rest)
+            return {encoded.size(), errc::unexpected_end};
+        if (content.front.size() > rfc3629::most_octets_of_a_character)
+            return {place_of_the_head, errc::value_out_of_range};
+        for (std::span<const B> left = content.front; !left.empty();) {
+            const character_and_its_octets first = first_character_of(left);
+            if (first.count_of_octets == 0)
+                return {place_of_the_head, errc::invalid_utf8};
+            left = left.subspan(first.count_of_octets);
+        }
+        return {place_of_the_head, errc::value_out_of_range};
     } else if constexpr (string<T>) {
         if (!split_at(std::move(next), found.argument).rest)
             return {encoded.size(), errc::unexpected_end};
@@ -2654,6 +2745,27 @@ template <class S> constexpr void append(S &sink, const std::chrono::year_month_
     }
     sink.put(head_in_shortest_form(major_type::tag, tag_of_the_days_since_the_epoch).used());
     append(sink, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
+}
+
+template <class S, character T> constexpr void append(S &sink, T value)
+{
+    const auto scalar_value = static_cast<char32_t>(value);
+    const std::size_t count = count_of_octets_of(scalar_value);
+    if (!is_a_unicode_scalar_value(scalar_value) || count > most_octets_of_one<T>) [[unlikely]] {
+        sink.has_invalid_utf8 = true;
+        return;
+    }
+    std::array<std::byte, rfc3629::most_octets_of_a_character> octets{};
+    const std::array<std::uint8_t, rfc3629::most_octets_of_a_character + 1> first_octet_of{
+        0, 0, rfc3629::first_octet_of_two, rfc3629::first_octet_of_three, rfc3629::first_octet_of_four};
+    char32_t bits_left = scalar_value;
+    for (std::byte &octet : std::span{octets}.first(count).subspan(1) | std::views::reverse) {
+        octet = static_cast<std::byte>(rfc3629::tail_octet | (bits_left & rfc3629::bits_of_a_tail_octet));
+        bits_left >>= rfc3629::count_of_bits_of_a_tail_octet;
+    }
+    octets.front() = static_cast<std::byte>(first_octet_of.at(count) | bits_left);
+    sink.put(head_in_shortest_form(major_type::text_string, count).used());
+    sink.put(std::span<const std::byte>{octets}.first(count));
 }
 
 template <class S, string T> constexpr void append(S &sink, const T &value)

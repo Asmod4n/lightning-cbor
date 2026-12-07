@@ -85,6 +85,7 @@ int main(int, char **argv)
         {"undefined", gives(cbor::undefined)},
         {"text", gives(std::string{"h\xc3\xa4llo"})},
         {"text_as_view", gives(std::string_view{"h\xc3\xa4llo"})},
+        {"character", gives(U'\u20ac')},
         {"bytes", gives(std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}})},
         {"bytes_into_text", is_refused_as<std::string>(cbor::errc::incorrect_type)},
         {"array_of_texts", gives(std::vector<std::string>{"a", "", "bc"})},

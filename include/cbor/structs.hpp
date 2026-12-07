@@ -571,7 +571,8 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 /// section 4.1: an integer, a length and a floating-point number in the shortest form that keeps the value. So
 /// the size of the item depends on the value; a number takes at most the bytes of its type and one more. It
 /// throws `std::invalid_argument`
-/// for a `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
+/// for a `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
+/// character, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value.
 template <byte B, std::size_t N, detail::data_item T>
 constexpr encode_result encode(std::span<B, N> destination, const T &value)
@@ -592,7 +593,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 /// Appends `value` to `destination` as one data item in the preferred serialization of RFC 8949, section 4.1:
 /// an integer, a length and a floating-point number in the shortest form that keeps the value. So the size of
 /// the item depends on the value. It throws `std::invalid_argument` for a
-/// `std::u8string` whose content is not UTF-8, for a `std::chrono::year_month_day` that is no date of the
+/// `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
+/// character, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value. After any exception, also one of the allocator,
 /// `destination` holds what it held before.
 template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
