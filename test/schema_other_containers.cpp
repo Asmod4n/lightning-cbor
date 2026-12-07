@@ -18,7 +18,6 @@ namespace
 {
 
 struct point {
-    static constexpr cbor::tag tag{2001};
     std::int16_t x;
     std::int16_t y;
     bool operator==(const point &) const = default;
@@ -26,7 +25,6 @@ struct point {
 
 // The same members in three forms: the containers that this file tests, their std::vector twins, and spans.
 struct in_vectors {
-    static constexpr cbor::tag tag{2002};
     std::vector<std::uint16_t> sizes;
     std::vector<double> weights;
     std::vector<std::string> names;
@@ -36,7 +34,6 @@ struct in_vectors {
     bool operator==(const in_vectors &) const = default;
 };
 struct in_deques_and_lists {
-    static constexpr cbor::tag tag{2002};
     std::deque<std::uint16_t> sizes;
     std::list<double> weights;
     std::deque<std::string> names;
@@ -46,7 +43,6 @@ struct in_deques_and_lists {
     bool operator==(const in_deques_and_lists &) const = default;
 };
 struct in_lists_and_deques {
-    static constexpr cbor::tag tag{2002};
     std::list<std::uint16_t> sizes;
     std::deque<double> weights;
     std::list<std::string> names;
@@ -56,7 +52,6 @@ struct in_lists_and_deques {
     bool operator==(const in_lists_and_deques &) const = default;
 };
 struct in_spans {
-    static constexpr cbor::tag tag{2002};
     std::span<const std::uint16_t> sizes;
     std::span<const double> weights;
     std::span<const std::string> names;
@@ -64,6 +59,15 @@ struct in_spans {
     std::span<const std::optional<std::uint8_t>> grades;
     std::uint8_t last;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(point, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(in_vectors, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(in_deques_and_lists, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(in_lists_and_deques, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(in_spans, 2002);
+namespace
+{
 
 in_vectors some_vectors()
 {
@@ -97,45 +101,45 @@ template <class T> struct allocator_that_gives_nothing {
     bool operator==(const allocator_that_gives_nothing &) const = default;
 };
 struct holds_a_list_that_cannot_grow {
-    static constexpr cbor::tag tag{2003};
     std::list<std::uint16_t, allocator_that_gives_nothing<std::uint16_t>> numbers;
     std::list<point, allocator_that_gives_nothing<point>> points;
     std::list<std::string, allocator_that_gives_nothing<std::string>> names;
 };
 struct holds_three_vectors {
-    static constexpr cbor::tag tag{2003};
     std::vector<std::uint16_t> numbers;
     std::vector<point> points;
     std::vector<std::string> names;
 };
 
 struct of_floats {
-    static constexpr cbor::tag tag{2005};
     std::vector<float> numbers;
 };
 struct of_doubles_in_a_deque {
-    static constexpr cbor::tag tag{2005};
     std::deque<double> numbers;
 };
 struct copied {
-    static constexpr cbor::tag tag{2006};
     std::vector<std::byte> bytes;
 };
 struct viewed {
-    static constexpr cbor::tag tag{2006};
     std::span<const std::byte> bytes;
 };
 
 struct tuple_behind_vectors {
-    static constexpr cbor::tag tag{2004};
     std::tuple<std::vector<point>, std::vector<std::uint16_t>, std::vector<std::string>, std::uint32_t> all;
 };
 struct tuple_behind_deques_and_lists {
-    static constexpr cbor::tag tag{2004};
     std::tuple<std::deque<point>, std::list<std::uint16_t>, std::list<std::string>, std::uint32_t> all;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_list_that_cannot_grow, 2003);
+CBOR_DEFINE_TYPE_MEMBERS(holds_three_vectors, 2003);
+CBOR_DEFINE_TYPE_MEMBERS(of_floats, 2005);
+CBOR_DEFINE_TYPE_MEMBERS(of_doubles_in_a_deque, 2005);
+CBOR_DEFINE_TYPE_MEMBERS(copied, 2006);
+CBOR_DEFINE_TYPE_MEMBERS(viewed, 2006);
+CBOR_DEFINE_TYPE_MEMBERS(tuple_behind_vectors, 2004);
+CBOR_DEFINE_TYPE_MEMBERS(tuple_behind_deques_and_lists, 2004);
 
 // The owner decided that the wire form does not depend on the C++ container. So a struct with a std::deque, a
 // std::list or a std::span gives the bytes of the same struct with a std::vector, and each reads what the other

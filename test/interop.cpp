@@ -30,45 +30,38 @@ namespace
 {
 
 struct inner {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t a;
     std::int8_t b;
     bool c;
 };
 struct outer {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     inner in;
     double price;
     std::int64_t big;
 };
 struct named {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string_view name;
     bool ok;
 };
 
 struct wheel {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t diameter;
     float air_pressure;
 };
 struct car {
-    static constexpr cbor::tag tag{2001};
     std::string make;
     std::uint8_t seats;
     std::vector<wheel> wheels;
 };
 struct lot {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::vector<car> cars;
     std::vector<std::string> notes;
 };
 
 struct holds_more_types {
-    static constexpr cbor::tag tag{2001};
     std::array<std::uint16_t, 2> numbers;
     std::nullptr_t nothing;
     std::vector<std::byte> bytes;
@@ -76,7 +69,6 @@ struct holds_more_types {
 };
 
 struct holds_optional_variant_and_map {
-    static constexpr cbor::tag tag{2001};
     std::optional<std::string> absent;
     std::optional<std::string> present;
     std::variant<std::uint8_t, std::string> choice;
@@ -84,18 +76,15 @@ struct holds_optional_variant_and_map {
 };
 
 struct holds_a_pair_and_a_tuple {
-    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
     std::tuple<std::string, bool, std::string> mixed;
 };
 
 struct tagged_point {
-    static constexpr cbor::tag tag{1703};
     std::uint16_t x;
     std::uint16_t y;
 };
 struct holds_tags {
-    static constexpr cbor::tag tag{2001};
     tagged_point point;
     std::chrono::year_month_day day;
     std::set<std::uint16_t> numbers;
@@ -103,6 +92,22 @@ struct holds_tags {
 
 // Every struct of cbor::schema stands behind its tag. With its tag handler set to ignore, the other library
 // gives the content of each tagged item.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(inner, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(outer, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(named, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(wheel, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(car, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(lot, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_more_types, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_optional_variant_and_map, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_pair_and_a_tuple, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(tagged_point, 1703);
+CBOR_DEFINE_TYPE_MEMBERS(holds_tags, 2001);
+namespace
+{
+
 nlohmann::json read_by_the_other_library(const std::vector<std::uint8_t> &encoded)
 {
     return nlohmann::json::from_cbor(encoded, true, true, nlohmann::json::cbor_tag_handler_t::ignore);
@@ -203,7 +208,6 @@ namespace
 {
 
 template <class E> struct holds_a_typed_array {
-    static constexpr cbor::tag tag{2001};
     std::vector<E> values;
 };
 
@@ -219,6 +223,9 @@ template <class E> std::uint64_t the_tag_that_the_other_library_reads()
 }
 
 }
+template <class E> struct cbor::describe_members<holds_a_typed_array<E>> {
+    static constexpr std::uint64_t tag_number{2001};
+};
 
 // The tag of each element type, as the table of RFC 8746 section 4 lists it for little endian (one byte has
 // one tag only). The expectation is written from the RFC and not from the library.

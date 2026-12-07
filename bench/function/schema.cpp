@@ -23,7 +23,6 @@ namespace
 {
 
 struct record {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -31,6 +30,11 @@ struct record {
     std::uint16_t kind;
     std::int64_t stamp;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+namespace
+{
 
 constexpr std::uint32_t step_of_the_id = 7919;
 constexpr std::uint16_t kinds = 9;

@@ -21,11 +21,11 @@ namespace schema_times
 
 using time_of_nanoseconds = std::chrono::sys_time<std::chrono::nanoseconds>;
 struct record {
-    static constexpr cbor::tag tag{2001};
     std::vector<time_of_nanoseconds> times;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(schema_times::record, 2001);
 
 namespace
 {

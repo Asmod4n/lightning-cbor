@@ -18,13 +18,11 @@ namespace
 {
 
 struct wheel {
-    static constexpr cbor::tag tag{3001};
     std::uint16_t diameter;
     bool snow;
     bool operator==(const wheel &) const = default;
 };
 struct car {
-    static constexpr cbor::tag tag{3002};
     std::string make;
     std::vector<wheel> wheels;
     std::vector<std::uint16_t> sizes;
@@ -33,7 +31,6 @@ struct car {
     bool operator==(const car &) const = default;
 };
 struct lot {
-    static constexpr cbor::tag tag{3003};
     std::vector<car> cars;
     std::array<std::uint8_t, 3> ids;
     std::array<wheel, 2> spare;
@@ -41,9 +38,16 @@ struct lot {
     bool operator==(const lot &) const = default;
 };
 struct one_number {
-    static constexpr cbor::tag tag{3004};
     std::uint32_t number;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(wheel, 3001);
+CBOR_DEFINE_TYPE_MEMBERS(car, 3002);
+CBOR_DEFINE_TYPE_MEMBERS(lot, 3003);
+CBOR_DEFINE_TYPE_MEMBERS(one_number, 3004);
+namespace
+{
 
 const lot a_lot{{{"alpha", {{16, false}, {17, true}}, {1, 2, 3}, 4, 1100},
                  {"be", {}, {}, std::nullopt, 2200},
@@ -85,18 +89,23 @@ struct counts_the_numbers {
 };
 
 struct row {
-    static constexpr cbor::tag tag{3005};
     std::string name;
     std::uint32_t number;
 };
 struct rows {
-    static constexpr cbor::tag tag{3006};
     std::vector<row> all;
 };
 
 // The compiler runs a walk at compile time. No cut of the bytes reads outside of them: a cut gives an error,
 // or the walk ended before the cut and gave every number; the numbers before an error are a prefix. The
 // struct is small, so that the compiler follows every cut within its limit of steps.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(row, 3005);
+CBOR_DEFINE_TYPE_MEMBERS(rows, 3006);
+namespace
+{
+
 constexpr bool a_walk_gives_each_number_and_a_prefix_at_every_cut()
 {
     std::vector<std::byte> encoded;

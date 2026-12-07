@@ -36,7 +36,6 @@ namespace
 {
 
 struct inner {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t a;
     std::int8_t b;
     bool c;
@@ -44,7 +43,6 @@ struct inner {
 };
 
 struct outer {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     inner in;
     double price;
@@ -53,6 +51,12 @@ struct outer {
     std::uint8_t small;
     constexpr bool operator==(const outer &) const = default;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(inner, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(outer, 2001);
+namespace
+{
 
 constexpr outer one_value{70000, {65535, -128, true}, 1.5, std::numeric_limits<std::int64_t>::min(), -0.25F, 255};
 
@@ -81,7 +85,6 @@ constexpr bool a_struct_comes_back_and_every_cut_fails_in_both_modes()
 constexpr std::size_t size_of_the_tag_head = 3;
 
 template <class T> struct one_member {
-    static constexpr cbor::tag tag{2001};
     T value;
 };
 
@@ -103,27 +106,23 @@ template <class T> constexpr bool the_bounds_of_the_type_come_back()
            the_value_comes_back(T{0}) && (std::is_unsigned_v<T> || the_value_comes_back(static_cast<T>(-1)));
 }
 struct nothing {
-    static constexpr cbor::tag tag{2001};
     constexpr bool operator==(const nothing &) const = default;
 };
 
 // A head of an array holds its count in one byte up to 23 members and in two bytes from 24, so these two
 // structs stand on the two sides of the place where every offset moves by one.
 struct with_23 {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20,
         m21, m22, m23;
     constexpr bool operator==(const with_23 &) const = default;
 };
 struct with_24 {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20,
         m21, m22, m23;
     bool last;
     constexpr bool operator==(const with_24 &) const = default;
 };
 struct around_the_border {
-    static constexpr cbor::tag tag{2001};
     with_23 before;
     with_24 after;
     std::int16_t end;
@@ -131,44 +130,48 @@ struct around_the_border {
 };
 
 struct holds_a_uint32 {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t value;
     std::uint8_t after;
 };
 struct holds_a_float {
-    static constexpr cbor::tag tag{2001};
     float value;
     std::uint8_t after;
 };
 struct holds_a_uint8 {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t value;
 };
 struct holds_an_int8 {
-    static constexpr cbor::tag tag{2001};
     std::int8_t value;
 };
 
 }
+template <class T> struct cbor::describe_members<one_member<T>> {
+    static constexpr std::uint64_t tag_number{2001};
+};
+CBOR_DEFINE_TYPE_MEMBERS(nothing, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(with_23, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(with_24, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(around_the_border, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_uint32, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_float, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_uint8, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_an_int8, 2001);
 namespace
 {
 
 struct wheel {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t diameter;
     float air_pressure;
     bool snow_tires;
     constexpr bool operator==(const wheel &) const = default;
 };
 struct engine {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t horsepower;
     std::uint32_t cc;
     bool uses_gas;
     constexpr bool operator==(const engine &) const = default;
 };
 struct car {
-    static constexpr cbor::tag tag{2001};
     std::string make;
     std::uint8_t seats;
     std::vector<wheel> wheels;
@@ -178,7 +181,6 @@ struct car {
     constexpr bool operator==(const car &) const = default;
 };
 struct lot {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::vector<car> cars;
     std::vector<std::string> notes;
@@ -186,6 +188,14 @@ struct lot {
     bool is_open;
     constexpr bool operator==(const lot &) const = default;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(wheel, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(engine, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(car, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(lot, 2001);
+namespace
+{
 
 constexpr lot a_lot()
 {
@@ -224,30 +234,25 @@ template <class T> constexpr bool the_struct_comes_back_and_every_cut_fails_in_b
 }
 
 struct two_texts {
-    static constexpr cbor::tag tag{2001};
     std::string first;
     std::string second;
     constexpr bool operator==(const two_texts &) const = default;
 };
 struct holds_numbers {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::uint16_t> numbers;
     constexpr bool operator==(const holds_numbers &) const = default;
 };
 struct holds_texts {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t before;
     std::vector<std::string> texts;
     constexpr bool operator==(const holds_texts &) const = default;
 };
 struct holds_wheels {
-    static constexpr cbor::tag tag{2001};
     std::vector<wheel> wheels;
     engine motor;
     constexpr bool operator==(const holds_wheels &) const = default;
 };
 struct holds_a_struct_with_a_text {
-    static constexpr cbor::tag tag{2001};
     two_texts texts;
     std::int16_t after;
     constexpr bool operator==(const holds_a_struct_with_a_text &) const = default;
@@ -256,6 +261,16 @@ struct holds_a_struct_with_a_text {
 // A read of one member gives the value that the full decode gives, for a member at each depth, and it reads
 // with no decode of the other members. The compiler runs it, so no read leaves the bytes. The bytes are chars,
 // because the compiler makes a std::string_view only from chars.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(two_texts, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_numbers, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_texts, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_wheels, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_struct_with_a_text, 2001);
+namespace
+{
+
 constexpr bool a_path_reads_what_the_decode_reads()
 {
     const lot value = a_lot();
@@ -287,19 +302,24 @@ constexpr bool a_path_reads_what_the_decode_reads()
            second == value.cars[1] && wheels == value.cars[0].wheels && cc_trusted == value.cars[0].motor.cc && snow;
 }
 struct holds_bytes {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> value;
 };
 struct holds_a_text {
-    static constexpr cbor::tag tag{2001};
     std::string value;
 };
 struct holds_a_view {
-    static constexpr cbor::tag tag{2001};
     std::string_view value;
 };
 
 // The count of bytes of an item of four more bytes: the head of a text, of an array, and an entry of a table.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(holds_bytes, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_text, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_view, 2001);
+namespace
+{
+
 constexpr std::size_t size_of_a_count = 5;
 
 }
@@ -307,13 +327,11 @@ namespace
 {
 
 struct point {
-    static constexpr cbor::tag tag{2001};
     std::int16_t x;
     std::int16_t y;
     constexpr bool operator==(const point &) const = default;
 };
 struct holds_fixed_arrays {
-    static constexpr cbor::tag tag{2001};
     std::array<std::uint8_t, 3> small;
     std::array<point, 2> points;
     std::array<std::array<float, 2>, 2> grid;
@@ -324,38 +342,44 @@ struct holds_fixed_arrays {
     constexpr bool operator==(const holds_fixed_arrays &) const = default;
 };
 struct holds_byte_strings {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> copied;
     std::uint8_t between;
     std::vector<std::byte> empty;
     constexpr bool operator==(const holds_byte_strings &) const = default;
 };
 struct holds_a_view_of_bytes {
-    static constexpr cbor::tag tag{2001};
     std::span<const std::byte> viewed;
     std::uint8_t between;
     std::span<const std::byte> empty;
 };
 struct holds_nested_containers {
-    static constexpr cbor::tag tag{2001};
     std::array<std::string, 2> names;
     std::vector<std::vector<std::uint16_t>> rows;
     std::vector<std::array<std::uint8_t, 2>> pairs;
     constexpr bool operator==(const holds_nested_containers &) const = default;
 };
 struct holds_two_texts_in_an_array {
-    static constexpr cbor::tag tag{2001};
     std::array<std::string, 2> texts;
     constexpr bool operator==(const holds_two_texts_in_an_array &) const = default;
 };
 struct holds_texts_in_a_vector {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::string> texts;
 };
 struct holds_copied_bytes {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> value;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(point, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_fixed_arrays, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_byte_strings, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_view_of_bytes, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_nested_containers, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_two_texts_in_an_array, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_texts_in_a_vector, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_copied_bytes, 2001);
+namespace
+{
 
 constexpr std::vector<std::byte> some_bytes()
 {
@@ -402,7 +426,6 @@ enum class level : std::int16_t { low = -3, high = 3 };
 enum unscoped_with_a_type : std::uint32_t { first_of_them = 70000 };
 
 struct holds_enumerations {
-    static constexpr cbor::tag tag{2001};
     color paint;
     level height;
     unscoped_with_a_type other;
@@ -410,7 +433,6 @@ struct holds_enumerations {
     constexpr bool operator==(const holds_enumerations &) const = default;
 };
 struct holds_the_same_integers {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t paint;
     std::int16_t height;
     std::uint32_t other;
@@ -418,11 +440,12 @@ struct holds_the_same_integers {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_enumerations, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_the_same_integers, 2001);
 namespace
 {
 
 template <class E> struct holds_typed_arrays {
-    static constexpr cbor::tag tag{2001};
     std::vector<E> many;
     std::array<E, 2> two;
     std::array<E, 0> none;
@@ -440,6 +463,14 @@ template <class E> constexpr bool the_typed_arrays_come_back()
     return the_struct_comes_back_and_every_cut_fails_in_both_modes(
         holds_typed_arrays<E>{{least, greatest}, {greatest, least}, {}, 9});
 }
+
+}
+template <class E> struct cbor::describe_members<holds_typed_arrays<E>> {
+    static constexpr std::uint64_t tag_number{2001};
+};
+namespace
+{
+
 constexpr bool a_path_reads_an_element_of_a_typed_array()
 {
     holds_typed_arrays<std::int32_t> value{{-1, 70000, 3}, {4, -5}, {}, 9};
@@ -454,25 +485,24 @@ constexpr bool a_path_reads_an_element_of_a_typed_array()
            r4.ec == cbor::errc::path_not_found && outside == 0;
 }
 struct holds_floats {
-    static constexpr cbor::tag tag{2001};
     std::vector<float> values;
     constexpr bool operator==(const holds_floats &) const = default;
 };
 struct holds_bytes_of_the_same_place {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::byte> values;
 };
 struct holds_doubles {
-    static constexpr cbor::tag tag{2001};
     std::vector<double> values;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_floats, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_bytes_of_the_same_place, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_doubles, 2001);
 namespace
 {
 
 struct holds_optionals {
-    static constexpr cbor::tag tag{2001};
     std::optional<std::uint32_t> number;
     std::optional<std::string> text;
     std::optional<point> place;
@@ -483,6 +513,12 @@ struct holds_optionals {
 
 // A path goes through an optional that holds a value, also where the optional is its last member and the
 // value is no optional, and finds nothing behind an optional that is empty.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(holds_optionals, 2001);
+namespace
+{
+
 constexpr bool a_path_goes_through_an_optional()
 {
     std::vector<char> full, empty;
@@ -502,20 +538,17 @@ constexpr bool a_path_goes_through_an_optional()
            r5.ec == cbor::errc::path_not_found && no_y == 0 && r6 && !no_number;
 }
 struct holds_variants {
-    static constexpr cbor::tag tag{2001};
     std::variant<std::uint8_t, std::string, point, std::monostate> one;
     std::vector<std::variant<bool, double>> many;
     constexpr bool operator==(const holds_variants &) const = default;
 };
 struct holds_a_variant_of_two {
-    static constexpr cbor::tag tag{2001};
     std::variant<std::uint8_t, std::string> one;
     std::vector<std::variant<bool, double>> many;
     constexpr bool operator==(const holds_a_variant_of_two &) const = default;
 };
 
 struct holds_maps {
-    static constexpr cbor::tag tag{2001};
     std::map<std::uint16_t, point> fixed;
     std::map<std::string, std::vector<std::string>> dynamic;
     std::unordered_map<std::uint32_t, std::string> hashed;
@@ -523,22 +556,24 @@ struct holds_maps {
     bool operator==(const holds_maps &) const = default;
 };
 struct holds_a_fixed_map {
-    static constexpr cbor::tag tag{2001};
     std::map<std::uint16_t, std::uint16_t> pairs;
     bool operator==(const holds_a_fixed_map &) const = default;
 };
 struct holds_a_dynamic_map {
-    static constexpr cbor::tag tag{2001};
     std::map<std::string, std::uint16_t> pairs;
     bool operator==(const holds_a_dynamic_map &) const = default;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_variants, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_variant_of_two, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_maps, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_fixed_map, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_dynamic_map, 2001);
 namespace
 {
 
 struct holds_tuples {
-    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
     std::tuple<std::string, std::int8_t, std::vector<std::uint16_t>, std::string, double> mixed;
     std::pair<std::uint8_t, bool> fixed;
@@ -547,14 +582,19 @@ struct holds_tuples {
     constexpr bool operator==(const holds_tuples &) const = default;
 };
 struct holds_a_pair {
-    static constexpr cbor::tag tag{2001};
     std::pair<std::uint16_t, std::string> named;
 };
 struct holds_a_tuple_of_three {
-    static constexpr cbor::tag tag{2001};
     std::tuple<std::uint16_t, std::string, std::uint8_t> named;
     constexpr bool operator==(const holds_a_tuple_of_three &) const = default;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(holds_tuples, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_pair, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_tuple_of_three, 2001);
+namespace
+{
 
 constexpr holds_tuples some_tuples()
 {
@@ -586,7 +626,6 @@ namespace
 {
 
 struct holds_a_tuple_with_every_kind {
-    static constexpr cbor::tag tag{2001};
     std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
                std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
                std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>, std::uint16_t>
@@ -595,24 +634,22 @@ struct holds_a_tuple_with_every_kind {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_tuple_with_every_kind, 2001);
 namespace
 {
 
 struct tagged_point {
-    static constexpr cbor::tag tag{1703};
     std::int16_t x;
     std::int16_t y;
     constexpr bool operator==(const tagged_point &) const = default;
 };
 // The head of this tag has five bytes, where the head of the tag above has three.
 struct tagged_with_a_text {
-    static constexpr cbor::tag tag{70000};
     std::string name;
     std::uint8_t after;
     constexpr bool operator==(const tagged_with_a_text &) const = default;
 };
 struct holds_tagged_structs {
-    static constexpr cbor::tag tag{2001};
     tagged_point point;
     tagged_with_a_text named;
     std::vector<tagged_point> points;
@@ -620,39 +657,46 @@ struct holds_tagged_structs {
     constexpr bool operator==(const holds_tagged_structs &) const = default;
 };
 struct holds_tagged_items {
-    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1705, std::uint32_t> number;
     cbor::tagged_item<4294967296, std::string> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_tagged_items &) const = default;
 };
 struct holds_another_tagged_item {
-    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1707, std::uint32_t> number;
     cbor::tagged_item<4294967296, std::string> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_another_tagged_item &) const = default;
 };
 struct holds_a_time_and_a_date {
-    static constexpr cbor::tag tag{2001};
     std::chrono::sys_seconds when;
     std::chrono::year_month_day day;
     std::uint8_t after;
     constexpr bool operator==(const holds_a_time_and_a_date &) const = default;
 };
 struct holds_a_date {
-    static constexpr cbor::tag tag{2001};
     std::chrono::year_month_day day;
 };
 struct holds_an_int32 {
-    static constexpr cbor::tag tag{2001};
     cbor::tagged_item<1705, std::int32_t> number;
 };
 struct holds_a_date_and_a_text {
-    static constexpr cbor::tag tag{2001};
     std::string text;
     std::chrono::year_month_day day;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(tagged_point, 1703);
+CBOR_DEFINE_TYPE_MEMBERS(tagged_with_a_text, 70000);
+CBOR_DEFINE_TYPE_MEMBERS(holds_tagged_structs, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_tagged_items, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_another_tagged_item, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_time_and_a_date, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_date, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_an_int32, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_date_and_a_text, 2001);
+namespace
+{
 
 constexpr std::chrono::year_month_day a_date(int year, unsigned month, unsigned day)
 {
@@ -690,7 +734,6 @@ namespace
 {
 
 struct holds_containers_for_an_index {
-    static constexpr cbor::tag tag{2001};
     std::vector<car> cars;
     std::vector<std::uint16_t> numbers;
     std::array<std::int32_t, 3> three;
@@ -698,6 +741,11 @@ struct holds_containers_for_an_index {
     std::vector<std::vector<std::string>> rows;
     constexpr bool operator==(const holds_containers_for_an_index &) const = default;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(holds_containers_for_an_index, 2001);
+namespace
+{
 
 constexpr holds_containers_for_an_index some_containers()
 {
@@ -763,7 +811,6 @@ namespace
 {
 
 struct holds_sets {
-    static constexpr cbor::tag tag{2001};
     std::set<std::uint16_t> numbers;
     std::set<std::string> texts;
     std::unordered_set<std::int32_t> hashed;
@@ -772,32 +819,32 @@ struct holds_sets {
     bool operator==(const holds_sets &) const = default;
 };
 struct holds_a_set_of_numbers {
-    static constexpr cbor::tag tag{2001};
     std::set<std::uint16_t> numbers;
     bool operator==(const holds_a_set_of_numbers &) const = default;
 };
 struct holds_a_set_of_texts {
-    static constexpr cbor::tag tag{2001};
     std::set<std::string> texts;
     bool operator==(const holds_a_set_of_texts &) const = default;
 };
 struct holds_an_array_of_items {
-    static constexpr cbor::tag tag{2001};
     std::vector<color> numbers;
 };
 // The same tag as the struct above, so that only the tag of the set tells the two apart.
 struct holds_a_set_of_colors {
-    static constexpr cbor::tag tag{2001};
     std::set<color> numbers;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_sets, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_numbers, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_texts, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_an_array_of_items, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_colors, 2001);
 #if defined(__STDCPP_FLOAT16_T__)
 namespace
 {
 
 struct holds_half_precision {
-    static constexpr cbor::tag tag{2001};
     std::float16_t one;
     std::vector<std::float16_t> many;
     std::array<std::float16_t, 2> two;
@@ -806,6 +853,7 @@ struct holds_half_precision {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(holds_half_precision, 2001);
 #endif
 namespace their
 {
@@ -816,17 +864,15 @@ struct size {
     constexpr bool operator==(const size &) const = default;
 };
 }
-template <> inline constexpr cbor::tag cbor::tag_of<their::size>{1703};
+CBOR_DEFINE_TYPE_MEMBERS(their::size, 1703);
 namespace
 {
 
 struct size_with_a_member_tag {
-    static constexpr cbor::tag tag{1703};
     std::uint16_t width;
     std::uint16_t height;
 };
 struct window {
-    static constexpr cbor::tag tag{70001};
     their::size outer;
     std::vector<their::size> panes;
     std::string title;
@@ -835,5 +881,7 @@ struct window {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(size_with_a_member_tag, 1703);
+CBOR_DEFINE_TYPE_MEMBERS(window, 70001);
 
 #endif

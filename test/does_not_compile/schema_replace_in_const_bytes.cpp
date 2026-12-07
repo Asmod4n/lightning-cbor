@@ -6,9 +6,9 @@
 #include <vector>
 
 struct engine {
-    static constexpr cbor::tag tag{3401};
     std::uint32_t cc;
 };
+CBOR_DEFINE_TYPE_MEMBERS(engine, 3401);
 
 #ifdef WRONG_USE
 cbor::decode_result use(const std::vector<std::byte> &encoded)

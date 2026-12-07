@@ -39,7 +39,6 @@ struct visit {
     bool operator==(const visit &) const = default;
 };
 struct stay {
-    static constexpr cbor::tag tag{3501};
     std::uint32_t nights;
     bool operator==(const stay &) const = default;
 };
@@ -54,6 +53,12 @@ template <class T> constexpr bool the_value_comes_back(const T &value)
 }
 
 // The compiler runs the write and the read of each new type, so neither reads or writes outside of its bytes.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(stay, 3501);
+namespace
+{
+
 static_assert(the_value_comes_back(small::last) && the_value_comes_back(wide::least) && the_value_comes_back(wide::most));
 static_assert(the_value_comes_back(low) && the_value_comes_back(high));
 static_assert(the_value_comes_back(sys_seconds{std::chrono::seconds{std::numeric_limits<std::int64_t>::min()}}));

@@ -17,24 +17,20 @@ namespace
 
 // A struct of fixed size, one of dynamic size, one whose tag head has nine bytes, and one with a head of one byte.
 struct point {
-    static constexpr cbor::tag tag{3301};
     std::int32_t x;
     std::int32_t y;
     bool operator==(const point &) const = default;
 };
 struct named {
-    static constexpr cbor::tag tag{3302};
     std::string name;
     std::vector<std::uint16_t> numbers;
     bool operator==(const named &) const = default;
 };
 struct far {
-    static constexpr cbor::tag tag{std::numeric_limits<std::uint64_t>::max() - 1};
     std::uint8_t one;
     bool operator==(const far &) const = default;
 };
 struct near {
-    static constexpr cbor::tag tag{31};
     bool flag;
     bool operator==(const near &) const = default;
 };
@@ -42,7 +38,6 @@ using code = cbor::tagged_item<3303, std::uint32_t>;
 using shape = std::variant<point, named, far, near, code>;
 
 struct holder {
-    static constexpr cbor::tag tag{3304};
     std::uint8_t before;
     shape one;
     std::vector<shape> many;
@@ -53,22 +48,18 @@ struct holder {
 };
 // A variant with an alternative that is no struct and no tagged item keeps the index of the alternative.
 struct with_a_number {
-    static constexpr cbor::tag tag{3305};
     std::variant<point, std::uint32_t> either;
     bool operator==(const with_a_number &) const = default;
 };
 struct only_a_point {
-    static constexpr cbor::tag tag{3305};
     point either;
 };
 struct only_a_shape {
-    static constexpr cbor::tag tag{3305};
     shape either;
     bool operator==(const only_a_shape &) const = default;
 };
 
 struct with_two {
-    static constexpr cbor::tag tag{3305};
     std::variant<point, near> either;
 };
 
@@ -78,6 +69,19 @@ template <class T> std::vector<std::byte> encoded(const T &value)
     cbor::schema::encode(bytes, value);
     return bytes;
 }
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(point, 3301);
+CBOR_DEFINE_TYPE_MEMBERS(named, 3302);
+CBOR_DEFINE_TYPE_MEMBERS(far, std::numeric_limits<std::uint64_t>::max() - 1);
+CBOR_DEFINE_TYPE_MEMBERS(near, 31);
+CBOR_DEFINE_TYPE_MEMBERS(holder, 3304);
+CBOR_DEFINE_TYPE_MEMBERS(with_a_number, 3305);
+CBOR_DEFINE_TYPE_MEMBERS(only_a_point, 3305);
+CBOR_DEFINE_TYPE_MEMBERS(only_a_shape, 3305);
+CBOR_DEFINE_TYPE_MEMBERS(with_two, 3305);
+namespace
+{
 
 const holder a_holder{1, named{"n", {1, 2, 3}}, {point{1, -2}, code{7}, far{9}, named{"", {}}, near{true}}, point{3, 4},
                       {{2, code{8}}, {5, named{"m", {4}}}}, 2};

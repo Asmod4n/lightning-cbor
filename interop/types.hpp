@@ -37,7 +37,6 @@ struct rec {
     bool operator==(const rec &) const = default;
 };
 struct tagged_rec {
-    static constexpr cbor::tag tag{3601};
     std::uint32_t id;
     std::string name;
     bool operator==(const tagged_rec &) const = default;
@@ -55,7 +54,6 @@ struct described_rec {
 };
 CBOR_DEFINE_TYPE_MEMBERS(described_rec, 3602, id, name);
 struct other_rec {
-    static constexpr cbor::tag tag{3604};
     double weight;
     bool operator==(const other_rec &) const = default;
 };
@@ -64,13 +62,11 @@ struct outer {
     std::vector<rec> a;
 };
 struct fixed_part {
-    static constexpr cbor::tag tag{3605};
     std::uint32_t cc;
     bool turbo;
     bool operator==(const fixed_part &) const = default;
 };
 struct schema_rec {
-    static constexpr cbor::tag tag{3603};
     std::uint16_t id;
     std::string name;
     fixed_part motor;
@@ -86,7 +82,6 @@ struct schema_rec {
 };
 // The members of schema_rec in other containers: the bytes do not depend on the container.
 struct schema_rec_of_a_deque_and_a_list {
-    static constexpr cbor::tag tag{3603};
     std::uint16_t id;
     std::string name;
     fixed_part motor;
@@ -100,7 +95,6 @@ struct schema_rec_of_a_deque_and_a_list {
     std::list<std::string> tags;
 };
 struct schema_rec_of_spans {
-    static constexpr cbor::tag tag{3603};
     std::uint16_t id;
     std::string name;
     fixed_part motor;
@@ -115,7 +109,6 @@ struct schema_rec_of_spans {
 };
 // The times and durations of RFC 9581 in cbor::schema, each with a fixed width.
 struct schema_rec_of_times {
-    static constexpr cbor::tag tag{3607};
     std::chrono::sys_time<std::chrono::nanoseconds> fine;
     std::chrono::sys_time<std::chrono::milliseconds> coarse;
     std::chrono::microseconds lap;
@@ -126,6 +119,14 @@ struct known_rec {
     std::string_view body;
     std::uint16_t info;
 };
+CBOR_DEFINE_TYPE_MEMBERS(tagged_rec, 3601);
+CBOR_DEFINE_TYPE_MEMBERS(other_rec, 3604);
+CBOR_DEFINE_TYPE_MEMBERS(fixed_part, 3605);
+CBOR_DEFINE_TYPE_MEMBERS(schema_rec, 3603);
+CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_a_deque_and_a_list, 3603);
+CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_spans, 3603);
+CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_times, 3607);
+
 inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<3602, std::string>;
 using std::chrono::year, std::chrono::month, std::chrono::day;

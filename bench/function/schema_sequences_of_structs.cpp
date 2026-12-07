@@ -24,7 +24,6 @@ namespace schema_sequences_of_structs
 {
 
 struct record {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -35,13 +34,11 @@ struct record {
 };
 enum class shade : std::int16_t { dark = -300, light = 300 };
 struct place {
-    static constexpr cbor::tag tag{2002};
     std::int8_t row;
     std::int32_t column;
     bool operator==(const place &) const = default;
 };
 struct of_every_kind {
-    static constexpr cbor::tag tag{2004};
     std::int8_t small;
     shade tone;
     place where;
@@ -54,11 +51,16 @@ struct of_every_kind {
     bool operator==(const of_every_kind &) const = default;
 };
 template <class E> struct in_a_vector {
-    static constexpr cbor::tag tag{2003};
     std::vector<E> elements;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::record, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::place, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::of_every_kind, 2004);
+template <class E> struct cbor::describe_members<schema_sequences_of_structs::in_a_vector<E>> {
+    static constexpr std::uint64_t tag_number{2003};
+};
 
 namespace
 {

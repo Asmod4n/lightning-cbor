@@ -16,18 +16,23 @@ namespace
 {
 
 struct checked {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::u8string name;
     constexpr bool operator==(const checked &) const = default;
 };
 struct unchecked {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string name;
 };
 
 // One code point of each length that UTF-8 has: one, two, three and four bytes.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(checked, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(unchecked, 2001);
+namespace
+{
+
 constexpr std::u8string_view text_of_every_length = u8"aé€\U0001F600";
 
 // The classes of ill-formed UTF-8 of table 3-7 of the Unicode standard: a continuation byte with no lead

@@ -7,13 +7,13 @@
 #include <vector>
 
 struct record {
-    static constexpr cbor::tag tag{2001};
 #ifdef WRONG_USE
     std::list<std::byte> bytes;
 #else
     std::vector<std::byte> bytes;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
 
 void use(std::vector<std::byte> &out, const record &value)
 {

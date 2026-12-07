@@ -28,25 +28,25 @@ namespace schema_sequences
 {
 
 struct point {
-    static constexpr cbor::tag tag{2001};
     std::int32_t x;
     std::int32_t y;
     bool operator==(const point &) const = default;
 };
 struct numbers {
-    static constexpr cbor::tag tag{2002};
     SEQUENCE<float> values;
 };
 struct points {
-    static constexpr cbor::tag tag{2003};
     SEQUENCE<point> values;
 };
 struct texts {
-    static constexpr cbor::tag tag{2004};
     SEQUENCE<std::string> values;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::point, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::numbers, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::points, 2003);
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::texts, 2004);
 
 namespace
 {

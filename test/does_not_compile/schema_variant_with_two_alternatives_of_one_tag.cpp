@@ -7,21 +7,21 @@
 #include <vector>
 
 struct first {
-    static constexpr cbor::tag tag{3201};
     std::uint32_t number;
 };
 struct second {
-#ifdef WRONG_USE
-    static constexpr cbor::tag tag{3201};
-#else
-    static constexpr cbor::tag tag{3202};
-#endif
     std::uint32_t number;
 };
 struct holder {
-    static constexpr cbor::tag tag{3203};
     std::variant<first, second> either;
 };
+CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
+#ifdef WRONG_USE
+CBOR_DEFINE_TYPE_MEMBERS(second, 3201);
+#else
+CBOR_DEFINE_TYPE_MEMBERS(second, 3202);
+#endif
+CBOR_DEFINE_TYPE_MEMBERS(holder, 3203);
 
 cbor::decode_result use(const std::vector<std::byte> &encoded, holder &value)
 {

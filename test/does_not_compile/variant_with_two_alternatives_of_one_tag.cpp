@@ -10,7 +10,7 @@
 struct first {
     std::int64_t number;
 };
-template <> inline constexpr cbor::tag cbor::tag_of<first>{3201};
+CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
 
 #ifdef WRONG_USE
 using second = cbor::tagged_item<3201, std::string>;

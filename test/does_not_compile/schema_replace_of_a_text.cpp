@@ -7,10 +7,10 @@
 #include <vector>
 
 struct named {
-    static constexpr cbor::tag tag{3401};
     std::string name;
     std::uint32_t number;
 };
+CBOR_DEFINE_TYPE_MEMBERS(named, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

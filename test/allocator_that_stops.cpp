@@ -36,13 +36,18 @@ template <class T> struct allocator_that_stops {
 using bytes_that_stop = std::vector<std::byte, allocator_that_stops<std::byte>>;
 
 struct report {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::vector<std::string> lines;
 };
 
 // The lines are longer than one block of the sink and there are many of them, so the encode grows the
 // destination several times.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(report, 2001);
+namespace
+{
+
 report a_report_of_many_blocks()
 {
     const std::size_t count_of_lines = 40;

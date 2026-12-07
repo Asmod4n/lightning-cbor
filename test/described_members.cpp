@@ -40,7 +40,6 @@ class person
 
 // The aggregate with the members that the description of person names.
 struct person_as_an_aggregate {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     std::string name;
     std::optional<std::string> town;
@@ -62,7 +61,6 @@ struct tagged_point {
     bool operator==(const tagged_point &) const = default;
 };
 struct point_with_the_tag_inside {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t x;
     std::uint16_t y;
 };
@@ -78,12 +76,10 @@ class reading
     reading(std::uint64_t one, std::uint64_t two) : first{one}, second{two} {}
 };
 struct reading_as_an_aggregate {
-    static constexpr cbor::tag tag{2001};
     std::uint64_t second;
     std::uint64_t first;
 };
 struct readings {
-    static constexpr cbor::tag tag{2002};
     std::vector<reading> all;
 };
 
@@ -94,7 +90,6 @@ struct with_a_base : base {
     std::uint8_t own = 0;
 };
 struct only_own {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t own;
 };
 
@@ -104,7 +99,6 @@ struct aggregate_with_a_description {
     std::uint8_t hidden;
 };
 struct only_shown {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t shown;
 };
 
@@ -115,7 +109,6 @@ struct with_a_tag_in_its_description {
     explicit with_a_tag_in_its_description(std::uint8_t value) : number{value} {}
 };
 struct aggregate_with_a_tag {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t number;
 };
 
@@ -147,7 +140,6 @@ template <class T> struct crate {
     explicit crate(T value) : inside{std::move(value)} {}
 };
 template <class T> struct aggregate_box {
-    static constexpr cbor::tag tag{2001};
     T inside;
 };
 
@@ -158,18 +150,15 @@ struct renamed {
     explicit renamed(std::uint8_t value) : first{value} {}
 };
 struct with_the_other_name {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t erste;
 };
 
 // The members of person with a text where the number stands.
 struct with_a_text_as_id {
-    static constexpr cbor::tag tag{2001};
     std::string id;
     std::string name;
 };
 struct with_a_text {
-    static constexpr cbor::tag tag{2001};
     std::string text;
 };
 
@@ -181,6 +170,19 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 }
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(described::person_as_an_aggregate, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::point_with_the_tag_inside, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::reading_as_an_aggregate, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::readings, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(described::only_own, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::only_shown, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_tag, 2001);
+template <class T> struct cbor::describe_members<described::aggregate_box<T>> {
+    static constexpr std::uint64_t tag_number{2001};
+};
+CBOR_DEFINE_TYPE_MEMBERS(described::with_the_other_name, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_text_as_id, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(described::with_a_text, 2001);
 
 CBOR_DEFINE_TYPE_MEMBERS(described::person, 2001, id, name, town);
 CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, 2001, town, name, id);

@@ -7,9 +7,9 @@
 #include <vector>
 
 struct row {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::uint32_t> numbers;
 };
+CBOR_DEFINE_TYPE_MEMBERS(row, 2001);
 
 std::size_t use(const std::vector<std::byte> &encoded)
 {

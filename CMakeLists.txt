@@ -178,7 +178,6 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(described_after_the_first_use SAYS "after instantiation")
     the_wrong_use_does_not_compile(described_no_default_constructor SAYS "decode fills a T{}")
     the_wrong_use_does_not_compile(described_more_names_than_the_macro_takes SAYS "error")
-    the_wrong_use_does_not_compile(described_tag_named_twice SAYS "names its tag once")
     the_wrong_use_does_not_compile(described_with_no_tag SAYS "names the tag number of the class")
     the_wrong_use_does_not_compile(described_class_with_no_list SAYS "lists its members in its cbor::describe_members")
     the_wrong_use_does_not_compile(described_pointers_with_no_names SAYS "its pointers and its names together")
@@ -247,11 +246,7 @@ if(PROJECT_IS_TOP_LEVEL)
                                    SAYS "cbor: a struct or a class with no tag is not processed")
     the_wrong_use_does_not_compile(schema_member_struct_with_no_tag
                                    SAYS "cbor: a struct or a class with no tag is not processed")
-    the_wrong_use_does_not_compile(struct_with_two_tags SAYS "cbor: a struct or a class names its tag once")
     the_wrong_use_does_not_compile(struct_with_an_annotated_tag SAYS "cbor: an annotation names no tag" "expected ']'")
-    the_wrong_use_does_not_compile(tag_of_a_type_that_is_no_struct
-                                   SAYS "does not match any template declaration"
-                                        "constraints not satisfied for variable template 'tag_of'")
     the_wrong_use_does_not_compile(tagged_item_of_a_struct
                                    SAYS "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct")
     the_wrong_use_does_not_compile(struct_with_a_tag_of_a_standard_type

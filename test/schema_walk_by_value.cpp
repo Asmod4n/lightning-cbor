@@ -18,7 +18,6 @@ enum class kind : std::uint16_t { plain = 1, other = 65535 };
 // such a struct as a value gets it filled in one piece where the compiler has reflection, and member by
 // member everywhere else; both must give the same value.
 struct reading {
-    static constexpr cbor::tag tag{3101};
     std::uint8_t a;
     std::int8_t b;
     std::uint16_t c;
@@ -37,20 +36,17 @@ struct reading {
 // Three structs beside the case: one of 24 bytes and one with a text are filled member by member also where
 // the function takes them as a value, and one of exactly 64 bytes is two vectors of four words.
 struct small {
-    static constexpr cbor::tag tag{3103};
     std::uint64_t a;
     std::int32_t b;
     double c;
     bool operator==(const small &) const = default;
 };
 struct named {
-    static constexpr cbor::tag tag{3104};
     std::string name;
     std::uint64_t a, b, c, d;
     bool operator==(const named &) const = default;
 };
 struct of_eight_words {
-    static constexpr cbor::tag tag{3105};
     std::uint64_t a;
     std::int64_t b;
     double c;
@@ -61,20 +57,28 @@ struct of_eight_words {
     bool operator==(const of_eight_words &) const = default;
 };
 struct holds_the_others {
-    static constexpr cbor::tag tag{3106};
     std::vector<small> smalls;
     std::vector<named> nameds;
     std::vector<of_eight_words> wides;
 };
 
 struct holds_readings {
-    static constexpr cbor::tag tag{3102};
     std::vector<reading> many;
     std::array<reading, 2> two;
 };
 
 template <class T> constexpr T least = std::numeric_limits<T>::min();
 template <class T> constexpr T greatest = std::numeric_limits<T>::max();
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(reading, 3101);
+CBOR_DEFINE_TYPE_MEMBERS(small, 3103);
+CBOR_DEFINE_TYPE_MEMBERS(named, 3104);
+CBOR_DEFINE_TYPE_MEMBERS(of_eight_words, 3105);
+CBOR_DEFINE_TYPE_MEMBERS(holds_the_others, 3106);
+CBOR_DEFINE_TYPE_MEMBERS(holds_readings, 3102);
+namespace
+{
 
 holds_readings some_readings()
 {

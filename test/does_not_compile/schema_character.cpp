@@ -6,13 +6,13 @@
 #include <vector>
 
 struct record {
-    static constexpr cbor::tag tag{2001};
 #ifdef WRONG_USE
     char32_t letter;
 #else
     std::uint32_t letter;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
 
 bool use(const std::vector<std::byte> &encoded, record &value)
 {

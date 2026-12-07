@@ -26,22 +26,18 @@ namespace
 
 // A struct with one member of the shape under test, and a member behind it.
 template <class T> struct holds_one {
-    static constexpr cbor::tag tag{2001};
     T inside;
     std::uint8_t after;
 };
 template <class Number> struct fixed_element {
-    static constexpr cbor::tag tag{2002};
     std::uint8_t before;
     Number number;
 };
 template <class Number> struct dynamic_element {
-    static constexpr cbor::tag tag{2003};
     std::string text;
     Number number;
 };
 template <class Number> struct text_and_fixed_struct {
-    static constexpr cbor::tag tag{2004};
     std::string text;
     fixed_element<Number> element;
 };
@@ -59,6 +55,23 @@ template <class Number> using tuple_with_a_number = std::tuple<std::string, Numb
 
 // A uint32 and an int32 have the same bytes on the wire for a number that both hold, so the two forms of a
 // shape have one layout. This number fits a uint32 and no int32.
+
+}
+template <class T> struct cbor::describe_members<holds_one<T>> {
+    static constexpr std::uint64_t tag_number{2001};
+};
+template <class Number> struct cbor::describe_members<fixed_element<Number>> {
+    static constexpr std::uint64_t tag_number{2002};
+};
+template <class Number> struct cbor::describe_members<dynamic_element<Number>> {
+    static constexpr std::uint64_t tag_number{2003};
+};
+template <class Number> struct cbor::describe_members<text_and_fixed_struct<Number>> {
+    static constexpr std::uint64_t tag_number{2004};
+};
+namespace
+{
+
 constexpr std::uint32_t fits_no_int32 = 4000000000U;
 // The head of a number is one byte, and the bytes of the number follow it (RFC 8949, section 3).
 constexpr std::size_t size_of_the_head_of_a_number = 1;
@@ -151,7 +164,6 @@ namespace
 {
 
 struct numbers_and_structs {
-    static constexpr cbor::tag tag{2005};
     std::uint16_t first;
     std::vector<dynamic_element<std::uint32_t>> structs;
     std::vector<std::uint16_t> numbers;
@@ -160,6 +172,7 @@ struct numbers_and_structs {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(numbers_and_structs, 2005);
 
 // The declaration of at_path says that after a success the offset of the result is the place of the member.
 // The item at that place is read again by cbor::structs, which reads any CBOR; a number of a typed array has
@@ -431,13 +444,13 @@ namespace
 {
 
 struct two_texts_and_a_number {
-    static constexpr cbor::tag tag{2006};
     std::uint8_t before;
     std::string first;
     std::string second;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(two_texts_and_a_number, 2006);
 
 // The entry of a member in the jump table is a number of four bytes, and the checked mode compares its head.
 // The entry of the second text is found as before: two messages whose first text differs by one byte differ

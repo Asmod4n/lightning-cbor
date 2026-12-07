@@ -10,9 +10,10 @@ struct [[=cbor::tag{1703}]] record {
 };
 #else
 struct record {
-    static constexpr cbor::tag tag{1703};
     std::uint32_t id;
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, 1703);
+
 #endif
 
 bool use(const std::vector<std::byte> &encoded, record &value)

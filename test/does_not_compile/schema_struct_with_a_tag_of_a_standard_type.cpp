@@ -5,13 +5,13 @@
 #include <vector>
 
 struct record {
-#ifdef WRONG_USE
-    static constexpr cbor::tag tag{1};
-#else
-    static constexpr cbor::tag tag{1703};
-#endif
     std::uint32_t id;
 };
+#ifdef WRONG_USE
+CBOR_DEFINE_TYPE_MEMBERS(record, 1);
+#else
+CBOR_DEFINE_TYPE_MEMBERS(record, 1703);
+#endif
 
 bool use(const std::vector<std::byte> &encoded, record &value)
 {

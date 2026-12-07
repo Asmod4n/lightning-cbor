@@ -211,19 +211,17 @@ struct point {
     constexpr bool operator==(const point &) const = default;
 };
 }
-template <> inline constexpr cbor::tag cbor::tag_of<their::point>{1703};
+CBOR_DEFINE_TYPE_MEMBERS(their::point, 1703);
 
 namespace
 {
 
 struct point_with_a_member_tag {
-    static constexpr cbor::tag tag{1703};
     std::int32_t x;
     std::int32_t y;
     constexpr bool operator==(const point_with_a_member_tag &) const = default;
 };
 struct point_with_another_tag {
-    static constexpr cbor::tag tag{1704};
     std::int32_t x;
     std::int32_t y;
 };
@@ -234,7 +232,6 @@ struct point_with_no_tag {
 };
 // A tagged struct inside each container that holds a struct, and inside a struct with a tag of its own.
 struct shape {
-    static constexpr cbor::tag tag{70000};
     their::point origin;
     std::vector<their::point> corners;
     std::map<std::string, their::point> named;
@@ -244,8 +241,10 @@ struct shape {
 using a_tagged_number = cbor::tagged_item<40000, std::uint16_t>;
 using a_tag_around_a_tag = cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>>;
 
-
 }
+CBOR_DEFINE_TYPE_MEMBERS(point_with_a_member_tag, 1703);
+CBOR_DEFINE_TYPE_MEMBERS(point_with_another_tag, 1704);
+CBOR_DEFINE_TYPE_MEMBERS(shape, 70000);
 
 // The declaration of cbor::tag says that a struct names its tag with a static member or from outside. Both
 // give the same bytes, and the bytes are the tag and then the map that the same struct with no tag gives:
@@ -468,13 +467,11 @@ struct views {
     }
 };
 struct inner_with_a_tag {
-    static constexpr cbor::tag tag{1706};
     std::int16_t x;
     cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>> label;
     constexpr bool operator==(const inner_with_a_tag &) const = default;
 };
 struct outer_with_a_tag {
-    static constexpr cbor::tag tag{1707};
     inner_with_a_tag one;
     std::vector<inner_with_a_tag> many;
     std::optional<inner_with_a_tag> maybe;
@@ -485,6 +482,12 @@ struct holds_a_map_of_structs {
     std::vector<std::string> notes;
     bool operator==(const holds_a_map_of_structs &) const = default;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(inner_with_a_tag, 1706);
+CBOR_DEFINE_TYPE_MEMBERS(outer_with_a_tag, 1707);
+namespace
+{
 
 constexpr every_scalar the_bounds_of_every_scalar{
     std::numeric_limits<std::uint8_t>::max(), std::numeric_limits<std::uint16_t>::max(),

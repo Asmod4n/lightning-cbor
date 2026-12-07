@@ -13,7 +13,6 @@ namespace
 {
 
 struct wide {
-    static constexpr cbor::tag tag{3701};
     std::uint64_t small;
     std::int64_t negative;
     double whole;
@@ -35,6 +34,11 @@ template <class T> bool the_value_comes_back(const T &value)
     return r && r.offset == encoded(value).size() && std::bit_cast<std::uint64_t>(static_cast<double>(read)) ==
                                                          std::bit_cast<std::uint64_t>(static_cast<double>(value));
 }
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(wide, 3701);
+namespace
+{
 
 constexpr std::size_t size_of_a_half = 3;
 constexpr std::size_t size_of_a_single = 5;

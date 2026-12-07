@@ -6,13 +6,13 @@
 #include <vector>
 
 struct row {
-    static constexpr cbor::tag tag{2001};
     std::vector<std::uint32_t> numbers;
 };
 struct table {
-    static constexpr cbor::tag tag{2002};
     row first;
 };
+CBOR_DEFINE_TYPE_MEMBERS(row, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(table, 2002);
 
 std::uint32_t use(const std::vector<std::byte> &encoded)
 {

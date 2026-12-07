@@ -7,15 +7,15 @@
 #include <vector>
 
 struct first {
-    static constexpr cbor::tag tag{3201};
     std::int64_t number;
 };
 struct second {
-#ifndef WRONG_USE
-    static constexpr cbor::tag tag{3202};
-#endif
     std::int64_t number;
 };
+CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
+#ifndef WRONG_USE
+CBOR_DEFINE_TYPE_MEMBERS(second, 3202);
+#endif
 
 void use(std::vector<std::byte> &encoded)
 {

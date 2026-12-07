@@ -41,14 +41,12 @@ namespace minecraft_savedata
 enum class GameType : std::uint8_t { Survival, Creative, Adventure, Spectator };
 
 struct Item {
-    static constexpr cbor::tag tag{2001};
     std::int8_t count;
     std::uint8_t slot;
     std::string id;
     bool operator==(const Item &) const = default;
 };
 struct Abilities {
-    static constexpr cbor::tag tag{2002};
     float walk_speed;
     float fly_speed;
     bool may_fly;
@@ -59,7 +57,6 @@ struct Abilities {
     bool operator==(const Abilities &) const = default;
 };
 struct Entity {
-    static constexpr cbor::tag tag{2003};
     std::string id;
     std::tuple<double, double, double> pos;
     std::tuple<double, double, double> motion;
@@ -79,7 +76,6 @@ struct Entity {
     bool operator==(const Entity &) const = default;
 };
 struct RecipeBook {
-    static constexpr cbor::tag tag{2004};
     std::vector<std::string> recipes;
     std::vector<std::string> to_be_displayed;
     bool is_filtering_craftable;
@@ -93,7 +89,6 @@ struct RecipeBook {
     bool operator==(const RecipeBook &) const = default;
 };
 struct Player {
-    static constexpr cbor::tag tag{2005};
     GameType game_type;
     GameType previous_game_type;
     std::int64_t score;
@@ -125,12 +120,17 @@ struct Player {
     bool operator==(const Player &) const = default;
 };
 struct Players {
-    static constexpr cbor::tag tag{2006};
     std::vector<Player> players;
     bool operator==(const Players &) const = default;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Item, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Abilities, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Entity, 2003);
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::RecipeBook, 2004);
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Player, 2005);
+CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Players, 2006);
 
 namespace
 {

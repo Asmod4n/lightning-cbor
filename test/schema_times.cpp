@@ -16,15 +16,12 @@ using std::chrono::microseconds, std::chrono::milliseconds, std::chrono::nanosec
 template <class D> using time_of = std::chrono::sys_time<D>;
 
 template <class T> struct holds {
-    static constexpr cbor::tag tag{2101};
     T value;
     bool operator==(const holds &) const = default;
 };
 struct holds_nothing {
-    static constexpr cbor::tag tag{2101};
 };
 struct times {
-    static constexpr cbor::tag tag{2102};
     time_of<nanoseconds> fine;
     time_of<milliseconds> coarse;
     microseconds lap;
@@ -63,6 +60,16 @@ template <class T> void it_comes_back_in_both_modes_and_every_cut_fails(const T 
 // where the encoder of cbor::schema never writes them. The bytes of the two numbers are taken from what the
 // library writes for an integer of 64 bits and for one of 32 bits, which stand last in their struct as the two
 // numbers stand last in the time.
+
+}
+template <class T> struct cbor::describe_members<holds<T>> {
+    static constexpr std::uint64_t tag_number{2101};
+};
+CBOR_DEFINE_TYPE_MEMBERS(holds_nothing, 2101);
+CBOR_DEFINE_TYPE_MEMBERS(times, 2102);
+namespace
+{
+
 std::vector<std::byte> a_time_of_nanoseconds_with(std::int64_t whole_seconds, std::uint32_t fraction)
 {
     std::vector<std::byte> bytes = encoded(holds<time_of<nanoseconds>>{});

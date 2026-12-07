@@ -8,9 +8,9 @@ struct record {
     std::uint32_t id;
 };
 #ifdef WRONG_USE
-template <> inline constexpr cbor::tag cbor::tag_of<record>{1};
+CBOR_DEFINE_TYPE_MEMBERS(record, 1);
 #else
-template <> inline constexpr cbor::tag cbor::tag_of<record>{1703};
+CBOR_DEFINE_TYPE_MEMBERS(record, 1703);
 #endif
 
 bool use(const std::vector<std::byte> &encoded, record &value)

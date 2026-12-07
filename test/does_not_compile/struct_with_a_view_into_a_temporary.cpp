@@ -10,14 +10,14 @@ using text = std::string_view;
 using text = std::string;
 #endif
 struct engine {
-    static constexpr cbor::tag tag{2001};
     std::optional<text> fuel;
 };
 struct car {
-    static constexpr cbor::tag tag{2002};
     std::uint32_t doors;
     engine motor;
 };
+CBOR_DEFINE_TYPE_MEMBERS(engine, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(car, 2002);
 
 std::vector<char> make_bytes();
 

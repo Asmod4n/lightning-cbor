@@ -6,7 +6,6 @@
 #include <vector>
 
 struct node {
-    static constexpr cbor::tag tag{2001};
     std::string name;
 #ifdef WRONG_USE
     std::vector<node> children;
@@ -14,6 +13,7 @@ struct node {
     std::vector<std::string> children;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(node, 2001);
 
 bool use(const std::vector<std::byte> &encoded, node &value)
 {

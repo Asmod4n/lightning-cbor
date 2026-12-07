@@ -7,13 +7,13 @@
 #include <vector>
 
 struct record {
-    static constexpr cbor::tag tag{2001};
 #ifdef WRONG_USE
     std::span<double> numbers;
 #else
     std::span<const double> numbers;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
 
 void use(std::vector<std::byte> &out, const record &value)
 {

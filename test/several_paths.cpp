@@ -491,7 +491,6 @@ struct deep {
     std::vector<std::vector<std::vector<std::map<std::string, std::vector<std::uint16_t>>>>> levels;
 };
 struct inner_of_a_tagged {
-    static constexpr cbor::tag tag{2201};
     std::string name;
 };
 struct with_a_deep_item {
@@ -500,6 +499,11 @@ struct with_a_deep_item {
     inner_of_a_tagged tagged;
     std::string last;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(inner_of_a_tagged, 2201);
+namespace
+{
 
 with_a_deep_item a_document_with_a_deep_item()
 {

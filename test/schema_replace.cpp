@@ -17,13 +17,11 @@ namespace
 enum class color : std::uint8_t { red, green, blue };
 
 struct engine {
-    static constexpr cbor::tag tag{3401};
     std::uint32_t cc;
     bool turbo;
     bool operator==(const engine &) const = default;
 };
 struct car {
-    static constexpr cbor::tag tag{3402};
     std::uint16_t id;
     std::int64_t stamp;
     double price;
@@ -38,7 +36,6 @@ struct car {
 // A struct of dynamic size: fixed members stand before and after the texts in the declaration, and the last
 // fixed member stands right before the jump table on the wire.
 struct named_car {
-    static constexpr cbor::tag tag{3404};
     std::uint16_t id;
     std::string make;
     engine motor;
@@ -48,7 +45,6 @@ struct named_car {
 };
 // The same tag and count of items as engine, with another type at the place of cc.
 struct other_engine {
-    static constexpr cbor::tag tag{3401};
     float cc;
     bool turbo;
 };
@@ -56,6 +52,14 @@ struct other_engine {
 using std::chrono::year;
 using std::chrono::month;
 using std::chrono::day;
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(engine, 3401);
+CBOR_DEFINE_TYPE_MEMBERS(car, 3402);
+CBOR_DEFINE_TYPE_MEMBERS(named_car, 3404);
+CBOR_DEFINE_TYPE_MEMBERS(other_engine, 3401);
+namespace
+{
 
 const car a_car{7, -9, 1.5, color::green, {1600, true}, {{{900, false}, {1100, true}}},
                 std::chrono::sys_seconds{std::chrono::seconds{1700000000}}, year{2020} / month{2} / day{29}, {5}};

@@ -5,15 +5,15 @@
 #include <vector>
 
 struct inner {
-#ifndef WRONG_USE
-    static constexpr cbor::tag tag{1704};
-#endif
     std::uint32_t id;
 };
 struct outer {
-    static constexpr cbor::tag tag{1703};
     inner one;
 };
+#ifndef WRONG_USE
+CBOR_DEFINE_TYPE_MEMBERS(inner, 1704);
+#endif
+CBOR_DEFINE_TYPE_MEMBERS(outer, 1703);
 
 bool use(const std::vector<std::byte> &encoded, outer &value)
 {

@@ -7,19 +7,20 @@
 #include <vector>
 
 struct leaf {
-    static constexpr cbor::tag tag{3201};
     std::int64_t number;
 };
 struct node;
+CBOR_DEFINE_TYPE_MEMBERS(leaf, 3201);
+
 #ifdef WRONG_USE
 using child = std::variant<leaf, node>;
 #else
 using child = std::variant<leaf>;
 #endif
 struct node {
-    static constexpr cbor::tag tag{3202};
     std::vector<child> children;
 };
+CBOR_DEFINE_TYPE_MEMBERS(node, 3202);
 
 cbor::decode_result use(const std::vector<std::byte> &encoded, node &value)
 {

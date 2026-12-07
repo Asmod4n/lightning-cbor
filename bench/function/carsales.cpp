@@ -54,14 +54,12 @@ namespace carsales
 {
 
 struct Wheel {
-    static constexpr cbor::tag tag{2001};
     std::uint16_t diameter;
     float air_pressure;
     bool snow_tires;
     bool operator==(const Wheel &) const = default;
 };
 struct Engine {
-    static constexpr cbor::tag tag{2002};
     std::uint16_t horsepower;
     std::uint8_t cylinders;
     std::uint32_t cc;
@@ -70,7 +68,6 @@ struct Engine {
     bool operator==(const Engine &) const = default;
 };
 struct Car {
-    static constexpr cbor::tag tag{2003};
     std::string make;
     std::string model;
     std::uint8_t color;
@@ -92,12 +89,15 @@ struct Car {
     bool operator==(const Car &) const = default;
 };
 struct ParkingLot {
-    static constexpr cbor::tag tag{2004};
     std::vector<Car> cars;
     bool operator==(const ParkingLot &) const = default;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(carsales::Wheel, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(carsales::Engine, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(carsales::Car, 2003);
+CBOR_DEFINE_TYPE_MEMBERS(carsales::ParkingLot, 2004);
 
 namespace
 {

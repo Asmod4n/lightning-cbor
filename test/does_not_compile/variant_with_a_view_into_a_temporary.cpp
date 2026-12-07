@@ -8,13 +8,13 @@
 #include <vector>
 
 struct named {
-    static constexpr cbor::tag tag{3201};
 #ifdef WRONG_USE
     std::string_view name;
 #else
     std::string name;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(named, 3201);
 
 std::vector<char> make_bytes();
 

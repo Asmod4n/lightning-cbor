@@ -7,9 +7,9 @@
 #include <vector>
 
 struct row {
-    static constexpr cbor::tag tag{3401};
     std::array<std::uint16_t, 3> numbers;
 };
+CBOR_DEFINE_TYPE_MEMBERS(row, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

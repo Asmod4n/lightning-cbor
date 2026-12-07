@@ -43,7 +43,6 @@ namespace
 {
 
 struct record {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t id;
     double price;
     bool ok;
@@ -51,6 +50,11 @@ struct record {
     std::uint16_t kind;
     std::int64_t stamp;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+namespace
+{
 
 constexpr std::uint32_t step_of_the_id = 7919;
 constexpr std::uint16_t kinds = 9;
@@ -75,10 +79,16 @@ std::size_t records()
 }
 
 template <class Byte> struct input {
-    static constexpr cbor::tag tag{2002};
     std::vector<Byte> bytes;
     std::size_t size_of_a_message = 0;
 };
+
+}
+template <class Byte> struct cbor::describe_members<input<Byte>> {
+    static constexpr std::uint64_t tag_number{2002};
+};
+namespace
+{
 
 const input<std::byte> &schema_input()
 {
@@ -264,9 +274,13 @@ void schema_unverified_one_field_by_path(benchmark::State &state)
 
 // The form of cbor::schema that matches the vector of structs: one message holds 1000 records.
 struct records_in_one_message {
-    static constexpr cbor::tag tag{2003};
     std::vector<record> records;
 };
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(records_in_one_message, 2003);
+namespace
+{
 
 const input<std::byte> &schema_vector_input()
 {

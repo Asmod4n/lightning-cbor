@@ -43,7 +43,6 @@ template <class Text> struct record {
 };
 
 template <class Text> struct tagged_record {
-    static constexpr cbor::tag tag{4001};
     std::uint32_t id;
     Text name;
     double price;
@@ -53,11 +52,16 @@ template <class Text> struct tagged_record {
 };
 // An alternative that no message of the bench holds.
 template <std::uint64_t Number> struct other {
-    static constexpr cbor::tag tag{Number};
     std::uint32_t id;
 };
 
 }
+template <class Text> struct cbor::describe_members<bench_of_structs::tagged_record<Text>> {
+    static constexpr std::uint64_t tag_number{4001};
+};
+template <std::uint64_t Number> struct cbor::describe_members<bench_of_structs::other<Number>> {
+    static constexpr std::uint64_t tag_number{Number};
+};
 
 namespace
 {

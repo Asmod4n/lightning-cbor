@@ -21,7 +21,6 @@ namespace
 
 // A list of arguments by position: the second place is "not given" and the third is "given as nothing".
 struct call {
-    static constexpr cbor::tag tag{2001};
     std::uint8_t first;
     cbor::undefined_t not_given;
     std::nullptr_t nothing;
@@ -29,7 +28,6 @@ struct call {
 };
 
 struct holds_every_place {
-    static constexpr cbor::tag tag{2001};
     std::tuple<std::uint8_t, cbor::undefined_t, std::nullptr_t> by_position;
     std::vector<cbor::undefined_t> many;
     std::optional<cbor::undefined_t> maybe;
@@ -74,6 +72,12 @@ template <class T> constexpr bool it_comes_back_in_cbor_schema_and_every_cut_fai
     }
     return true;
 }
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(call, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_every_place, 2001);
+namespace
+{
 
 static_assert(it_comes_back_in_cbor_structs_and_every_cut_fails(cbor::undefined));
 static_assert(it_comes_back_in_cbor_structs_and_every_cut_fails(call{7, cbor::undefined, nullptr}));

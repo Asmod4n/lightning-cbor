@@ -22,11 +22,11 @@ namespace typed_arrays
 {
 
 struct record {
-    static constexpr cbor::tag tag{2001};
     std::vector<float> values;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(typed_arrays::record, 2001);
 
 namespace
 {

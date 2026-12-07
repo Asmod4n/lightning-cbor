@@ -17,25 +17,21 @@ namespace
 {
 
 struct dog {
-    static constexpr cbor::tag tag{3101};
     std::string name;
     std::int64_t legs = 0;
     bool operator==(const dog &) const = default;
 };
 struct cat {
-    static constexpr cbor::tag tag{3102};
     std::string name;
     bool sleeps = false;
     bool operator==(const cat &) const = default;
 };
 // A struct whose tag has a head of nine bytes, and one of five bytes.
 struct fish {
-    static constexpr cbor::tag tag{std::numeric_limits<std::uint64_t>::max() - 1};
     std::int64_t fins = 0;
     bool operator==(const fish &) const = default;
 };
 struct bird {
-    static constexpr cbor::tag tag{70000};
     std::string song;
     bool operator==(const bird &) const = default;
 };
@@ -46,8 +42,12 @@ struct snail {
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(dog, 3101);
+CBOR_DEFINE_TYPE_MEMBERS(cat, 3102);
+CBOR_DEFINE_TYPE_MEMBERS(fish, std::numeric_limits<std::uint64_t>::max() - 1);
+CBOR_DEFINE_TYPE_MEMBERS(bird, 70000);
 
-template <> inline constexpr cbor::tag cbor::tag_of<snail>{31};
+CBOR_DEFINE_TYPE_MEMBERS(snail, 31);
 
 namespace
 {

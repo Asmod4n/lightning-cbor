@@ -7,7 +7,6 @@
 #include <vector>
 
 struct node {
-    static constexpr cbor::tag tag{2001};
     std::uint32_t value;
 #ifdef WRONG_USE
     std::vector<std::tuple<std::uint32_t, node>> children;
@@ -15,6 +14,7 @@ struct node {
     std::vector<std::tuple<std::uint32_t, std::uint32_t>> children;
 #endif
 };
+CBOR_DEFINE_TYPE_MEMBERS(node, 2001);
 
 bool use(const std::vector<std::byte> &encoded, node &value)
 {

@@ -25,7 +25,6 @@ namespace
 enum class shade : std::int16_t { dark = -300, light = 300 };
 
 struct place {
-    static constexpr cbor::tag tag{2101};
     std::int8_t row;
     std::int32_t column;
     bool operator==(const place &) const = default;
@@ -33,7 +32,6 @@ struct place {
 
 // Every kind of member whose value is a run of its bytes in memory, with padding between the members.
 struct of_every_kind {
-    static constexpr cbor::tag tag{2102};
     std::int8_t small;
     shade tone;
     place where;
@@ -49,7 +47,6 @@ struct of_every_kind {
 
 // More bytes in memory than on the wire: the last elements are held back by the end of the room on the wire.
 struct wider_in_memory {
-    static constexpr cbor::tag tag{2103};
     std::uint8_t first;
     std::int64_t second;
     bool operator==(const wider_in_memory &) const = default;
@@ -57,7 +54,6 @@ struct wider_in_memory {
 
 // More bytes on the wire than in memory: the last elements are held back by the end of the elements in memory.
 struct wider_on_the_wire {
-    static constexpr cbor::tag tag{2104};
     std::int8_t a;
     std::uint8_t b;
     std::int8_t c;
@@ -67,7 +63,6 @@ struct wider_on_the_wire {
 
 // A member that is computed and not copied, so the struct is written with one store for each member.
 struct with_a_date {
-    static constexpr cbor::tag tag{2105};
     std::chrono::year_month_day day;
     std::int16_t number;
     bool operator==(const with_a_date &) const = default;
@@ -76,7 +71,6 @@ struct with_a_date {
 // Every member has a default value that is not zero. An element is written with its own values and with no bit
 // of a default value.
 struct with_default_values {
-    static constexpr cbor::tag tag{2106};
     std::uint8_t count = 200;
     std::int8_t offset = -3;
     bool on = true;
@@ -91,7 +85,6 @@ enum class wide_flag : std::uint64_t { none = 0, all = 0xffffffffffffffffULL };
 
 // A nested struct whose tag head has five bytes.
 struct with_a_long_tag {
-    static constexpr cbor::tag tag{70000};
     std::int16_t depth;
     bool operator==(const with_a_long_tag &) const = default;
 };
@@ -99,7 +92,6 @@ struct with_a_long_tag {
 // The kinds of members that the other types do not hold: a std::array of structs, a std::array of bool, a
 // std::monostate, an enumeration over 64 bits, and a float of 16 bits where the compiler has one.
 struct of_rare_kinds {
-    static constexpr cbor::tag tag{2107};
     std::array<with_a_long_tag, 2> nested;
     std::array<bool, 3> flags;
     std::monostate nothing;
@@ -113,7 +105,6 @@ struct of_rare_kinds {
 
 // An item of 64 bytes: the greatest that one wide vector holds.
 struct of_64_bytes_on_the_wire {
-    static constexpr cbor::tag tag{2108};
     std::array<std::uint64_t, 5> wide;
     std::int64_t stamp;
     std::uint32_t count;
@@ -123,12 +114,10 @@ struct of_64_bytes_on_the_wire {
 };
 
 template <class E> struct in_a_vector {
-    static constexpr cbor::tag tag{2110};
     std::vector<E> elements;
     bool operator==(const in_a_vector &) const = default;
 };
 template <class E> struct in_a_span {
-    static constexpr cbor::tag tag{2110};
     std::span<const E> elements;
 };
 
@@ -216,6 +205,26 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 
 // The counts lie around the places where a wide load or a wide store would leave the sequence: none, one, a
 // few, and enough for many whole vectors.
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(place, 2101);
+CBOR_DEFINE_TYPE_MEMBERS(of_every_kind, 2102);
+CBOR_DEFINE_TYPE_MEMBERS(wider_in_memory, 2103);
+CBOR_DEFINE_TYPE_MEMBERS(wider_on_the_wire, 2104);
+CBOR_DEFINE_TYPE_MEMBERS(with_a_date, 2105);
+CBOR_DEFINE_TYPE_MEMBERS(with_default_values, 2106);
+CBOR_DEFINE_TYPE_MEMBERS(with_a_long_tag, 70000);
+CBOR_DEFINE_TYPE_MEMBERS(of_rare_kinds, 2107);
+CBOR_DEFINE_TYPE_MEMBERS(of_64_bytes_on_the_wire, 2108);
+template <class E> struct cbor::describe_members<in_a_vector<E>> {
+    static constexpr std::uint64_t tag_number{2110};
+};
+template <class E> struct cbor::describe_members<in_a_span<E>> {
+    static constexpr std::uint64_t tag_number{2110};
+};
+namespace
+{
+
 constexpr std::array<std::size_t, 13> counts{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 17, 64, 1000};
 
 } // namespace

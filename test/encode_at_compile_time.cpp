@@ -25,17 +25,22 @@ constexpr bla foo{"hello world", 16};
 
 enum class color : std::uint8_t { red, green, blue };
 struct inner {
-    static constexpr cbor::tag tag{2201};
     std::int32_t delta;
     double ratio;
     constexpr bool operator==(const inner &) const = default;
 };
 struct other {
-    static constexpr cbor::tag tag{2202};
     bool on;
     constexpr bool operator==(const other &) const = default;
 };
 using label = cbor::tagged_item<2203, std::string_view>;
+
+}
+CBOR_DEFINE_TYPE_MEMBERS(inner, 2201);
+CBOR_DEFINE_TYPE_MEMBERS(other, 2202);
+namespace
+{
+
 __extension__ typedef unsigned __int128 unsigned_128;
 
 constexpr std::array<std::uint32_t, 3> three_numbers{1, 70000, 4000000000};
