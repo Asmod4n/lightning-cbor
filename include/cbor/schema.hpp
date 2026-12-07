@@ -300,7 +300,7 @@ constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 }
 template <record T>
 inline constexpr bool is_a_schema_type<T> =
-    every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
+    !lists_its_members<T> && every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;

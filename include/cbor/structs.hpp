@@ -182,6 +182,7 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
+    static_assert(std::default_initializable<T>, "cbor: decode fills a T{}, so the class has a default constructor");
     if constexpr (struct_that_names_a_tag<T>) {
         const std::size_t place_of_the_tag = encoded.size() - at.remaining();
         at = read_the_tag_number(std::move(at), tag_number_of_the_struct<T>());
@@ -287,7 +288,7 @@ template <class S, structure T, std::size_t I> constexpr void append_the_member(
 template <structure T, std::size_t... I>
 constexpr std::uint64_t count_of_the_members_that_are_written(const T &value, std::index_sequence<I...>) noexcept
 {
-    const auto is_written = [](const auto &one) {
+    [[maybe_unused]] const auto is_written = [](const auto &one) {
         if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>)
             return one.has_value();
         else

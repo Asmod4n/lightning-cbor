@@ -490,8 +490,11 @@ concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<type
 };
 
 template <class T>
-concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T> &&
-                    !undefined<T>
+concept lists_its_members = requires { cbor_members_of(std::type_identity<T>{}); };
+
+template <class T>
+concept structure = (std::is_aggregate_v<T> || lists_its_members<T>) && std::is_class_v<T> && !std::ranges::range<T> &&
+                    !is_a_tagged_item<T> && !undefined<T>
 #if defined(__SIZEOF_INT128__)
                     && !std::same_as<T, bignum_content>
 #endif
