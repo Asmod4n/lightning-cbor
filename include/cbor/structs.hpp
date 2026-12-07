@@ -108,10 +108,15 @@ constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_seq
 template <byte B, class M, class Report>
 constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encoded, Report &report)
 {
+    if constexpr (is_an_optional<M>)
+        static_assert(!is_an_optional<typename M::value_type>,
+                      "cbor: a member that is a std::optional of a std::optional has no form: a key is absent or present");
     if constexpr (Report::is_wanted) {
         const std::size_t offset = encoded.size() - at.remaining();
         cursor<B> next;
-        if constexpr (is_an_optional<M>)
+        if constexpr (optional_item<M>)
+            next = read(std::move(at), place);
+        else if constexpr (is_an_optional<M>)
             next = read(std::move(at), place.emplace());
         else
             next = read(std::move(at), place);
@@ -125,7 +130,9 @@ constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encod
         }
         return next;
     } else {
-        if constexpr (is_an_optional<M>)
+        if constexpr (optional_item<M>)
+            return read(std::move(at), place);
+        else if constexpr (is_an_optional<M>)
             return read(std::move(at), place.emplace());
         else
             return read(std::move(at), place);
@@ -259,6 +266,8 @@ template <class S, structure T, std::size_t I> constexpr void append_the_member(
 {
     const auto &one = member<I>(value);
     if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>) {
+        static_assert(!is_an_optional<typename std::remove_cvref_t<decltype(one)>::value_type>,
+                      "cbor: a member that is a std::optional of a std::optional has no form: a key is absent or present");
         if (one) {
             sink.put(key_on_the_wire<T, I>);
             append(sink, *one);

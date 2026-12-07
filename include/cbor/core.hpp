@@ -451,6 +451,19 @@ inline constexpr bool owns_each_of_its_elements<std::pair<First, Second>> =
 template <class... Ts>
 inline constexpr bool owns_each_of_its_elements<std::tuple<Ts...>> = (element_that_a_tuple_owns<Ts> && ...);
 
+template <class T> inline constexpr bool is_an_optional = false;
+template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
+
+template <class T> inline constexpr bool is_an_item_or_null = false;
+template <class V>
+inline constexpr bool is_an_item_or_null<std::optional<V>> =
+    element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V>;
+
+// A std::optional outside a struct: the item, or null where it is empty. A value type that is null itself, or
+// that is a std::optional, would give null two meanings.
+template <class T>
+concept optional_item = is_an_optional<T> && is_an_item_or_null<T>;
+
 // A std::pair or a std::tuple: an array of as many items as it has elements, each of its own type.
 template <class T>
 concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T>;
@@ -516,7 +529,7 @@ template <class T>
 concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+concept data_item = scalar<T> || string<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
                     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
@@ -552,8 +565,6 @@ inline constexpr bool is_a_tagged_data_item<tagged_item<Number, T>> = data_item<
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
 
-template <class T> inline constexpr bool is_an_optional = false;
-template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
 
 template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {
 };
@@ -668,6 +679,10 @@ template <std_array T> constexpr bool takes(const head &found) noexcept
 template <tuple_of_items T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array && found.argument == std::tuple_size_v<T>;
+}
+template <optional_item T> constexpr bool takes(const head &found) noexcept
+{
+    return takes<std::nullptr_t>(found) || takes<typename T::value_type>(found);
 }
 template <set T> constexpr bool takes(const head &found) noexcept
 {
@@ -830,6 +845,7 @@ template <byte B> class cursor
     constexpr cursor &operator=(cursor &&) noexcept = default;
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
+    constexpr bool starts_with(std::uint8_t first) const noexcept { return !bytes.empty() && to_uint8(bytes.front()) == first; }
 };
 
 template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexcept
@@ -1475,6 +1491,20 @@ template <byte B, std_array T> constexpr cursor<B> read(cursor<B> at, T &value)
             return {};
     }
     return next;
+}
+
+inline constexpr std::uint8_t initial_byte_of_null =
+    static_cast<std::uint8_t>((std::to_underlying(major_type::simple_or_float) << rfc8949::bits_of_additional_information) |
+                              rfc8949::information_of_null);
+
+template <byte B, optional_item T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    if (at.starts_with(initial_byte_of_null)) {
+        value.reset();
+        std::nullptr_t null{};
+        return read(std::move(at), null);
+    }
+    return read(std::move(at), value.emplace());
 }
 
 template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
@@ -2126,7 +2156,9 @@ template <tagged_standard_type T, byte B>
 
 template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
 {
-    if constexpr (structure<T>) {
+    if constexpr (optional_item<T>) {
+        return find_the_error<typename T::value_type>(encoded);
+    } else if constexpr (structure<T>) {
         T probe{};
         report_of_the_error report;
         read_structure(start_at(encoded), probe, encoded, report);
@@ -2661,6 +2693,14 @@ constexpr void append(S &sink, const T &value)
     sink.put(head_in_shortest_form(major_type::array, value.size()).used());
     for (const auto &element : value)
         append(sink, element);
+}
+
+template <class S, optional_item T> constexpr void append(S &sink, const T &value)
+{
+    if (value)
+        append(sink, *value);
+    else
+        append(sink, nullptr);
 }
 
 template <class S, tuple_of_items T> constexpr void append(S &sink, const T &value)
