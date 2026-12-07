@@ -1430,11 +1430,125 @@ template <class T, byte B, std::size_t N>
     return {arguments.found, errc::value_out_of_range};
 }
 
+// For each byte of a layout: the bits that every item of the layout has there, and their value. The bytes of a
+// head are whole; the head of a signed integer is without the bit of the negative major type, and the first
+// byte of its argument has the bit that no number of the type has; a bool is without its last bit.
+template <std::size_t N> struct bits_of_a_layout {
+    std::array<std::uint8_t, N> bits{};
+    std::array<std::uint8_t, N> value{};
+    bool an_argument_needs_its_own_check = false;
+};
+
+template <std::size_t N> struct layout_is_recorded {
+    bits_of_a_layout<N> found{};
+    constexpr void every_bit_of(std::span<const std::byte> expected, std::size_t place) noexcept
+    {
+        std::ranges::fill(std::span{found.bits}.subspan(place, expected.size()), every_bit);
+        std::ranges::transform(expected, std::span{found.value}.subspan(place, expected.size()).begin(),
+                               [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
+    }
+    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) noexcept
+    {
+        found.bits[At] = mask_of_the_head_of<T>();
+        found.value[At] = head_of<T>();
+        if constexpr (schema_signed<type_on_the_wire_t<T>>)
+            found.bits[At + rfc8949::size_of_initial_byte] = std::uint8_t{1} << (rfc8949::bits_of_a_byte - 1);
+        return true;
+    }
+    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) noexcept
+    {
+        every_bit_of(head_in_shortest_form(major_type::array, Count).used(), At);
+        return true;
+    }
+    template <class E, std::size_t Count, std::size_t At> constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) noexcept
+    {
+        using T = std::array<E, Count>;
+        every_bit_of(tag_head_of_a_typed_array<E>, At);
+        every_bit_of(head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).used(),
+                     At + size_of_the_tag_head_of_a_typed_array);
+        return true;
+    }
+    template <std::uint64_t Number, std::size_t At> constexpr bool operator()(tag_head_with<Number>, place_at<At>) noexcept
+    {
+        every_bit_of(head_in_shortest_form(major_type::tag, Number).used(), At);
+        return true;
+    }
+    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) noexcept
+    {
+        found.an_argument_needs_its_own_check = true;
+        return true;
+    }
+    template <std::size_t Pairs, std::size_t At>
+    constexpr bool operator()(map_that_starts_with_the_base_time<Pairs>, place_at<At>) noexcept
+    {
+        const shortest_head of_the_map = head_in_shortest_form(major_type::map, Pairs);
+        every_bit_of(of_the_map.used(), At);
+        every_bit_of(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used(), At + of_the_map.size);
+        return true;
+    }
+    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) noexcept
+    {
+        every_bit_of(head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>).used(), At);
+        return true;
+    }
+    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) noexcept
+    {
+        found.an_argument_needs_its_own_check = true;
+        return true;
+    }
+};
+
+template <class T, std::size_t N>
+inline constexpr bits_of_a_layout<N> bits_of_the_layout_of = [] {
+    layout_is_recorded<N> recorded{};
+    visit_the_layout<T, 0>(recorded);
+    return recorded.found;
+}();
+
+inline constexpr std::size_t bytes_of_a_compared_word = sizeof(std::uint64_t);
+inline constexpr std::size_t least_size_of_a_layout_that_is_compared_in_words = 12;
+
+// The layout is compared in words of eight bytes; the last word ends with the layout and can lie over the
+// word before it.
+template <std::size_t N, std::size_t W>
+inline constexpr std::size_t place_of_the_compared_word = std::min(W * bytes_of_a_compared_word, N - bytes_of_a_compared_word);
+
+template <std::size_t N, std::size_t At>
+constexpr std::uint64_t word_of_the_table(const std::array<std::uint8_t, N> &table) noexcept
+{
+    std::array<std::uint8_t, bytes_of_a_compared_word> bytes{};
+    std::ranges::copy(std::span{table}.template subspan<At, bytes_of_a_compared_word>(), bytes.begin());
+    return std::bit_cast<std::uint64_t>(bytes);
+}
+
+template <std::size_t At, byte B, std::size_t N> constexpr std::uint64_t word_at(std::span<const B, N> all) noexcept
+{
+    std::array<B, bytes_of_a_compared_word> bytes{};
+    std::ranges::copy(part<At, bytes_of_a_compared_word>(all), bytes.begin());
+    return std::bit_cast<std::uint64_t>(bytes);
+}
+
 template <class T, byte B, std::size_t N> constexpr bool the_layout_is_the_one_of(std::span<const B, N> all) noexcept
 {
-    heads_are_compared<B, N> heads{all};
-    arguments_are_held_against_their_types<B, N> arguments{all};
-    return visit_the_layout<T, 0>(heads) && visit_the_layout<T, 0>(arguments);
+    if constexpr (N >= least_size_of_a_layout_that_is_compared_in_words) {
+        constexpr const bits_of_a_layout<N> &table = bits_of_the_layout_of<T, N>;
+        const std::uint64_t differing = [&]<std::size_t... W>(std::index_sequence<W...>) {
+            return (((word_at<place_of_the_compared_word<N, W>>(all) &
+                      word_of_the_table<N, place_of_the_compared_word<N, W>>(table.bits)) ^
+                     word_of_the_table<N, place_of_the_compared_word<N, W>>(table.value)) |
+                    ...);
+        }(std::make_index_sequence<(N + bytes_of_a_compared_word - 1) / bytes_of_a_compared_word>{});
+        if constexpr (table.an_argument_needs_its_own_check) {
+            arguments_are_held_against_their_types<B, N> arguments{all};
+            return differing == 0 && visit_the_layout<T, 0>(arguments);
+        } else {
+            return differing == 0;
+        }
+    } else {
+        heads_are_compared<B, N> heads{all};
+        arguments_are_held_against_their_types<B, N> arguments{all};
+        return visit_the_layout<T, 0>(heads) && visit_the_layout<T, 0>(arguments);
+    }
 }
 
 template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
