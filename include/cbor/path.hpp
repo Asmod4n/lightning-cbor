@@ -12,6 +12,7 @@
 #include <functional>
 #include <span>
 #include <string_view>
+#include <tuple>
 
 namespace cbor
 {
@@ -494,7 +495,12 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
     const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
     if (!end) [[unlikely]] {
         value = T{};
-        return find_the_error_at_the_path<B, T>(text, segments, arguments, encoded);
+        const decode_result error = find_the_error_at_the_path<B, T>(text, segments, arguments, encoded);
+        if constexpr (optional_item<T>) {
+            if (error.ec == errc::path_not_found)
+                return {0, errc{}};
+        }
+        return error;
     }
     return {place, errc{}};
 }
@@ -536,6 +542,309 @@ template <std::size_t N> struct path_expression {
         return std::ranges::any_of(steps(), &detail::segment::is_a_slice);
     }
 };
+
+namespace detail
+{
+
+inline constexpr std::size_t no_place_in_the_tree = std::numeric_limits<std::size_t>::max();
+
+enum class fault_of_several_paths : std::uint8_t {
+    none,
+    a_path_selects_several_items,
+    a_path_takes_an_argument,
+    two_paths_name_the_same_item,
+    a_path_is_the_start_of_another,
+    a_path_names_the_root
+};
+
+// A selector of a path as a child of a node: it leads to another node, or to the destination of a path.
+struct child_of_a_node {
+    bool is_a_name = false;
+    std::size_t path_with_the_name = 0;
+    std::size_t start_of_the_name = 0;
+    std::size_t size_of_the_name = 0;
+    std::int64_t index = 0;
+    std::size_t node = no_place_in_the_tree;
+    std::size_t destination = no_place_in_the_tree;
+};
+
+template <std::size_t Paths> struct node_of_several_paths {
+    std::array<child_of_a_node, Paths> children{};
+    std::size_t count = 0;
+};
+
+template <std::size_t Nodes, std::size_t Paths> struct tree_of_several_paths {
+    std::array<node_of_several_paths<Paths>, Nodes> nodes{};
+    std::size_t count = 1;
+    fault_of_several_paths fault = fault_of_several_paths::none;
+};
+
+constexpr bool is_the_same_selector(const child_of_a_node &child, std::string_view text_of_the_child, const segment &step,
+                                    std::string_view text_of_the_step) noexcept
+{
+    if (child.is_a_name != step.is_a_name)
+        return false;
+    if (!step.is_a_name)
+        return child.index == step.index;
+    return text_of_the_child.substr(child.start_of_the_name, child.size_of_the_name) ==
+           text_of_the_step.substr(step.start_of_the_name, step.size_of_the_name);
+}
+
+template <path_expression... paths>
+inline constexpr auto tree_of_the_paths = [] {
+    constexpr std::size_t count_of_paths = sizeof...(paths);
+    constexpr std::size_t count_of_segments = (paths.count + ...);
+    tree_of_several_paths<1 + count_of_segments, count_of_paths> tree{};
+    const std::array<std::string_view, count_of_paths> texts{paths.view()...};
+    const std::array<std::span<const segment>, count_of_paths> steps{paths.steps()...};
+    for (std::size_t path = 0; path < count_of_paths && tree.fault == fault_of_several_paths::none; ++path) {
+        if (steps[path].empty())
+            tree.fault = fault_of_several_paths::a_path_names_the_root;
+        std::size_t node = 0;
+        for (std::size_t k = 0; k < steps[path].size() && tree.fault == fault_of_several_paths::none; ++k) {
+            const segment &step = steps[path][k];
+            const bool is_the_last = k + 1 == steps[path].size();
+            if (step.is_a_slice) {
+                tree.fault = fault_of_several_paths::a_path_selects_several_items;
+            } else if (step.takes_an_argument) {
+                tree.fault = fault_of_several_paths::a_path_takes_an_argument;
+            } else {
+                auto &here = tree.nodes[node];
+                std::size_t found = no_place_in_the_tree;
+                for (std::size_t c = 0; c < here.count; ++c)
+                    if (is_the_same_selector(here.children[c], texts[here.children[c].path_with_the_name], step, texts[path]))
+                        found = c;
+                if (found != no_place_in_the_tree) {
+                    const child_of_a_node &child = here.children[found];
+                    if (is_the_last && child.destination != no_place_in_the_tree)
+                        tree.fault = fault_of_several_paths::two_paths_name_the_same_item;
+                    else if (is_the_last || child.destination != no_place_in_the_tree)
+                        tree.fault = fault_of_several_paths::a_path_is_the_start_of_another;
+                    else
+                        node = child.node;
+                } else {
+                    child_of_a_node &child = here.children[here.count++];
+                    child.is_a_name = step.is_a_name;
+                    child.path_with_the_name = path;
+                    child.start_of_the_name = step.start_of_the_name;
+                    child.size_of_the_name = step.size_of_the_name;
+                    child.index = step.index;
+                    if (is_the_last) {
+                        child.destination = path;
+                    } else {
+                        child.node = tree.count++;
+                        node = child.node;
+                    }
+                }
+            }
+        }
+    }
+    return tree;
+}();
+
+// One walk over an item that fills the destinations of several paths. `tree` is the tree of those paths.
+template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_of_several_paths {
+    std::span<const B> encoded;
+    std::array<std::string_view, Paths> texts;
+    std::tuple<Ts &...> destinations;
+    std::array<bool, Paths> is_filled{};
+    std::array<std::size_t, Paths> place_of{};
+    std::size_t count_of_open_destinations = Paths;
+
+    template <std::size_t I> constexpr cursor<B> read_the_destination(cursor<B> at)
+    {
+        place_of[I] = encoded.size() - at.remaining();
+        at = read(std::move(at), std::get<I>(destinations));
+        is_filled[I] = static_cast<bool>(at);
+        if (at)
+            --count_of_open_destinations;
+        return at;
+    }
+
+    // Reads the item at `at` as what the child states: the destination of a path, or a node of the tree.
+    constexpr cursor<B> take_the_child(cursor<B> at, const child_of_a_node &child)
+    {
+        if (child.destination != no_place_in_the_tree) {
+            [&]<std::size_t... I>(std::index_sequence<I...>) {
+                static_cast<void>(((child.destination == I ? (at = read_the_destination<I>(std::move(at)), true) : false) || ...));
+            }(std::index_sequence_for<Ts...>{});
+            return at;
+        }
+        [&]<std::size_t... K>(std::index_sequence<K...>) {
+            static_cast<void>(((child.node == K ? (at = pass_the_node<K>(std::move(at)), true) : false) || ...));
+        }(std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>>{});
+        return at;
+    }
+
+    // Passes the item at `at`, which the node `Node` of the tree describes, and fills what stands in it. Where
+    // no destination is open any more, it ends at once, and the cursor it gives only says that no error
+    // happened. Gives no cursor where the item is not well-formed, is no container, or holds an item of another
+    // kind than a destination; the single reads then decide.
+    template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
+    {
+        if constexpr (Node >= std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>) {
+            return {};
+        } else {
+            if (Node >= tree.count)
+                return {};
+            const node_of_several_paths<Paths> &node = tree.nodes[Node];
+            no_report report;
+            head container{};
+            at = read_head(std::move(at), container);
+            while (at && container.major == major_type::tag) [[unlikely]]
+                at = read_head(std::move(at), container);
+            if (!at) [[unlikely]]
+                return {};
+            std::array<bool, Paths> is_found{};
+            if (container.major == major_type::map) {
+                for (std::uint64_t pairs_read = 0; pairs_read < container.argument; ++pairs_read) {
+                    head key{};
+                    at = read_head(std::move(at), key);
+                    if (!at) [[unlikely]]
+                        return {};
+                    std::size_t matched = no_place_in_the_tree;
+                    if (key.major == major_type::text_string) {
+                        front_and_rest<B> content = split_at(std::move(at), key.argument);
+                        if (!content.rest) [[unlikely]]
+                            return {};
+                        for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
+                            const child_of_a_node &child = node.children[c];
+                            if (!is_found[c] && child.is_a_name &&
+                                is_the_name(content.front, std::span<const char>{texts[child.path_with_the_name]}.subspan(
+                                                               child.start_of_the_name, child.size_of_the_name)))
+                                matched = c;
+                        }
+                        at = std::move(content.rest);
+                    } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
+                        for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
+                            if (!is_found[c] && !node.children[c].is_a_name && is_the_integer(key, node.children[c].index))
+                                matched = c;
+                    } else {
+                        at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+                        if (!at) [[unlikely]]
+                            return {};
+                    }
+                    if (matched == no_place_in_the_tree) {
+                        at = skip_data_items(std::move(at), 1, encoded, report);
+                    } else {
+                        is_found[matched] = true;
+                        at = take_the_child(std::move(at), node.children[matched]);
+                    }
+                    if (!at) [[unlikely]]
+                        return {};
+                    if (count_of_open_destinations == 0)
+                        return at;
+                }
+                return at;
+            }
+            if (container.major == major_type::array) {
+                // An index from the end and an index from the start can name one element, and the pass reads
+                // an element once; so the single reads take an array that a path enters from its end.
+                for (std::size_t c = 0; c < node.count; ++c)
+                    if (!node.children[c].is_a_name && node.children[c].index < 0) [[unlikely]]
+                        return {};
+                std::uint64_t elements_passed = 0;
+                for (;;) {
+                    std::size_t next = no_place_in_the_tree;
+                    for (std::size_t c = 0; c < node.count; ++c)
+                        if (!is_found[c] && !node.children[c].is_a_name &&
+                            (next == no_place_in_the_tree || node.children[c].index < node.children[next].index))
+                            next = c;
+                    if (next == no_place_in_the_tree)
+                        break;
+                    is_found[next] = true;
+                    const auto place_of_the_element = static_cast<std::uint64_t>(node.children[next].index);
+                    if (place_of_the_element >= container.argument)
+                        continue;
+                    const std::uint64_t between = place_of_the_element - elements_passed;
+                    if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
+                        return {};
+                    at = skip_data_items(std::move(at), between, encoded, report);
+                    if (!at) [[unlikely]]
+                        return {};
+                    at = take_the_child(std::move(at), node.children[next]);
+                    if (!at) [[unlikely]]
+                        return {};
+                    if (count_of_open_destinations == 0)
+                        return at;
+                    elements_passed = place_of_the_element + 1;
+                }
+                const std::uint64_t behind = container.argument - elements_passed;
+                if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
+                    return {};
+                return skip_data_items(std::move(at), behind, encoded, report);
+            }
+            return {};
+        }
+    }
+};
+
+// The single read of each path into its destination, in the order of the paths, with the first error. A
+// destination that is a std::optional becomes empty where its path is not found. After an error every
+// destination holds its empty value.
+template <byte B, path_expression... paths, class... Ts>
+[[gnu::cold]] constexpr decode_result the_single_reads_decide(std::span<const B> encoded, Ts &...values)
+{
+    decode_result of_the_first{0, errc{}};
+    decode_result found{0, errc{}};
+    bool is_the_first = true;
+    const auto read_one = [&]<path_expression path, class T>(T &value) {
+        if (found.ec != errc{})
+            return;
+        const decode_result one =
+            read_at_the_path(path.view(), path.steps(), std::span<const path_argument>{}, encoded, value);
+        if (one.ec != errc{})
+            found = one;
+        else if (is_the_first)
+            of_the_first = one;
+        is_the_first = false;
+    };
+    (read_one.template operator()<paths>(values), ...);
+    if (found.ec != errc{}) {
+        ((values = Ts{}), ...);
+        return found;
+    }
+    return of_the_first;
+}
+
+template <path_expression... paths, byte B, class... Ts>
+constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...values)
+{
+    constexpr const auto &tree = tree_of_the_paths<paths...>;
+    static_assert(tree.fault != fault_of_several_paths::a_path_selects_several_items,
+                  "cbor: among several paths no path holds a wildcard or a slice");
+    static_assert(tree.fault != fault_of_several_paths::a_path_takes_an_argument,
+                  "cbor: among several paths no path takes an index from an argument");
+    static_assert(tree.fault != fault_of_several_paths::two_paths_name_the_same_item,
+                  "cbor: two of the paths name the same item");
+    static_assert(tree.fault != fault_of_several_paths::a_path_is_the_start_of_another,
+                  "cbor: one of the paths is the start of another");
+    static_assert(tree.fault != fault_of_several_paths::a_path_names_the_root,
+                  "cbor: among several paths no path names the root");
+    constexpr std::size_t count = sizeof...(Ts);
+    walk_of_several_paths<B, tree, count, Ts...> walk{bytes, {paths.view()...}, std::tie(values...)};
+    const cursor<B> end = walk.template pass_the_node<0>(start_at(bytes));
+    constexpr std::array<bool, count> may_be_absent{optional_item<Ts>...};
+    bool every_destination_is_settled = static_cast<bool>(end);
+    for (std::size_t i = 0; i < count; ++i)
+        every_destination_is_settled = every_destination_is_settled && (walk.is_filled[i] || may_be_absent[i]);
+    if (every_destination_is_settled) [[likely]] {
+        const auto empty_the_absent = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if constexpr (optional_item<std::tuple_element_t<I, std::tuple<Ts...>>>) {
+                if (!walk.is_filled[I])
+                    std::get<I>(walk.destinations).reset();
+            }
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (empty_the_absent(std::in_place_index<I>), ...);
+        }(std::index_sequence_for<Ts...>{});
+        return {walk.is_filled.front() ? walk.place_of.front() : 0, errc{}};
+    }
+    ((values = Ts{}), ...);
+    return the_single_reads_decide<B, paths...>(bytes, values...);
+}
+
+}
 
 /// Reads the one item that `path` names in the first data item of `encoded` into `value`. A name selects a
 /// text key of a map, the first that matches. An index selects an element of an array, from the end when it
@@ -581,6 +890,54 @@ constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value, Ind
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
     return detail::read_at_the_path(path.view(), path.steps(), std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
+}
+
+/// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the
+/// bytes: `cbor::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as many values as
+/// paths, and each value is filled from its path. The result is the one that `at_path` gives for each path and
+/// its value in the order of the paths: the first error ends the call, and every value then holds `T{}`. A
+/// value that is a `std::optional` becomes empty where the item of its path is not there; for any other value
+/// that is the error `path_not_found`. An item of another kind on the way of a path is an error for every
+/// value. Among several paths none holds a wildcard, a slice or a pair of braces, none is the same as another
+/// and none is the start of another; such a call does not compile. An array that a path enters with an index
+/// from its end is read once for each path. After a success, the
+/// offset of the result is the place of the item of the first path, or zero where that item is not there.
+/// Bytes after the last item that a path names are not read.
+template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
+          detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+            (!(detail::holds_a_view<Ts> || ...))
+constexpr decode_result at_path(const R &encoded, Ts &...values)
+{
+    return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
+}
+
+/// Does not compile: a temporary that owns its bytes ends before the views into it are used.
+template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
+          detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+            (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr decode_result at_path(const R &&encoded, Ts &...values) = delete;
+
+/// The same read into values of which one or more then point into `encoded`. A temporary that owns its bytes
+/// does not compile as `encoded`.
+template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
+          detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+            (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr decode_result at_path(R &encoded, Ts &...values)
+{
+    return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
+          detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+            (detail::holds_a_view<Ts> || ...) && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr decode_result at_path(R encoded, Ts &...values)
+{
+    return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
 
 /// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of the
