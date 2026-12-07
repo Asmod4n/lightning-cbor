@@ -1,8 +1,11 @@
-// A reference member cannot be set to another object, so decode cannot fill one. With reflection the library
-// says so; without, the compiler refuses the pointer to the member.
+// A reference member cannot be set to another object, and no pointer to it exists: the compiler refuses the
+// description.
 #include <cbor/structs.hpp>
 
+#include <array>
 #include <cstdint>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 inline std::uint8_t elsewhere = 0;
@@ -12,8 +15,9 @@ struct record {
 #else
     std::uint8_t own = 0;
 #endif
-    CBOR_DEFINE_TYPE_INTRUSIVE(record, own)
+    record() {}
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, own);
 
 void use(std::vector<std::byte> &encoded)
 {

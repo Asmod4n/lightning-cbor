@@ -71,6 +71,17 @@
 namespace cbor
 {
 
+/// The members of a class that go to the wire, for a class that is no aggregate because it has a constructor, a
+/// base class or a private member. A specialisation names public data members of the class itself: `template <>
+/// struct cbor::describe_members<person> { static constexpr std::tuple pointers{&person::id, &person::name};
+/// static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. `CBOR_DEFINE_TYPE_MEMBERS` writes
+/// it. A partial specialisation describes every instance of a class template. The class is then read and
+/// written as a struct with those members under those names, and a member that the description leaves out
+/// stays as it is. The description stands before the first use of the class with the library. No member is
+/// const, a reference, a bit-field or a member of an anonymous union. cbor::schema does not take such a class.
+template <class T> struct describe_members {
+};
+
 template <class B>
 concept byte = std::same_as<B, std::byte> || std::same_as<B, unsigned char> || std::same_as<B, char>;
 
@@ -490,10 +501,10 @@ concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<type
 };
 
 template <class T>
-concept lists_its_members = requires { cbor_members_of(std::type_identity<T>{}); };
+concept lists_its_members = sizeof(cbor::describe_members<T>) != 0 && requires { cbor::describe_members<T>::pointers; };
 
 template <class T>
-concept structure = (std::is_aggregate_v<T> || lists_its_members<T>) && std::is_class_v<T> && !std::ranges::range<T> &&
+concept structure = std::is_class_v<T> && (lists_its_members<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
                     !is_a_tagged_item<T> && !undefined<T>
 #if defined(__SIZEOF_INT128__)
                     && !std::same_as<T, bignum_content>

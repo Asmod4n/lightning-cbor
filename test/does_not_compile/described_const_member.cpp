@@ -1,7 +1,10 @@
-// decode fills each listed member, and a const member cannot be filled.
+// decode fills each described member, and a const member cannot be filled.
 #include <cbor/structs.hpp>
 
+#include <array>
 #include <cstdint>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 struct record {
@@ -10,8 +13,9 @@ struct record {
 #else
     std::uint8_t own = 0;
 #endif
-    CBOR_DEFINE_TYPE_INTRUSIVE(record, own)
+    record() {}
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, own);
 
 void use(std::vector<std::byte> &encoded)
 {

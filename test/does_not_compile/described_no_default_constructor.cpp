@@ -2,17 +2,17 @@
 // encode needs none.
 #include <cbor/structs.hpp>
 
+#include <array>
 #include <cstdint>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
-class record
-{
+struct record {
     std::uint8_t own = 0;
-    CBOR_DEFINE_TYPE_INTRUSIVE(record, own)
-
-  public:
     explicit record(std::uint8_t value) : own{value} {}
 };
+CBOR_DEFINE_TYPE_MEMBERS(record, own);
 
 bool use(std::vector<std::byte> &encoded, record &value)
 {

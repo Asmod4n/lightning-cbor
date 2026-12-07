@@ -1,8 +1,8 @@
 // The members of a struct or a class of the user, of a std::pair and of a std::tuple: their count, their types
 // and a reference to each, the names of the members, and the tag that the type names (RFC 8949, section 3.4).
 // Where the compiler has reflection, the public members are read through std::meta. Everywhere else an
-// aggregate is read through Boost.PFR. A class that lists its members with CBOR_DEFINE_TYPE_INTRUSIVE is read
-// through that list in both cases.
+// aggregate is read through Boost.PFR. A class with a cbor::describe_members is read through that description
+// in both cases.
 // https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p2996r13.html
 // https://www.boost.org/doc/libs/release/doc/html/boost_pfr.html
 #ifndef CBOR_MEMBERS_HPP
@@ -35,108 +35,25 @@
     macro(type, first) __VA_OPT__(CBOR_FOR_EACH_AGAIN CBOR_PARENS(macro, type, __VA_ARGS__))
 #define CBOR_FOR_EACH_AGAIN() CBOR_FOR_EACH_HELPER
 #define CBOR_ONE_MORE_MEMBER(type, member) +1
-#define CBOR_REFLECTION_OF_THE_MEMBER(type, member) ^^type::member,
 #define CBOR_POINTER_TO_THE_MEMBER(type, member) &type::member,
 #define CBOR_NAME_OF_THE_MEMBER(type, member) ::std::string_view{#member},
 
-#if defined(__cpp_impl_reflection)
-
-/// Lists the members of a class that go to the wire, for a class that is no aggregate: one with private
-/// members, a constructor or a base class. It stands anywhere in the class: `class person { std::uint32_t id;
-/// std::string name; CBOR_DEFINE_TYPE_INTRUSIVE(person, id, name) };`. The class is then read and written as a
-/// struct with those members. A member that the list does not name stays as it is. Each name is a non-static
-/// data member of the class itself that is no bit-field, no reference and not const, and no member of an
-/// anonymous union. cbor::schema does not take such a class.
-#define CBOR_DEFINE_TYPE_INTRUSIVE(type, ...)                                                                          \
-    friend consteval auto cbor_members_of(::std::type_identity<type>)                                                 \
-    {                                                                                                                  \
-        return ::std::array<::std::meta::info, ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>{ \
-            CBOR_FOR_EACH(CBOR_REFLECTION_OF_THE_MEMBER, type, __VA_ARGS__)};                                         \
+/// Writes the cbor::describe_members of `type` with the listed members, each under its own name:
+/// `CBOR_DEFINE_TYPE_MEMBERS(person, id, name);`. It stands outside every namespace, after the class and before
+/// the first use of the class with the library. Each name is a public non-static data member of the class
+/// itself. The list takes up to 342 names. A type whose name holds a comma needs an alias. One use describes one
+/// instance of a class template. The macro must not name a member of an anonymous union: a compiler with no
+/// reflection cannot refuse it, and reading such a member can read an object that is not alive.
+#define CBOR_DEFINE_TYPE_MEMBERS(type, ...)                                                                            \
+    template <> struct cbor::describe_members<type> {                                                                  \
+        static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};         \
+        static constexpr ::std::array<::std::string_view,                                                              \
+                                      ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>        \
+            names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};                                         \
     }
-
-#else
-
-/// Lists the members of a class that go to the wire, for a class that is no aggregate: one with private
-/// members, a constructor or a base class. It stands anywhere in the class: `class person { std::uint32_t id;
-/// std::string name; CBOR_DEFINE_TYPE_INTRUSIVE(person, id, name) };`. The class is then read and written as a
-/// struct with those members. A member that the list does not name stays as it is. Each name is a non-static
-/// data member of the class itself that is no bit-field, no reference and not const. The macro must not name a
-/// member of an anonymous union: a compiler with no reflection cannot refuse it, and reading such a member can
-/// read an object that is not alive. cbor::schema does not take such a class.
-#define CBOR_DEFINE_TYPE_INTRUSIVE(type, ...)                                                                          \
-    friend constexpr auto cbor_members_of(::std::type_identity<type>) noexcept                                        \
-    {                                                                                                                  \
-        return ::cbor::detail::listed_members{                                                                         \
-            ::std::tuple{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)},                               \
-            ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>{ \
-                CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)}};                                          \
-    }
-
-#endif
 
 namespace cbor::detail
 {
-
-#if defined(__cpp_impl_reflection)
-
-template <class T> consteval bool every_listed_member_is_of_the_class_itself()
-{
-    return std::ranges::all_of(cbor_members_of(std::type_identity<T>{}), [](std::meta::info member) {
-        return std::meta::is_nonstatic_data_member(member) && std::meta::parent_of(member) == ^^T;
-    });
-}
-
-template <class T> consteval bool every_listed_member_is_filled()
-{
-    return std::ranges::all_of(cbor_members_of(std::type_identity<T>{}), [](std::meta::info member) {
-        return !std::meta::is_bit_field(member) && !std::meta::is_const_type(std::meta::type_of(member)) &&
-               !std::meta::is_reference_type(std::meta::type_of(member));
-    });
-}
-
-template <class T> consteval bool every_member_is_listed_once()
-{
-    const auto listed = cbor_members_of(std::type_identity<T>{});
-    return std::ranges::all_of(listed, [&](std::meta::info member) { return std::ranges::count(listed, member) == 1; });
-}
-
-template <class T> consteval std::vector<std::meta::info> list_the_public_members()
-{
-    if constexpr (lists_its_members<T>) {
-        static_assert(every_listed_member_is_of_the_class_itself<T>(),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names a non-static data member of the class itself: no member of a base "
-                  "class, no member of an anonymous union and no static member");
-        static_assert(every_listed_member_is_filled<T>(),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names no const member, no reference and no bit-field: decode fills each "
-                  "member");
-        static_assert(every_member_is_listed_once<T>(),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names each member once");
-        return std::vector<std::meta::info>(std::from_range, cbor_members_of(std::type_identity<T>{}));
-    } else {
-        static_assert(std::meta::bases_of(^^T, std::meta::access_context::unprivileged()).empty(),
-                      "cbor: a struct with a base class is not read");
-        return std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unprivileged());
-    }
-}
-
-template <class T> inline constexpr auto public_members_of = std::define_static_array(list_the_public_members<T>());
-
-template <class T> inline constexpr std::size_t count_of_members = public_members_of<T>.size();
-
-template <std::size_t I, class T> struct member_type {
-    using type = typename[:std::meta::type_of(public_members_of<T>[I]):];
-};
-
-template <class T>
-inline constexpr std::size_t count_of_annotated_tags =
-    std::meta::annotations_of_with_type(^^T, ^^cbor::tag).size();
-
-#else
-
-template <class Pointers, std::size_t Count> struct listed_members {
-    Pointers pointers;
-    std::array<std::string_view, Count> names;
-};
 
 template <class P> struct class_and_type_of_a_member {
 };
@@ -146,45 +63,134 @@ template <class M, class C> struct class_and_type_of_a_member<M C::*> {
 };
 
 template <class T, class P>
-inline constexpr bool is_a_member_of_the_class_itself =
+inline constexpr bool is_a_data_member_of_the_class_itself =
     std::is_member_object_pointer_v<P> && requires {
         requires std::same_as<typename class_and_type_of_a_member<P>::class_type, T>;
     };
 
 template <class T, class... Ps>
-constexpr bool every_listed_member_is_of_the_class_itself(const std::tuple<Ps...> &) noexcept
+constexpr bool every_pointer_is_a_data_member_of_the_class_itself(const std::tuple<Ps...> &) noexcept
 {
-    return (is_a_member_of_the_class_itself<T, Ps> && ...);
+    return (is_a_data_member_of_the_class_itself<T, Ps> && ...);
 }
 
-template <class... Ps> constexpr bool every_listed_member_is_filled(const std::tuple<Ps...> &) noexcept
+template <class... Ps> constexpr bool no_described_member_is_const(const std::tuple<Ps...> &) noexcept
 {
     return (!std::is_const_v<typename class_and_type_of_a_member<Ps>::type> && ...);
 }
 
-template <std::size_t Count> constexpr bool every_member_is_listed_once(const std::array<std::string_view, Count> &names)
+template <class P, class Q> constexpr bool is_the_same_member(P one, Q other) noexcept
 {
-    return std::ranges::all_of(names, [&](std::string_view name) { return std::ranges::count(names, name) == 1; });
+    if constexpr (std::same_as<P, Q>)
+        return one == other;
+    else
+        return false;
 }
 
-template <lists_its_members T> constexpr auto the_listed_members_of() noexcept
+template <std::size_t First, class Pointers, std::size_t... I>
+constexpr bool no_later_pointer_is_the_same([[maybe_unused]] const Pointers &pointers,
+                                            std::index_sequence<I...>) noexcept
 {
-    constexpr auto listed = cbor_members_of(std::type_identity<T>{});
-    static_assert(every_listed_member_is_of_the_class_itself<T>(listed.pointers),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names a non-static data member of the class itself: no member of a base "
-                  "class, no member of an anonymous union and no static member");
-    static_assert(every_listed_member_is_filled(listed.pointers),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names no const member, no reference and no bit-field: decode fills each "
-                  "member");
-    static_assert(every_member_is_listed_once(listed.names),
-                  "cbor: CBOR_DEFINE_TYPE_INTRUSIVE names each member once");
-    return listed;
+    return ((I <= First || !is_the_same_member(std::get<First>(pointers), std::get<I>(pointers))) && ...);
 }
+
+template <class Pointers, std::size_t... I>
+constexpr bool each_pointer_stands_once([[maybe_unused]] const Pointers &pointers,
+                                        [[maybe_unused]] std::index_sequence<I...> all) noexcept
+{
+    return (no_later_pointer_is_the_same<I>(pointers, all) && ...);
+}
+
+template <class Names> constexpr bool each_name_stands_once(const Names &names)
+{
+    std::vector<std::string_view> sorted(std::from_range, names);
+    std::ranges::sort(sorted);
+    return std::ranges::adjacent_find(sorted) == sorted.end();
+}
+
+#if defined(__cpp_impl_reflection)
+
+template <class T, class P> consteval bool is_the_address_of_a_public_member(P pointer)
+{
+    bool found = false;
+    template for (constexpr std::meta::info one : std::define_static_array(std::meta::nonstatic_data_members_of(
+                      ^^T, std::meta::access_context::unprivileged()))) {
+        if constexpr (!std::meta::is_bit_field(one) && !std::meta::is_reference_type(std::meta::type_of(one))) {
+            if constexpr (std::same_as<decltype(&[:one:]), P>)
+                found = found || pointer == &[:one:];
+        }
+    }
+    return found;
+}
+
+template <class T, class... Ps> consteval bool every_pointer_is_the_address_of_a_public_member(const std::tuple<Ps...> &pointers)
+{
+    return std::apply([](const auto &...one) { return (is_the_address_of_a_public_member<T>(one) && ...); }, pointers);
+}
+
+#endif
+
+template <lists_its_members T> struct description_of {
+    static constexpr const auto &pointers = cbor::describe_members<T>::pointers;
+    static constexpr const auto &names = cbor::describe_members<T>::names;
+    static constexpr std::size_t count = std::tuple_size_v<std::remove_cvref_t<decltype(pointers)>>;
+    static_assert(count == std::size(names), "cbor: a cbor::describe_members has one name for each pointer");
+    static_assert(every_pointer_is_a_data_member_of_the_class_itself<T>(pointers),
+                  "cbor: a cbor::describe_members names a non-static data member of the class itself: no member "
+                  "of a base class, no static member and no member function");
+    static_assert(no_described_member_is_const(pointers),
+                  "cbor: a cbor::describe_members names no const member: decode fills each member");
+    static_assert(each_pointer_stands_once(pointers, std::make_index_sequence<count>{}) && each_name_stands_once(names),
+                  "cbor: a cbor::describe_members names each member once");
+#if defined(__cpp_impl_reflection)
+    static_assert(every_pointer_is_the_address_of_a_public_member<T>(pointers),
+                  "cbor: a cbor::describe_members names a public member of the class itself, and no member of an "
+                  "anonymous union");
+#endif
+};
+
+template <std::size_t I, class T>
+using type_of_described_member = typename class_and_type_of_a_member<
+    std::tuple_element_t<I, std::remove_cvref_t<decltype(description_of<T>::pointers)>>>::type;
+
+#if defined(__cpp_impl_reflection)
+
+template <class T> consteval std::vector<std::meta::info> list_the_public_members()
+{
+    static_assert(std::meta::bases_of(^^T, std::meta::access_context::unprivileged()).empty(),
+                  "cbor: a struct with a base class is not read");
+    return std::meta::nonstatic_data_members_of(^^T, std::meta::access_context::unprivileged());
+}
+
+template <class T> inline constexpr auto public_members_of = std::define_static_array(list_the_public_members<T>());
 
 template <class T> constexpr std::size_t count_the_members() noexcept
 {
     if constexpr (lists_its_members<T>)
-        return the_listed_members_of<T>().names.size();
+        return description_of<T>::count;
+    else
+        return public_members_of<T>.size();
+}
+
+template <class T> inline constexpr std::size_t count_of_members = count_the_members<T>();
+
+template <std::size_t I, class T> struct member_type {
+    using type = typename[:std::meta::type_of(public_members_of<T>[I]):];
+};
+template <std::size_t I, lists_its_members T> struct member_type<I, T> {
+    using type = type_of_described_member<I, T>;
+};
+
+template <class T>
+inline constexpr std::size_t count_of_annotated_tags =
+    std::meta::annotations_of_with_type(^^T, ^^cbor::tag).size();
+
+#else
+
+template <class T> constexpr std::size_t count_the_members() noexcept
+{
+    if constexpr (lists_its_members<T>)
+        return description_of<T>::count;
     else
         return boost::pfr::tuple_size_v<T>;
 }
@@ -194,8 +200,7 @@ template <class T> inline constexpr std::size_t count_of_members = count_the_mem
 template <std::size_t I, class T> struct member_type : boost::pfr::tuple_element<I, T> {
 };
 template <std::size_t I, lists_its_members T> struct member_type<I, T> {
-    using type = typename class_and_type_of_a_member<
-        std::tuple_element_t<I, decltype(the_listed_members_of<T>().pointers)>>::type;
+    using type = type_of_described_member<I, T>;
 };
 
 template <class T> inline constexpr std::size_t count_of_annotated_tags = 0;
@@ -216,13 +221,12 @@ template <std::size_t I, class T> constexpr auto &member(T &value) noexcept
 {
     if constexpr (is_a_pair_or_a_tuple<std::remove_const_t<T>>)
         return std::get<I>(value);
+    else if constexpr (lists_its_members<std::remove_const_t<T>>)
+        return value.*std::get<I>(description_of<std::remove_const_t<T>>::pointers);
     else
 #if defined(__cpp_impl_reflection)
         return value.[:public_members_of<std::remove_const_t<T>>[I]:];
 #else
-    if constexpr (lists_its_members<std::remove_const_t<T>>)
-        return value.*std::get<I>(the_listed_members_of<std::remove_const_t<T>>().pointers);
-    else
         return boost::pfr::get<I>(value);
 #endif
 }
@@ -237,16 +241,23 @@ constexpr std::array<std::string_view, sizeof...(I)> names_of_the_members_at(std
 
 template <class T> constexpr std::array<std::string_view, count_of_members<T>> names_of_members() noexcept
 {
-    return names_of_the_members_at<T>(std::make_index_sequence<count_of_members<T>>{});
+    if constexpr (lists_its_members<T>) {
+        std::array<std::string_view, count_of_members<T>> names{};
+        std::ranges::copy(description_of<T>::names, names.begin());
+        return names;
+    } else
+        return names_of_the_members_at<T>(std::make_index_sequence<count_of_members<T>>{});
 }
 
 #else
 
 template <class T> constexpr std::array<std::string_view, count_of_members<T>> names_of_members() noexcept
 {
-    if constexpr (lists_its_members<T>)
-        return the_listed_members_of<T>().names;
-    else
+    if constexpr (lists_its_members<T>) {
+        std::array<std::string_view, count_of_members<T>> names{};
+        std::ranges::copy(description_of<T>::names, names.begin());
+        return names;
+    } else
         return boost::pfr::names_as_array<T>();
 }
 
