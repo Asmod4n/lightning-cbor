@@ -96,6 +96,7 @@ int main(int, char **argv)
         {"struct_with_optional", gives(rec{7, "n", false, std::int16_t{-3}})},
         {"struct_with_a_missing_key", is_refused_as<rec>(cbor::errc::key_not_found)},
         {"tagged_struct", gives(tagged_rec{9, "t"})},
+        {"described_class", gives(described_rec{9, "t"})},
         {"tagged_struct_with_another_tag", is_refused_as<tagged_rec>(cbor::errc::incorrect_type)},
         {"tagged_item", gives(label{"lbl"})},
         {"enum", gives(color::blue)},

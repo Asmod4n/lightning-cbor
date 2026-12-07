@@ -47,6 +47,7 @@ write("u8_5", std::uint8_t{5});
     write("struct", rec{7, "n", true, std::nullopt});
     write("struct_with_optional", rec{7, "n", false, std::int16_t{-3}});
     write("tagged_struct", tagged_rec{9, "t"});
+    write("described_class", described_rec{9, "t"});
     write("tagged_item", label{"lbl"});
     write("enum", color::blue);
     write("time", std::chrono::sys_seconds{std::chrono::seconds{1363896240}});

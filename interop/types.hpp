@@ -42,6 +42,18 @@ struct tagged_rec {
     std::string name;
     bool operator==(const tagged_rec &) const = default;
 };
+// A class that is no aggregate: its description names its tag and its members.
+struct described_rec {
+    std::uint32_t id = 0;
+    std::string name;
+    described_rec() = default;
+    described_rec(std::uint32_t id_of_the_record, std::string name_of_the_record)
+        : id{id_of_the_record}, name{std::move(name_of_the_record)}
+    {
+    }
+    bool operator==(const described_rec &) const = default;
+};
+CBOR_DEFINE_TYPE_MEMBERS(described_rec, cbor::tag{3602}, id, name);
 struct other_rec {
     static constexpr cbor::tag tag{3604};
     double weight;
