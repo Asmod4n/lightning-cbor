@@ -10,9 +10,11 @@ git fetch origin state:state
 python3 <(git show state:state.py) in-force
 ```
 
+- If a guard stops the first command, the guards run. The goals and the start then already stand in the context,
+  from the hook of the start.
 - If the first command prints `guard`, the guards of `.claude/settings.json` do not run. The session tells the owner
   at once. The guards run only in a session that was started on this repository alone.
-- The third command prints the goals, where the work stands, and one line for each topic.
+- The third command prints the goals, where the work stands, and the essence of each topic.
 - The state is the file `state.sql` on the branch `state`. Its tables are `goal`, `decision`, `fact`, `lesson` and
   `task`. A session reads a topic when its work needs it:
   `python3 <(git show state:state.py) read "SELECT text FROM decision WHERE topic = 'wire and types'"`

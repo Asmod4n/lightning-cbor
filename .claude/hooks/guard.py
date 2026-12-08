@@ -19,9 +19,18 @@ def send_back_to_the_goals(findings):
         sys.exit(0)
     for number, text in findings:
         print("This does not keep goal %d: %s" % (number, text), file=sys.stderr)
-    print("Read the goals again before the next step, and do the work in the way that they say:", file=sys.stderr)
-    print("\n".join(the_goals()), file=sys.stderr)
+    print("Read the goals again before the next step, and do the work in the way that they say. A goal that this act "
+          "does not keep stands whole, each other goal with its first sentence (all of them: python3 .claude/hooks/goals.py):",
+          file=sys.stderr)
+    broken = {number for number, _ in findings}
+    for number, text in the_numbered_goals():
+        print("goal %d: %s" % (number, text if number in broken else first_sentence_of(text)), file=sys.stderr)
     sys.exit(2)
+
+
+def first_sentence_of(text):
+    end = text.find(". ")
+    return text if end < 0 else text[:end + 1]
 
 
 def git(*arguments):
@@ -46,10 +55,11 @@ def stamp_of(key):
 def the_goals():
     """The goals of the owner, as the state holds them. The goals are what a session works towards; there is no
     list of rules beside them."""
-    import sqlite3
-    db = sqlite3.connect(":memory:")
-    db.executescript(git("show", "state:state.sql"))
-    return ["goal %d: %s" % row for row in db.execute("SELECT number, text FROM goal ORDER BY number")]
+    return ["goal %d: %s" % row for row in the_numbered_goals()]
+
+
+def the_numbered_goals():
+    return the_state().execute("SELECT number, text FROM goal ORDER BY number").fetchall()
 
 
 def the_state():
