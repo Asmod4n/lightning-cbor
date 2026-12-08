@@ -1,26 +1,36 @@
 #!/bin/bash
-# usage: test/run.sh [<compiler> <standard>]...
-# Builds the tests with ASan and UBSan at -O0 in podman and runs them, one build after the other. With no
-# argument it runs the two builds that differ most: g++-16 at C++26, which reads members through reflection,
-# and clang++-23 at C++23, which reads them through Boost.PFR. CBOR_BUILD_ROOT names the directory of the builds.
-# TEST_IMAGE names the image. INTEROP_TEST=OFF leaves out the test against nlohmann/json, for an image without it.
-# UTF8CHECKS=OFF builds the library with no check of a std::u8string, in a directory of its own.
-# GMP=ON builds the library with GMP, in a directory of its own, for the image bignums.
-# A run with no argument that passes leaves a stamp for the files as they stood at its start; the guard before a
-# push to dev looks for that stamp.
+# usage: test/run.sh [<test file>]...
+# Builds the named test files with ASan and UBSan at -O0 in podman and runs them, and nothing else. A test file is
+# test/<name>.cpp, test/does_not_compile/<name>.cpp, test/interop.cpp or test/u8string_with_no_utf8_check.cpp.
+# With no argument it takes the test files that differ from origin/dev, in the commits and in the working tree.
+# TEST_BUILDS names the pairs of a compiler and a standard, "g++-16 26" when it is not set. CBOR_BUILD_ROOT names
+# the directory of the builds. TEST_IMAGE names the image. INTEROP_TEST=OFF leaves out the test against
+# nlohmann/json, for an image without it. UTF8CHECKS=OFF builds the library with no check of a std::u8string, in a
+# directory of its own. GMP=ON builds the library with GMP, in a directory of its own, for the image bignums.
+# A run that passes leaves a stamp for the files as they stood at its start; the guard before a push to dev looks
+# for that stamp.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 root=${CBOR_BUILD_ROOT:-/home/user/lightning-cbor-build}/test
 image=${TEST_IMAGE:-compiler}
-stamp=
-[ $# -gt 0 ] || stamp=$(python3 "$repo/.claude/hooks/key_of_the_tested_files.py")
-[ $# -gt 0 ] || set -- g++-16 26 clang++-23 23
-[ $(($# % 2)) -eq 0 ] || { echo "usage: $0 [<compiler> <standard>]..." >&2; exit 2; }
-mkdir -p "$root"
-podman run --rm -v "$repo":/w:ro,Z -v "$root":/b:Z -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e UTF8CHECKS="${UTF8CHECKS:-ON}" -e GMP="${GMP:-OFF}" "localhost/$image" \
-	bash /w/test/build-and-test.sh "$@"
-if [ -n "$stamp" ]; then
-	mkdir -p "$(dirname "$stamp")"
-	touch "$stamp"
+stamp=$(python3 "$repo/.claude/hooks/key_of_the_tested_files.py")
+if [ $# -eq 0 ]; then
+	mapfile -t changed < <( (git -C "$repo" diff --name-only origin/dev -- test; git -C "$repo" ls-files -o --exclude-standard -- test) |
+		grep -E '\.cpp$' | grep -vx 'test/main.cpp' | sort -u)
+	set -- ${changed[@]+"${changed[@]}"}
 fi
+if [ $# -eq 0 ]; then
+	echo "no test file differs from origin/dev: name the test files that run the changed code" >&2
+	exit 2
+fi
+for file in "$@"; do
+	[ -f "$repo/$file" ] || { echo "$file: no such test file" >&2; exit 2; }
+done
+tests=$(IFS=';'; echo "$*")
+read -r -a builds <<< "${TEST_BUILDS:-g++-16 26}"
+mkdir -p "$root"
+podman run --rm -v "$repo":/w:ro,Z -v "$root":/b:Z -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e UTF8CHECKS="${UTF8CHECKS:-ON}" -e GMP="${GMP:-OFF}" -e CBOR_TESTS="$tests" "localhost/$image" \
+	bash /w/test/build-and-test.sh "${builds[@]}"
+mkdir -p "$(dirname "$stamp")"
+touch "$stamp"

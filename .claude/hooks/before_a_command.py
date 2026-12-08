@@ -25,7 +25,7 @@ for step in re.split(r"&&|\|\||;|\n", command):
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()
             if changed and (dirty or not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()))):
                 findings.append((owner_decides_and_green_steps_are_saved,
-                                 "a step is pushed when it is green, and no run of `test/run.sh` with no argument passed "
+                                 "a step is pushed when it is green, and no run of `test/run.sh` passed "
                                  "for the files as they stand in this commit"))
     if re.search(r"\brm\b", step) and "$" in step:
         findings.append((owner_decides_and_green_steps_are_saved,

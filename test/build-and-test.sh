@@ -1,6 +1,6 @@
 #!/bin/bash
 # The part of test/run.sh that runs in the container: for each pair of a compiler and a standard, one build in
-# /b and its tests. It prints the errors of a build that fails, the result of the tests and the seconds.
+# /b of the test files that CBOR_TESTS names, and their tests. It prints the errors of a build that fails, the result of the tests and the seconds.
 set -u
 failed=0
 while [ $# -ge 2 ]; do
@@ -12,7 +12,7 @@ while [ $# -ge 2 ]; do
 	[ "$GMP" = OFF ] || name=$name-gmp
 	start=$EPOCHSECONDS
 	if ! cmake -S /w -B "/b/$name" -G Ninja -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Debug \
-		-DWITH_UTF8CHECKS="$UTF8CHECKS" -DWITH_GMP="$GMP" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" \
+		-DWITH_UTF8CHECKS="$UTF8CHECKS" -DWITH_GMP="$GMP" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" "-DCBOR_TESTS=$CBOR_TESTS" \
 		"-DCMAKE_CXX_FLAGS=-O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all" > "/b/$name.cmake.log" 2>&1; then
 		tail -n 5 "/b/$name.cmake.log"
 		failed=1
