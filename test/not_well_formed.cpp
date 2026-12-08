@@ -77,6 +77,10 @@ std::vector<std::vector<std::byte>> reserved_two_byte_encodings_of_simple_values
     return items;
 }
 
+struct holds_one_number {
+    std::uint8_t number;
+};
+
 template <class T> void the_read_says_not_well_formed(const std::vector<std::byte> &encoded)
 {
     T value{};
@@ -138,5 +142,17 @@ TEST_CASE("a reserved two-byte encoding of a simple value is not well-formed, fo
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::not_well_formed);
         CHECK(r.offset == 1);
+
+        // A key that is not a text string names no member of a structure, so the read skips it; the skip
+        // must still see that the key is not well-formed.
+        const std::byte head_of_a_map_of_one{0xa1};
+        std::vector<std::byte> key{head_of_a_map_of_one};
+        key.append_range(encoded);
+        key.push_back(one);
+        holds_one_number record{};
+        auto k = cbor::structs::decode(key, record);
+        CHECK_FALSE(k);
+        CHECK(k.ec == cbor::errc::not_well_formed);
+        CHECK(k.offset == 1);
     }
 }
