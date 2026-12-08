@@ -914,8 +914,6 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     for (const B next : following.front)
         in_network_byte_order = (in_network_byte_order << rfc8949::bits_of_a_byte) | to_uint8(next);
     found.argument = in_network_byte_order;
-    if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]]
-        return {};
     return std::move(following.rest);
 }
 
@@ -1758,6 +1756,7 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
 {
     while (pending != 0) {
         head found{};
+        const std::size_t place_of_the_head = encoded.size() - at.remaining();
         at = read_head_or_report(std::move(at), found, encoded, report);
         if (!at) [[unlikely]]
             return {};
@@ -1772,6 +1771,9 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
                 pending += found.argument * items_of_one;
         } else if (found.major == major_type::tag) {
             ++pending;
+        } else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
+            report(errc::not_well_formed, place_of_the_head);
+            return {};
         }
         if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
@@ -1796,6 +1798,11 @@ constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, s
                       : found.argument + found.argument;
     else if (found.major == major_type::tag)
         pending = 1;
+    else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
+        const std::size_t size_of_the_head = rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
+        report(errc::not_well_formed, encoded.size() - at.remaining() - size_of_the_head);
+        return {};
+    }
     if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
@@ -2083,12 +2090,10 @@ template <byte B>
     if (information > rfc8949::greatest_information_with_following_bytes)
         return {place_of_the_head, errc::not_well_formed};
     head found{};
-    if (!read_head(start_at(encoded), found)) {
-        const bool the_following_byte_was_read = encoded.size() > rfc8949::size_of_initial_byte;
-        if (the_following_byte_was_read && is_a_reserved_two_byte_encoding_of_a_simple_value(found))
-            return {place_of_the_head, errc::not_well_formed};
+    if (!read_head(start_at(encoded), found))
         return {encoded.size(), errc::unexpected_end};
-    }
+    if (is_a_reserved_two_byte_encoding_of_a_simple_value(found))
+        return {place_of_the_head, errc::not_well_formed};
     return {place_of_the_head, errc{}};
 }
 
