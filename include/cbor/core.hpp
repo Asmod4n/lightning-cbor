@@ -845,7 +845,7 @@ template <class To> inline constexpr cast_to_fn<To> cast_to{};
 constexpr bool the_count_is_more_than_the_bytes_hold(std::uint64_t count, std::uint64_t least_bytes_of_one,
                                                      std::size_t bytes_left) noexcept
 {
-    return count > bytes_left / least_bytes_of_one;
+    return saturating_mul(count, least_bytes_of_one) > bytes_left;
 }
 constexpr bool the_room_is_less_than(std::size_t count, std::size_t capacity, std::size_t used) noexcept
 {
