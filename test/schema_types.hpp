@@ -368,6 +368,38 @@ struct holds_texts_in_a_vector {
 struct holds_copied_bytes {
     std::vector<std::byte> value;
 };
+struct holds_byte_strings_of_fixed_size {
+    std::array<std::byte, 8> key_identifier;
+    std::uint8_t between;
+    std::array<std::byte, 64> signature;
+    std::array<std::byte, 0> nothing;
+    std::array<std::byte, 24> after;
+    constexpr bool operator==(const holds_byte_strings_of_fixed_size &) const = default;
+};
+struct holds_a_key_of_eight_bytes {
+    std::array<std::byte, 8> key;
+    constexpr bool operator==(const holds_a_key_of_eight_bytes &) const = default;
+};
+struct holds_a_key_of_nine_bytes {
+    std::array<std::byte, 9> key;
+    constexpr bool operator==(const holds_a_key_of_nine_bytes &) const = default;
+};
+struct holds_keys_in_containers {
+    std::vector<std::array<std::byte, 4>> keys;
+    std::optional<std::array<std::byte, 2>> maybe;
+    std::optional<std::array<std::byte, 2>> absent;
+    constexpr bool operator==(const holds_keys_in_containers &) const = default;
+};
+struct stamped_key {
+    std::uint32_t id;
+    std::array<std::byte, 4> key;
+    std::int64_t stamp;
+    constexpr bool operator==(const stamped_key &) const = default;
+};
+struct holds_stamped_keys {
+    std::vector<stamped_key> keys;
+    constexpr bool operator==(const holds_stamped_keys &) const = default;
+};
 
 }
 CBOR_DEFINE_TYPE_MEMBERS(point, 2001);
@@ -378,6 +410,12 @@ CBOR_DEFINE_TYPE_MEMBERS(holds_nested_containers, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_two_texts_in_an_array, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_texts_in_a_vector, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_copied_bytes, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_byte_strings_of_fixed_size, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_eight_bytes, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_nine_bytes, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_containers, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(stamped_key, 2002);
+CBOR_DEFINE_TYPE_MEMBERS(holds_stamped_keys, 2001);
 namespace
 {
 

@@ -4,10 +4,13 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -182,4 +185,131 @@ TEST_CASE("a string that claims more bytes than the input holds is an unexpected
     CHECK(r.ec == cbor::errc::unexpected_end);
     CHECK(r.offset == encoded.size());
     CHECK(value.empty());
+}
+
+namespace
+{
+
+template <std::size_t N> constexpr std::array<std::byte, N> bytes_that_count_up()
+{
+    std::array<std::byte, N> made{};
+    for (std::size_t i = 0; i < N; ++i)
+        made.at(i) = static_cast<std::byte>(i);
+    return made;
+}
+
+// A std::array<std::byte, N> is a byte string with no tag (owner, 2026-12-08). Its head is the one of RFC 8949,
+// section 3.1, with the count N: the count stands in the initial byte below 24, and in 1, 2 or 4 more bytes
+// above it. `head` is that head, written from the RFC. Every cut of the bytes must be an unexpected end at the
+// place of the cut.
+template <std::size_t N>
+constexpr bool a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails(std::initializer_list<std::uint8_t> head)
+{
+    const std::array<std::byte, N> value = bytes_that_count_up<N>();
+    std::vector<std::byte> expected;
+    for (const std::uint8_t b : head)
+        expected.push_back(std::byte{b});
+    expected.append_range(value);
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    std::array<std::byte, N> read{};
+    auto r = cbor::structs::decode(encoded, read);
+    if (encoded != expected || !r || read != value || r.offset != encoded.size())
+        return false;
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        auto cut = cbor::structs::decode(std::span{encoded}.first(kept), read);
+        if (cut || cut.ec != cbor::errc::unexpected_end || cut.offset != kept)
+            return false;
+    }
+    return true;
+}
+
+static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<0>({0x40}));
+static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<23>({0x57}));
+static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<24>({0x58, 0x18}));
+
+template <class T> std::vector<std::byte> encoded_by_structs(const T &value)
+{
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, value);
+    return encoded;
+}
+
+}
+
+// The heads of 2, 3 and 5 bytes at their two ends. The compiler has a limit of steps, so these run as a test.
+TEST_CASE("a byte string of fixed size has the head of RFC 8949 for its count, comes back, and every cut fails")
+{
+    CHECK(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<255>({0x58, 0xff}));
+    CHECK(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<256>({0x59, 0x01, 0x00}));
+    CHECK(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<65535>({0x59, 0xff, 0xff}));
+    CHECK(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<65536>({0x5a, 0x00, 0x01, 0x00, 0x00}));
+}
+
+// The byte strings h'' and h'01020304' of RFC 8949 Appendix A, read into a std::array of their size.
+TEST_CASE("a std::array of bytes reads the byte strings of RFC 8949 Appendix A of its size")
+{
+    std::size_t rows = 0;
+    for (const example &row : examples_of_appendix_a()) {
+        std::vector<std::byte> expected;
+        if (!is_a_byte_string(row, expected))
+            continue;
+        CAPTURE(row.diagnostic);
+        if (expected.empty()) {
+            ++rows;
+            std::array<std::byte, 0> read{};
+            CHECK(cbor::structs::decode(row.encoded, read));
+        } else if (expected.size() == 4) {
+            ++rows;
+            std::array<std::byte, 4> read{};
+            auto r = cbor::structs::decode(row.encoded, read);
+            CHECK(r);
+            CHECK(std::ranges::equal(read, expected));
+        }
+    }
+    CHECK(rows == 2);
+}
+
+// The owner decided that the type states the count: a byte string of another count is refused, and so is every
+// other item of the same count. A std::array<std::uint8_t, N> stays the typed array of RFC 8746 with its tag, so
+// the two types do not read each other.
+TEST_CASE("a std::array of bytes refuses a byte string of another count and every item that is no byte string")
+{
+    const std::array<std::byte, 4> kept = bytes_that_count_up<4>();
+    const std::vector<std::vector<std::byte>> refused{
+        encoded_by_structs(bytes_that_count_up<3>()),
+        encoded_by_structs(bytes_that_count_up<5>()),
+        encoded_by_structs(std::string_view{"abcd"}),
+        encoded_by_structs(std::array<std::uint8_t, 4>{0, 1, 2, 3}),
+        encoded_by_structs(std::tuple<int, int, int, int>{0, 1, 2, 3}),
+    };
+    for (const std::vector<std::byte> &encoded : refused) {
+        std::array<std::byte, 4> read = kept;
+        auto r = cbor::structs::decode(encoded, read);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::incorrect_type);
+        CHECK(r.offset == 0);
+    }
+
+    const std::vector<std::byte> typed = encoded_by_structs(std::array<std::uint8_t, 4>{0, 1, 2, 3});
+    const std::vector<std::byte> tag_of_a_typed_array_of_uint8{std::byte{0xd8}, std::byte{0x40}};
+    CHECK(std::ranges::equal(std::span{typed}.first(2), tag_of_a_typed_array_of_uint8));
+    std::array<std::uint8_t, 4> numbers{};
+    auto r = cbor::structs::decode(encoded_by_structs(kept), numbers);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+}
+
+// The input may be bytes of std::uint8_t; the read gives the same std::byte values.
+TEST_CASE("a std::array of bytes reads from bytes of std::uint8_t")
+{
+    const std::array<std::byte, 4> value = bytes_that_count_up<4>();
+    const std::vector<std::byte> encoded = encoded_by_structs(value);
+    std::vector<std::uint8_t> as_numbers;
+    for (const std::byte b : encoded)
+        as_numbers.push_back(std::to_integer<std::uint8_t>(b));
+    std::array<std::byte, 4> read{};
+    auto r = cbor::structs::decode(as_numbers, read);
+    CHECK(r);
+    CHECK(read == value);
 }

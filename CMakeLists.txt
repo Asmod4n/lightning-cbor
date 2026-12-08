@@ -226,6 +226,12 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(schema_view_of_bytes_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(schema_path_outside_a_std_array
                                    SAYS "cbor: the std::array has no element at the index of the path")
+    the_wrong_use_does_not_compile(schema_path_into_a_byte_string SAYS "a byte string has no elements")
+    the_wrong_use_does_not_compile(schema_byte_string_of_fixed_size_read_as_a_view
+                                   SAYS "the value has the type of the member that the path names")
+    the_wrong_use_does_not_compile(span_of_fixed_extent SAYS "no matching function for call to 'encode")
+    the_wrong_use_does_not_compile(schema_replace_with_a_byte_string_of_another_size
+                                   SAYS "no matching function for call to 'replace_at_path")
     the_wrong_use_does_not_compile(schema_enumeration_with_no_fixed_type
                                    SAYS "no matching function for call to 'decode")
     the_wrong_use_does_not_compile(schema_optional_of_an_optional SAYS "no matching function for call to 'decode")

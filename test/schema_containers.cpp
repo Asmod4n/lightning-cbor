@@ -298,3 +298,84 @@ TEST_CASE("a repeated key of a map is refused in both modes")
         CHECK(trusted.pairs.empty());
     }
 }
+
+namespace
+{
+
+template <std::size_t N> constexpr std::array<std::byte, N> bytes_from(std::uint8_t first)
+{
+    std::array<std::byte, N> made{};
+    for (std::size_t i = 0; i < N; ++i)
+        made.at(i) = static_cast<std::byte>(first + i);
+    return made;
+}
+
+constexpr holds_byte_strings_of_fixed_size a_key_and_a_signature(std::uint8_t first)
+{
+    return {bytes_from<8>(first), 9, bytes_from<64>(first), {}, bytes_from<24>(first)};
+}
+
+}
+
+// A std::array<std::byte, N> is a byte string of N bytes with no tag (owner, 2026-12-08). In cbor::schema it is a
+// member of a fixed size, so a struct of such members keeps a fixed size and its members keep their places.
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(a_key_and_a_signature(0)));
+static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_containers{
+    {bytes_from<4>(0), bytes_from<4>(100)}, bytes_from<2>(7), std::nullopt}));
+
+TEST_CASE("a struct of byte strings of fixed size has one size for every value, and a path reads each of them")
+{
+    std::vector<std::byte> first, second;
+    cbor::schema::encode(first, a_key_and_a_signature(0));
+    cbor::schema::encode(second, a_key_and_a_signature(200));
+    CHECK(first.size() == second.size());
+
+    std::array<std::byte, 64> signature{}, signature_trusted{};
+    std::array<std::byte, 24> after{};
+    auto r1 = cbor::schema::at_path<holds_byte_strings_of_fixed_size, "$.signature">(second, signature);
+    auto r2 = cbor::schema::unverified_at_path<holds_byte_strings_of_fixed_size, "$.signature">(second, signature_trusted);
+    auto r3 = cbor::schema::at_path<holds_byte_strings_of_fixed_size, "$.after">(second, after);
+    CHECK(r1);
+    CHECK(r2);
+    CHECK(r3);
+    CHECK(signature == bytes_from<64>(200));
+    CHECK(signature_trusted == bytes_from<64>(200));
+    CHECK(after == bytes_from<24>(200));
+}
+
+// The head states the count. The checked read compares the head with the type and refuses another count; the
+// trusted read does not compare heads, but stays inside the bytes of the message.
+TEST_CASE("a byte string of fixed size with another count is refused by the checked read")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_a_key_of_nine_bytes{bytes_from<9>(1)});
+    holds_a_key_of_eight_bytes checked{bytes_from<8>(50)}, trusted{};
+    auto first = cbor::schema::decode(encoded, checked);
+    CHECK_FALSE(first);
+    CHECK(first.ec == cbor::errc::incorrect_type);
+    auto second = cbor::schema::unverified_decode(encoded, trusted);
+    CHECK(second.offset <= encoded.size());
+}
+
+// A vector of structs of fixed size takes the byte shuffle when the struct is a run of bytes in memory. A
+// std::array of bytes is such a run, so the struct keeps the shuffle, and the bytes of the key must come back.
+TEST_CASE("structs with a byte string of fixed size come back from a vector, in both modes")
+{
+    holds_stamped_keys value;
+    for (std::uint8_t i = 0; i < 9; ++i)
+        value.keys.push_back(stamped_key{i * 1000U, bytes_from<4>(i), -std::int64_t{i} * 1000003});
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(value));
+}
+
+TEST_CASE("replace_at_path overwrites a byte string of fixed size and no other byte")
+{
+    std::vector<std::byte> bytes;
+    cbor::schema::encode(bytes, a_key_and_a_signature(0));
+    holds_byte_strings_of_fixed_size wanted = a_key_and_a_signature(0);
+    wanted.signature = bytes_from<64>(90);
+    auto r = cbor::schema::replace_at_path<holds_byte_strings_of_fixed_size, "$.signature">(bytes, bytes_from<64>(90));
+    CHECK(r);
+    std::vector<std::byte> expected;
+    cbor::schema::encode(expected, wanted);
+    CHECK(bytes == expected);
+}

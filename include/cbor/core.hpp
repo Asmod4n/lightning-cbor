@@ -437,6 +437,9 @@ template <class T>
 concept std_array = is_a_std_array<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
 
 template <class T>
+concept byte_string_of_fixed_size = is_a_std_array<T> && std::same_as<std::ranges::range_value_t<T>, std::byte>;
+
+template <class T>
 concept array_of_any_count = array<T> || deque_or_list<T>;
 
 template <class T>
@@ -543,7 +546,7 @@ template <class T>
 concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item = scalar<T> || character<T> || string<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+concept data_item = scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
                     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
@@ -688,6 +691,10 @@ template <array_of_any_count T> constexpr bool takes(const head &found) noexcept
 template <std_array T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array && found.argument == std::tuple_size_v<T>;
+}
+template <byte_string_of_fixed_size T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::byte_string && found.argument == std::tuple_size_v<T>;
 }
 template <tuple_of_items T> constexpr bool takes(const head &found) noexcept
 {
@@ -1326,6 +1333,19 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     }
 #endif
     assign_string(value, content.front);
+    return std::move(content.rest);
+}
+
+template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    head found{};
+    cursor<B> after_the_head = read_head(std::move(at), found);
+    if (!after_the_head || !takes<T>(found)) [[unlikely]]
+        return {};
+    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    if (!content.rest) [[unlikely]]
+        return {};
+    std::ranges::transform(content.front, value.begin(), cast_to<std::byte>);
     return std::move(content.rest);
 }
 
@@ -2213,6 +2233,10 @@ template <data_item T, byte B>
         if (!split_at(std::move(next), found.argument).rest)
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, errc::invalid_utf8};
+    } else if constexpr (byte_string_of_fixed_size<T>) {
+        if (!split_at(std::move(next), found.argument).rest)
+            return {encoded.size(), errc::unexpected_end};
+        return {place_of_the_head, errc::not_well_formed};
     } else {
         return {place_of_the_head, errc::value_out_of_range};
     }
@@ -2793,6 +2817,12 @@ template <class S, string T> constexpr void append(S &sink, const T &value)
     }
 #endif
     sink.put(head_in_shortest_form(major_type_of<T>, value.size()).used());
+    sink.put(value);
+}
+
+template <class S, byte_string_of_fixed_size T> constexpr void append(S &sink, const T &value)
+{
+    sink.put(head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).used());
     sink.put(value);
 }
 
