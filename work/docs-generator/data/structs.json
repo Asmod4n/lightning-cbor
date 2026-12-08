@@ -1,0 +1,67 @@
+{
+ "name": "structs",
+ "title": "structs - lightning-cbor",
+ "brief": "decode and encode of plain types",
+ "groups": [
+  {
+   "name": "structs",
+   "title": "decode and encode of plain types",
+   "here": true
+  },
+  {
+   "name": "path",
+   "title": "at_path: one item, several items, every item that a wildcard selects",
+   "here": false
+  },
+  {
+   "name": "errors",
+   "title": "every error code, and what gives it",
+   "here": false
+  }
+ ],
+ "lead_html": "Reads CBOR into plain C++ types and writes them back. A struct is a map with the names of its members as keys; a container is an array or a map; a number, a text and a time are the items that RFC 8949 gives them.",
+ "entries": [
+  {
+   "id": "decode",
+   "qname": "cbor::structs::decode",
+   "brief_html": "Reads the first data item of the bytes into a value.",
+   "sigs_html": "<span class=\"keyword\">template</span> &lt;range_of_bytes R, data_item T&gt;\n<span class=\"keyword\">constexpr</span> <span class=\"type\">decode_result</span> decode(<span class=\"keyword\">const</span> R &amp;encoded, T &amp;value);",
+   "body_html": "<p>Reads the first data item of <code>encoded</code> into <code>value</code>. Bytes after that item are not read; the offset of the result is the place behind the item.</p>\n<p>A member that is a <code>std::optional</code> may be absent. A key that the struct does not have is passed. A view in <code>value</code>, such as a <code>std::string_view</code>, points into <code>encoded</code>, so a temporary that owns its bytes does not compile as <code>encoded</code>.</p>",
+   "has_params": true,
+   "params_html": "<dt>encoded</dt><dd>The bytes of the message: any contiguous range of <code>std::byte</code>, <code>char</code> or <code>unsigned char</code>.</dd>\n<dt>value</dt><dd>What is filled. After an error it holds <code>T{}</code>.</dd>\n",
+   "has_return": true,
+   "return_html": "A <code>decode_result</code>: true where the item was read, else the <a href=\"errors.html\">error</a> and the place of the byte that gave it.",
+   "has_example": true,
+   "has_message": true,
+   "message": "{\"id\": 7, \"name\": \"Ada\", \"tags\": [\"a\", \"b\"]}",
+   "example_html": "<span class=\"keyword\">struct</span> person {\n    std::uint32_t id;\n    std::string name;\n    std::vector&lt;std::string&gt; tags;\n    std::optional&lt;std::string&gt; town;\n};\n\nperson read;\n<span class=\"keyword\">auto</span> result = cbor::structs::decode(message, read);\n<span class=\"comment\">// result: <span class=\"result\">true</span></span>\n<span class=\"comment\">// read.name: <span class=\"result\">\"Ada\"</span></span>\n<span class=\"comment\">// read.town: <span class=\"result\">std::nullopt</span></span>",
+   "has_errors": true,
+   "errors_html": "<dt>incorrect_type</dt><dd>An item is of another kind than its member.</dd>\n<dt>key_not_found</dt><dd>The map has no key for a member that is no <code>std::optional</code>.</dd>\n<dt>unexpected_end</dt><dd>The bytes end inside the item.</dd>\n",
+   "has_does_not_compile": false,
+   "does_not_compile_html": "",
+   "has_see": true,
+   "see_html": "<a href=\"#encode\">cbor::structs::encode</a>, <a href=\"path.html\">cbor::at_path</a>"
+  },
+  {
+   "id": "encode",
+   "qname": "cbor::structs::encode",
+   "brief_html": "Writes a value as one data item.",
+   "sigs_html": "<span class=\"keyword\">template</span> &lt;byte B, <span class=\"keyword\">class</span> A, data_item T&gt;\n<span class=\"keyword\">constexpr void</span> encode(std::vector&lt;B, A&gt; &amp;destination, <span class=\"keyword\">const</span> T &amp;value);\n\n<span class=\"keyword\">template</span> &lt;byte B, std::size_t N, data_item T&gt;\n<span class=\"keyword\">constexpr</span> <span class=\"type\">encode_result</span> encode(std::span&lt;B, N&gt; destination, <span class=\"keyword\">const</span> T &amp;value);",
+   "body_html": "<p>Writes <code>value</code> as one data item in the preferred serialization: each number in its shortest form, and the keys of a struct in the bytewise order of their encodings.</p>\n<p>The first form appends to a vector. The second writes into a span and says how many bytes it wrote, or that the span is too small.</p>",
+   "has_params": false,
+   "params_html": "",
+   "has_return": false,
+   "return_html": "",
+   "has_example": true,
+   "has_message": false,
+   "message": "",
+   "example_html": "std::vector&lt;std::byte&gt; message;\ncbor::structs::encode(message, person{7, <span class=\"literal\">\"Ada\"</span>, {<span class=\"literal\">\"a\"</span>, <span class=\"literal\">\"b\"</span>}, std::nullopt});\n<span class=\"comment\">// message, in diagnostic notation: <span class=\"result\">{\"id\": 7, \"name\": \"Ada\", \"tags\": [\"a\", \"b\"]}</span></span>",
+   "has_errors": false,
+   "errors_html": "",
+   "has_does_not_compile": false,
+   "does_not_compile_html": "",
+   "has_see": false,
+   "see_html": ""
+  }
+ ]
+}

@@ -1,0 +1,134 @@
+PLAN: the description from outside is the one place that names the tag of a user's struct or class
+
+Decisions of the owner (2026-12-07), in the owner's words:
+ - "static constexpr cbor::tag tag{1500} das verschwindet"
+ - (cbor::tag_of) "auch weg, das macro generiert genau so wenig, dass structs und schema eine anlaufstelle haben tags
+   zu finden die user definiert haben. intern schreiben wir das private array selbst fuer unsere tags die wir selbst
+   anbieten."
+ - "untagged kanns nicht geben", "das ist nur dafuer da, dass man structs und classen taggen kann", "ganz ohne
+   tagging machts ne map", "schema macht structs und klassen nur mit tag".
+What stands today (dev, after 6a84dc2..): include/cbor/members.hpp has CBOR_DEFINE_TYPE_MEMBERS(type, tag, members...)
+writing cbor::describe_members<type> {tag, pointers, names}; description_of<T> with its checks; has_a_static_member_tag,
+has_a_tag_from_outside (cbor::tag_of), has_a_tag_in_its_description; cbor::schema refuses a class that lists its
+members (schema.hpp:303, is_a_schema_type).
+
+1. The macro with no list (shown to the owner 2026-12-07, provisional until the answer)
+       struct point { std::uint16_t x; std::uint16_t y; };
+       CBOR_DEFINE_TYPE_MEMBERS(point, cbor::tag{1500});             // an aggregate: the tag only
+       class person { public: person(); std::uint32_t id; std::string name; };
+       CBOR_DEFINE_TYPE_MEMBERS(person, cbor::tag{1501}, id, name);  // any class: the tag and the members
+   With no list the macro writes a description with the member `tag` alone, and the library finds the members of
+   the aggregate itself (reflection or Boost.PFR), as for a struct with no description. A class that is no
+   aggregate with a description that has no list does not compile, with a message of the library. The meaning "an
+   empty list is a class with no member" goes; a class with no member is an aggregate or is not described.
+   Concepts: has_a_description<T> (describe_members<T>::tag exists); lists_its_members<T>
+   (describe_members<T>::pointers exists); structure<T> = class and (lists_its_members<T> or aggregate).
+   A description by hand with `pointers` and no `names`, or the other way round, does not compile.
+
+2. One place for the tag
+   the_struct_names_a_tag<T>() is has_a_description<T>. tag_number_of_the_struct<T>() reads
+   describe_members<T>::tag.number and keeps the check is_a_tag_for_the_user. Gone: has_a_static_member_tag,
+   cbor::tag_of and has_a_tag_from_outside, count_of_the_ways_that_name_the_tag, the static_assert "names its tag
+   once", count_of_annotated_tags and its static_assert (an annotation names no tag: it stays refused? question 1).
+   A struct that still has a member named `tag` is a struct with a data member or a static member of that name and
+   nothing more; the library does not look at it. So an old program with `static constexpr cbor::tag tag{..}` and
+   no description becomes a plain map in cbor::structs with no word from the compiler, and does not compile in
+   cbor::schema ("a struct or a class with no tag is not processed"). (question 2: should the library refuse a
+   struct with a static member `tag` of type cbor::tag and no description, for one release, so that the change is
+   loud)
+   "The private array of the library for its own tags": the tags of the types of the standard library that the
+   library reads and writes stay where they are in the core (tagged_standard_type, is_a_tag_for_the_user); the
+   plan changes nothing there. cbor::tagged_item<Number, T> stays: it tags an item that is no struct.
+
+3. cbor::schema takes a class that lists its members
+   is_a_schema_type<T> for a record no longer refuses lists_its_members<T>. The members stand on the wire in the
+   order of the list (for an aggregate with no list: the order of the declaration, as today). The paths that read or
+   write an object as a whole or by the offsets of its members are closed for such a class:
+     struct_of_whole_words<T> (schema.hpp:776) and every_value_is_a_run_of_bytes_in_memory<T>() (schema.hpp:985-1007)
+   are false for lists_its_members<T>; these two gate every use of place_in_the_object_of_member and of
+   public_members_of in schema.hpp (lines 751, 767, 990, 1101). A class that lists its members takes the path
+   member by member, through member<I>(value). An aggregate that holds such a class as a member takes that path
+   for the member. (question 3 to the reviewer: prove or refute that these two guards close every such use; find any
+   other place that assumes that the members cover the object or that reads public_members_of for a record.)
+
+4. Tests, benches, interop
+   Every `static constexpr cbor::tag tag{N};` in a struct of test/, bench/ and interop/ (270 lines, 82 files) and the
+   9 specialisations of cbor::tag_of become a CBOR_DEFINE_TYPE_MEMBERS(type, cbor::tag{N}); after the type, outside
+   every namespace and before the first use. A struct that a test declares inside a function moves out of the
+   function. The does_not_compile cases whose subject is the static member or cbor::tag_of go; new cases: a
+   description with no list for a class that is no aggregate; `pointers` with no `names`; a described class in
+   cbor::schema is read and written (positive, in test/described_members.cpp, with a member outside the list that
+   keeps its value, alone and as an element of a vector, so that the two closed paths are proved closed).
+   The merge of the tests and the removal of duplicates (owner, 2026-12-07) is a block of its own after an inventory.
+
+5. Runs: g++-16 C++26, clang++-23 C++23, floor g++-15, differential test (its base is a commit with the static member;
+   the script builds both sides from one test file, so the file takes a macro that expands to the old form for the
+   base and to the new form for the tree), interop, the machine code of readers and writers of aggregates in
+   cbor::structs and cbor::schema before and after (one aggregate with a static tag before, the same with a
+   description after); a differing function gets a bench run.
+
+6. Order of the work, each step green and committed: (a) part 1 and part 3 with their tests, the old ways still
+   work; (b) tests, benches, interop change to the macro; (c) part 2 removes the old ways.
+
+CHANGE BY THE OWNER, 2026-12-07 ("kann es nicht, cbor::tag existiert ja nicht mehr"): the type cbor::tag goes too.
+ - The macro takes the tag number itself: CBOR_DEFINE_TYPE_MEMBERS(point, 1500); and
+   CBOR_DEFINE_TYPE_MEMBERS(person, 1501, id, name);
+ - A description names it as `static constexpr std::uint64_t tag_number = 1500;` ("tag number" is the term of
+   RFC 8949, section 3.4). The check of the description asks for exactly that type.
+ - So an old program with `static constexpr cbor::tag tag{1500};` does not compile: cbor::tag is no type. Question 2
+   of part 2 is closed by this: the change is loud, and the library needs no check of its own for it.
+ - The annotation [[=cbor::tag{..}]] cannot be written any more; count_of_annotated_tags and its static_assert go.
+   Question 1 is closed.
+ - cbor::tagged_item<Number, T> keeps its number as a template argument and is not touched.
+
+REPAIRS AFTER THE FIRST REVIEW
+
+R1. The two guards of part 3 stand first in their conjunctions (schema.hpp:776 and 985-1007), so public_members_of
+    is never instantiated for a class that lists its members. The reviewer's probe showed: with the guards the
+    listed members come back and the member outside the list keeps its value (alone, in a vector of 100, in an
+    aggregate, a std::array, a std::tuple); with no guards the vector and the walk by value overwrite it.
+R2. The sentence of the documentation (core.hpp:82) becomes exact: a member that the description leaves out is not
+    read and not written; where the library makes a new object (the value of a std::optional, an alternative of a
+    std::variant, an element of a container that grows) that member has the value that the default constructor
+    gives it.
+R3. Every description has the tag number, and the library says so itself. The primary template holds a marker:
+        template <class T> struct describe_members { using is_the_primary_template = void; };
+    has_a_description<T> is: describe_members<T> has no such marker. For a T with a description, the check
+    stands in tag_number_of_the_struct<T>() and in one function that structure<T> does not need:
+      - `tag_number` exists, its type is an unsigned integer and not bool (std::unsigned_integral), else
+        "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t
+        tag_number{number};" (this also catches the old member name `tag`);
+      - `pointers` and `names` stand together or not at all;
+      - with no list the class is an aggregate, else "cbor: a class that is no aggregate lists its members in its
+        description". For that message to be reached, structure<T> is true for every class with a description, and
+        the static_assert stands where the members are counted.
+    The macro writes `static constexpr ::std::uint64_t tag_number{N};` with braces, so a negative number or a
+    number that does not fit is refused by the compiler as a narrowing.
+R4. The comment of the macro and of cbor::describe_members says: the description stands in the header of the type,
+    because a description that only some translation units see is a fault that no compiler reports.
+R5. Class templates with a tag (test/schema_types.hpp:83 and 424, schema_sequences_of_structs.cpp:125 and 130,
+    schema_times.cpp:18, schema_places.cpp, bench/function/structs.cpp:56) get a partial specialisation by hand.
+    Tagged structs inside a namespace: the namespace closes before the descriptions and opens again after them.
+    The 38 uses of the macro with cbor::tag{N} and the 6 descriptions by hand change with the macro.
+R6. Order of the work, repaired: (a) the library takes a description with tag_number and with the old member
+    `tag` of type cbor::tag for the time of the change, the macro takes a number or a cbor::tag, part 1 and part 3
+    with their tests; (b) tests, benches and interop change, file by file, each run green; (c) the old ways and
+    cbor::tag go, and the does_not_compile cases with cbor::tag{2001} change to numbers.
+R7. The differential test: its test file gets one macro after each type. For the base (e231486, which has
+    cbor::tag_of) it expands to a specialisation of cbor::tag_of, for the tree to the description. The test runs
+    with g++ and reflection only; the build with Boost.PFR is covered by the test suite.
+R8. Also changed: the doc comments of core.hpp:74-97 and 555-561 and the messages of members.hpp:288-307.
+
+SECOND CHANGE BY THE OWNER, 2026-12-07: "CBOR_DEFINE_TYPE_MEMBERS ist fuer sachen mit member, das andere fuer alles
+andere". Two macros: CBOR_DEFINE_TYPE_MEMBERS(type, number, members...) for a type with members, and
+CBOR_DEFINE_TYPE(type, number) for everything else, in place of cbor::tagged_item, which the owner sees as useless in
+the public API. Open with the owner: which types CBOR_DEFINE_TYPE takes. This block of the plan is not written and
+not reviewed; parts 1 to 3 do not depend on it.
+
+NOTES OF THE SECOND REVIEW (approved)
+N1. structure<T> keeps its exclusions (a range, a cbor::tagged_item, undefined_t, bignum_content). Whether a
+    description of such a type is refused or is the tag of CBOR_DEFINE_TYPE is settled with the second change of
+    the owner, which is still open.
+N2. No transition form of the macro: the macro takes a number at once and writes tag_number{N} with braces. The 38
+    uses of the macro with cbor::tag{N} (all written 2026-12-07) change in step (a). Only the static member and
+    cbor::tag_of stay for the time of the change.

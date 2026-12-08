@@ -1,0 +1,201 @@
+Inventory of the tests of lightning-cbor, branch dev, commit 38e5a77. Nothing was built or run.
+Count: 270 TEST_CASEs in 37 files test/*.cpp; 125 files test/does_not_compile/*.cpp (not 190), 250 ctest tests.
+
+1. FILES test/*.cpp (subject; count of TEST_CASE incl. TEST_CASE_TEMPLATE; API)
+allocator_that_stops: encode keeps a std::vector unchanged when its allocator throws; 2; structs, schema
+big_integer_of_a_library (WITH_GMP): mpz_class round trip, cuts, bytes equal to __int128, leading zeros; 6; structs
+bignum: __int128 and cbor::bignum, RFC 8949 App. A bignums, leading zeros, range; 8; structs
+character_types: char8_t/char16_t/char32_t as a text of one character, every value; 9; structs, at_path
+container: std::map of texts of App. A, duplicate key in a std::map, error place in a nested vector; 3; structs
+described_members: CBOR_DEFINE_TYPE_MEMBERS and cbor::describe_members by hand; 6; structs, at_path
+encode_at_compile_time: encode<value>() has the bytes of encode at run time; 1; structs
+extended_time: RFC 9581 time and duration (tag 1001/1002), keys, ranges, cuts; 6; structs, at_path
+interop (own executable interop_test): nlohmann/json reads what the library wrote, and the reverse; 13; schema, structs, at_path
+main: doctest main only; 0
+not_well_formed: the 24 reserved initial bytes of RFC 8949 App. F; 1; structs
+optional: std::optional outside and inside a struct, null, COSE payload; 11; structs
+other_containers: deque, list, std::array, set, unordered containers, typed arrays in them, span; 7; structs
+path: one path into one value, App. A examples, errors, index from an argument; 4; at_path
+preferred: shortest form of integers and floats, NaN widths, longer forms read; 6; structs, at_path (bytes from schema)
+scalar: integers, floats, bool, null of App. A, float narrowing, NaN; 6; structs
+schema_containers: std::array, byte string, enum, typed arrays, variant index, maps; 11; schema
+schema_numbers_and_texts: fixed and dynamic structs, both modes, places, counts, encode into a span; 15; schema, at_path
+schema_other_containers: deque/list/span in schema have the bytes of a vector; 9; schema
+schema_places: offset of an error and of a path read in each dynamic shape; 10; schema, at_path, structs
+schema_replace: replace_at_path; 5; schema
+schema_sequences_of_structs (built 3 times: cbor_test and 2 width binaries): wide paths of vectors of structs; 7; schema
+schema_times: RFC 9581 items in schema, bounds, sizes, range; 6; schema, structs
+schema_tuples_and_tags: pair/tuple, tags, dates, index argument, sets, float16; 12; schema
+schema_types.hpp: shared types of the schema tests; 0
+schema_variant: variant of structs selected by tag in schema; 4; schema
+schema_walk_by_value: walk with a function that takes its item by value or by reference; 3; schema
+schema_wildcard: walk of schema::at_path with [*] and slices, wrong entries; 8; schema
+several_paths: at_path with several paths, and the form "selected items with fields"; 22; at_path
+standard_tags: sys_seconds (tag 1), year_month_day (tag 100), enumerations; 9; structs, at_path
+string: texts and byte strings of App. A, view and copy, owning, long length; 5; structs
+structure: struct as a map, tags of a struct, tagged_item, counts, encode into a span; 16; structs, at_path
+tuple_and_pair: tuple and pair as arrays; 11; structs, at_path
+u8string_with_no_utf8_check: object file only, std::u8string with no UTF-8 check; 0; structs, schema
+undefined: cbor::undefined; 5; structs, schema, at_path
+unsigned_integer: unsigned integers of App. A, error place, span and vector, byte types; 4; structs
+utf8 (WITH_UTF8CHECKS): std::u8string is checked at read and write; 3; structs, schema, at_path
+variant: variant of cbor::structs selected by tag; 3; structs, at_path
+vector_of_numbers: std::vector of numbers as a typed array, plain array, big endian; 4; structs
+wildcard: at_path with [*] and slices of RFC 9535; 9; at_path
+
+2. DUPLICATES AMONG TEST_CASEs (both sides read)
+D1 structure.cpp:162 A and optional.cpp:154 B prove that structs::encode writes no key for an empty std::optional
+   member and that structs::decode gives the empty member for an absent key; keep optional.cpp:154 because it
+   compares the bytes with the struct that has no such member, where structure.cpp:162 compares only two sizes.
+D2 schema_numbers_and_texts.cpp:249 A and schema_places.cpp:530 B (SUBCASE at :532) prove that a second count of a
+   std::vector<std::string> member that differs from the first is incorrect_type at the second count in the checked
+   mode, and that unverified_decode reads the first count; keep schema_places.cpp:530 because it takes the place
+   from the plain reader and also covers std::set; A computes the place by byte arithmetic.
+D3 schema_containers.cpp:226 A and schema_places.cpp:318 B (second half) prove that a variant index outside the
+   alternatives is value_out_of_range at the index in both modes; keep B because it takes the place from two
+   messages and also checks that each alternative comes back.
+D4 schema_places.cpp:350 A and schema_tuples_and_tags.cpp:84 B prove that a year_month_day before 1970 comes back
+   in both modes; keep B because it holds 1969-12-31, the bounds of the type and every cut.
+D5 schema_places.cpp:367 A (lines 405-427, the plain-reader part) and path.cpp:179 B prove that cbor::at_path
+   "$[{}]" over an array of texts reads an index from both ends and gives path_not_found one behind each end;
+   keep B because it reads every element and adds int64 min and uint64 max. The schema part of A stays.
+D6 several_paths.cpp:308 A and path.cpp:179 / path.cpp:58 / wildcard.cpp:143 prove that the one-path forms take an
+   index argument, a negative index and a function for [*]; keep the three because each tests its form fully;
+   A adds no input and no check of its own.
+D7 schema_numbers_and_texts.cpp:290 A (lines 301-304) and schema_numbers_and_texts.cpp:374 B prove that
+   schema::encode of a dynamic struct into a span that is too small gives output_too_small; keep B because it
+   tries each smaller size. The view part of A stays.
+D8 utf8.cpp:73 A (the refusal in a_text_of_utf8_comes_back_and_another_text_is_refused) and utf8.cpp:80 B prove
+   that structs::decode refuses "\xc0\xaf" in a std::u8string with invalid_utf8; keep B because it holds every
+   class of table 3-7. The round trip of A stays (it is the run-time twin of the static_assert for clang).
+D9 standard_tags.cpp:108 A and standard_tags.cpp:143 B (the value 0.5 in its refused list) prove that tag 1 with
+   a fraction is value_out_of_range for sys_seconds; keep A because its input is the App. A vector. Minor.
+Partial overlaps, same function and same property, other input values; one TEST_CASE each is enough:
+P1 schema_tuples_and_tags.cpp:176 and schema_places.cpp:367 (schema part): schema::at_path with an index argument
+   outside a vector of structs is path_not_found (cars[{}] uint64 max and empty; structs[{}] 2, -3, int64 max/min).
+P2 schema_numbers_and_texts.cpp:123 and preferred.cpp:187: cbor::at_path reads the fixed members of what
+   schema::encode wrote; 187 adds narrower types, 123 adds a nested member.
+Become duplicates with the known change:
+A1 structure.cpp:310 (round trip and every cut, tag from cbor::tag_of) and structure.cpp:548 (some_tagged_structs,
+   holds_a_map_of_structs, static member tag) prove a tagged struct in a struct, vector, optional and map comes
+   back; keep 548; of 310 keep only the wrong tag in a vector (lines 331-340).
+A2 structure.cpp:253: "both ways of naming give the same bytes" goes; "the tag, then the map" stays.
+Near pairs that I judged as no duplicates (another type or another branch):
+ unsigned_integer.cpp:132 / structure.cpp:733 (span destination; scalar item of fixed size vs struct);
+ container.cpp:71 / structure.cpp:133 (duplicate key in std::map vs struct); other_containers.cpp:211 /
+ vector_of_numbers.cpp:146 (big endian into array/deque/list vs vector; same input); schema_numbers_and_texts.cpp:290
+ / schema_containers.cpp:27 (string_view vs span of bytes); schema_tuples_and_tags.cpp:96 / schema_places.cpp:301
+ (fixed vs dynamic content of a tag); the NaN tests scalar.cpp:200, preferred.cpp:159,
+ schema_numbers_and_texts.cpp:109, schema_containers.cpp:144, schema_tuples_and_tags.cpp:299 (other type or API);
+ bignum.cpp:124 / bignum.cpp:236 end (__int128 vs cbor::bignum); schema_sequences_of_structs.cpp:260 /
+ schema_other_containers.cpp:173 (meet only at a span of 2 points).
+Names that claim more than the test checks (rule "A name claims nothing that does not happen"):
+ optional.cpp:165, described_members.cpp:275, several_paths.cpp:249, several_paths.cpp:476 say "points into the
+ message/input" and compare only the content. string.cpp:128, tuple_and_pair.cpp:154, schema_containers.cpp:27,
+ schema_numbers_and_texts.cpp:290 and wildcard.cpp:143 do compare the address.
+Unused test code: schema_types.hpp:810-836 (their::size with cbor::tag_of, size_with_a_member_tag, window) is used
+ by no test. So cbor::schema has no test of a tag from outside.
+
+3. test/does_not_compile
+How a file is judged (CMakeLists.txt:81-99, cmake/the-wrong-use-gave-the-message.cmake): the wrong form passes
+when the object file is missing and the errors hold one of the SAYS texts. A file with several wrong statements
+passes when one of them fails. So these files prove less than their comment says:
+ schema_view_into_a_temporary (3 calls: decode, unverified_decode, at_path);
+ schema_view_in_a_container_into_a_temporary (4 calls; its branch "WRONG_USE == 2" never compiles, because
+   WRONG_USE is defined as 1, so unverified_decode is not tested there);
+ tuple_with_a_view_into_a_temporary (decode of a tuple and at_path of a pair).
+Consequence: two files merged into one wrong file test less. "Fewer files" keeps the strength only if one file
+is built once per variant (for example WRONG_USE=1..N with one ctest each). That is a design question.
+
+Files that can go (same public function, same check, same branch; both sides read, library read at the place):
+G1 schema_replace_with_another_duration: same requires std::same_as<V, type of the member> (schema.hpp:3538) as
+   schema_replace_with_another_type, which stays.
+G2 optional_view_into_a_temporary: subsumed by struct_with_a_view_into_a_temporary; both make one structs::decode
+   call from a temporary, and the member there is std::optional<text> (views_in<std::optional>, structs.hpp:60).
+Same branch, but kept because the declaration lists each case (rule: every member of a finite set is checked):
+ schema_replace_behind_a_vector / schema_replace_behind_a_list: both fail has_a_fixed_size (schema.hpp:210).
+   The declaration (schema.hpp:3527-3529) also lists std::deque, std::span, std::optional and std::variant; no
+   file tests those four.
+ described_private_member / described_protected_member: the access check of the compiler, two members of the set.
+ path_into_a_temporary / path_view_into_a_const_temporary, view_into_a_temporary / view_into_a_const_temporary,
+   schema_view_into_a_temporary / schema_view_into_a_const_temporary: one deleted overload (const R&&), a
+   temporary and a const temporary.
+The view family (17 files) by deleted overload; each file covers another overload or another branch of views_in:
+ structs::decode: view_into_a_temporary, view_into_a_const_temporary, struct_with_a_view_into_a_temporary,
+   optional_view_into_a_temporary (G2), tuple_with_a_view_into_a_temporary, variant_with_a_view_into_a_temporary,
+   bignum_into_a_temporary. at_path, one value: path_into_a_temporary, path_view_into_a_const_temporary, the pair
+   in tuple_with_a_view_into_a_temporary. at_path, several values: several_paths_with_a_view_into_a_temporary.
+   at_path, function: wildcard_view_into_a_temporary. at_path, fields of each item:
+   fields_of_each_item_as_views_into_a_temporary. schema::decode: schema_view_into_a_temporary,
+   schema_view_into_a_const_temporary, schema_view_of_bytes_into_a_temporary,
+   schema_view_in_a_container_into_a_temporary. schema::at_path, function: schema_wildcard_view_into_a_temporary.
+ schema::unverified_decode and schema::at_path (value) only inside the 3-call file. schema::unverified_at_path
+ (value and function, schema.hpp:3381, :3501): no file.
+Groups with one reason and one API, other type (no duplicates; fewer files only with the harness above):
+ floating key: map_with_a_floating_key, set_with_a_floating_key. Key of two wire forms: map_with_a_key_of_128_bits,
+ big_integer_of_a_library_as_a_key. No tag selects the alternative: variant_with_an_integer_of_128_bits,
+ variant_with_a_big_integer_of_a_library, variant_with_a_set. Holds itself: struct_that_holds_itself,
+ struct_that_holds_itself_in_a_tuple, variant_that_holds_itself. Not a data member of the class:
+ described_static_member, described_member_function, described_member_of_a_base (one static_assert, three
+ conditions). Fails in several paths: several_paths_with_a_wildcard / fields_of_each_item_with_a_wildcard_inside
+ (one message, two overloads).
+Pairs with one reason through cbor::structs and cbor::schema (another public function; not traced into the
+library whether both use one check): deque_of_bool/schema_deque_of_bool, span_as_a_destination/
+ schema_span_as_a_destination, time_of_minutes/schema_time_of_minutes, duration_with_a_narrow_count/
+ schema_duration_with_a_narrow_count, enumeration_with_no_fixed_underlying_type/schema_enumeration_with_no_fixed_type,
+ optional_of_an_optional/schema_optional_of_an_optional, map_with_a_floating_key/schema_map_with_a_floating_key,
+ struct_that_holds_itself/schema_struct_that_holds_itself, variant_with_two_alternatives_of_one_tag/
+ schema_variant_with_two_alternatives_of_one_tag, wildcard_with_a_value_that_is_no_function/
+ schema_path_with_a_wildcard, struct_with_a_tag_of_a_standard_type/schema_struct_with_a_tag_of_a_standard_type.
+
+Known change (tag only through CBOR_DEFINE_TYPE_MEMBERS at global scope):
+Lose their subject (3 files):
+ struct_with_two_tags (static member and cbor::tag_of together);
+ described_tag_named_twice (static member and description together; two descriptions stay in described_twice);
+ tag_of_a_type_that_is_no_struct (cbor::tag_of on std::vector). A successor (the macro on a type that is no
+   struct) is an owner decision.
+Subject stays, form or message changes:
+ struct_with_an_annotated_tag: the good form and the message name the static member and cbor::tag_of.
+ struct_with_a_tag_of_a_standard_type (tag_of) and schema_struct_with_a_tag_of_a_standard_type (static member):
+   tag_number_of_the_struct (members.hpp:297-320) keeps one of its three branches; both files then prove that one
+   static_assert through two APIs.
+ variant_with_two_alternatives_of_one_tag: its comment names "from outside" (cbor::tag_of).
+ 43 files hold "static constexpr cbor::tag tag" in a struct body and must move to the macro. 4 files hold it only
+   inside a cbor::describe_members by hand (described_member_function, described_member_under_two_names,
+   described_more_names_than_pointers, described_with_no_tag); those stay if the form by hand stays public.
+ Messages in members.hpp:289-303 name the static member and cbor::tag_of; their SAYS prefixes in CMakeLists.txt
+   stay valid if the prefixes stay.
+Conflict for the owner: described_in_schema proves that a described class is no type of cbor::schema, and
+ cbor::schema needs a tag on every struct. The macro with a tag and no member is a description
+ (described_members.cpp:160). After the change, every struct of cbor::schema would be described. Open question.
+test/*.cpp files touched: structure.cpp (:214 tag_of, :253 A2, :310 A1), variant.cpp:50 (snail by tag_of),
+ schema_types.hpp:819 (unused), and every test file with a static member tag (20 .cpp files and
+ schema_types.hpp). No does_not_compile file tests the static_assert on the type of the static member
+ (members.hpp:307, "has the type const cbor::tag"), so no file loses that subject.
+
+4. FILES THAT COULD MERGE (same subject)
+M1 schema_places.cpp into schema_numbers_and_texts.cpp, schema_containers.cpp, schema_tuples_and_tags.cpp: the
+   subject is "schema::decode of each member kind: round trip, refusal, place"; schema_places splits it by
+   property, and D2, D3, D4, P1 are the result.
+M2 vector_of_numbers.cpp and other_containers.cpp: containers of numbers as typed arrays in cbor::structs
+   (big endian input built twice the same way, :146 and :211; broken typed arrays :120 vs :168).
+M3 container.cpp (3 TEST_CASEs) into other_containers.cpp: containers of cbor::structs.
+M4 path.cpp and several_paths.cpp (its one-path parts :183, :308): at_path into values.
+M5 schema_walk_by_value.cpp into schema_wildcard.cpp: schema::at_path with a function.
+M6 scalar.cpp, unsigned_integer.cpp, preferred.cpp: numbers of cbor::structs (preferred also reads schema bytes).
+M7 standard_tags.cpp and extended_time.cpp: time types of cbor::structs (extended_time.cpp:278 reads tag 1001
+   into sys_seconds).
+Not to merge: bignum.cpp / big_integer_of_a_library.cpp and utf8.cpp (build options WITH_GMP and
+ WITH_UTF8CHECKS); interop.cpp (own executable with nlohmann/json); schema_sequences_of_structs.cpp (built per
+ vector width).
+
+5. NOT READ OR NOT JUDGED
+- Nothing was built or run; no line coverage. "Same branch" is read in the library only at: core.hpp:585-616,
+  structs.hpp:60-66 and 530-560, members.hpp:115-150 and 270-320, schema.hpp:210-226, 3078-3114, 3524-3570.
+- The structs/schema pairs of section 3 and tuple_with_std_ignore vs tuple_with_an_element_that_is_no_item
+  (other SAYS: 'encode vs 'append) were not traced into the library.
+- does_not_compile: comments and WRONG_USE parts of all 125 files; whole text of the 17 view files only.
+- static_asserts in test files are compile-time tests too; I counted them only where they explain a TEST_CASE.
+- appendix_a.hpp (the parser of the App. A table) was not read.
+- The task named about 190 does_not_compile files. The directory holds 125, and CMakeLists.txt registers each:
+  3 only WITH_GMP, view_that_outlives_its_bytes only on clang, variant_that_holds_itself not on clang.

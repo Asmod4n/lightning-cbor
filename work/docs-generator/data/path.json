@@ -1,0 +1,67 @@
+{
+ "name": "path",
+ "title": "path - lightning-cbor",
+ "brief": "at_path: one item, several items, every item that a wildcard selects",
+ "groups": [
+  {
+   "name": "structs",
+   "title": "decode and encode of plain types",
+   "here": false
+  },
+  {
+   "name": "path",
+   "title": "at_path: one item, several items, every item that a wildcard selects",
+   "here": true
+  },
+  {
+   "name": "errors",
+   "title": "every error code, and what gives it",
+   "here": false
+  }
+ ],
+ "lead_html": "Takes items out of a message by a query, without a type for the whole message. The query is a JSONPath (RFC 9535) that the compiler reads; a query that is not valid does not compile.",
+ "entries": [
+  {
+   "id": "several",
+   "qname": "cbor::at_path, several queries",
+   "brief_html": "Reads the item of each query in one pass.",
+   "sigs_html": "<span class=\"keyword\">template</span> &lt;path_expression first, path_expression second, path_expression... more,\n          range_of_bytes R, data_item... Ts&gt;\n<span class=\"keyword\">constexpr</span> <span class=\"type\">decode_result</span> at_path(<span class=\"keyword\">const</span> R &amp;encoded, Ts &amp;...values);",
+   "body_html": "<p>Reads the item that each query names, in one pass over the bytes. There are as many values as queries.</p>\n<p>A value that is a <code>std::optional</code> becomes empty where its item is not there. For any other value that is the error <code>path_not_found</code>.</p>",
+   "has_params": false,
+   "params_html": "",
+   "has_return": false,
+   "return_html": "",
+   "has_example": true,
+   "has_message": true,
+   "message": "{\"id\": 505874924095815700, \"text\": \"a short text\", \"user\": {\"name\": \"AYUMI\", \"followers\": 262}}",
+   "example_html": "std::uint64_t id;\nstd::string_view text;\nstd::optional&lt;std::string_view&gt; place;\n<span class=\"keyword\">auto</span> result = cbor::at_path&lt;<span class=\"literal\">\"$.id\"</span>, <span class=\"literal\">\"$.text\"</span>, <span class=\"literal\">\"$.place.name\"</span>&gt;(message, id, text, place);\n<span class=\"comment\">// result: <span class=\"result\">true</span></span>\n<span class=\"comment\">// text: <span class=\"result\">\"a short text\"</span></span>\n<span class=\"comment\">// place: <span class=\"result\">std::nullopt</span></span>",
+   "has_errors": false,
+   "errors_html": "",
+   "has_does_not_compile": true,
+   "does_not_compile_html": "Two queries that name the same item; a query that is the start of another; a wildcard, a slice or a pair of braces among several queries; a value that is a view with a temporary as the input.",
+   "has_see": false,
+   "see_html": ""
+  },
+  {
+   "id": "each",
+   "qname": "cbor::at_path, a wildcard",
+   "brief_html": "Calls a function for every item that a wildcard selects.",
+   "sigs_html": "<span class=\"keyword\">template</span> &lt;path_expression path, path_expression second, path_expression... more,\n          range_of_bytes R, <span class=\"keyword\">class</span> F&gt;\n<span class=\"keyword\">constexpr</span> <span class=\"type\">decode_result</span> at_path(<span class=\"keyword\">const</span> R &amp;encoded, F &amp;&amp;each);",
+   "body_html": "<p>Calls <code>each</code> once for every item that <code>path</code> selects, with the items that the further queries name inside it. <code>each</code> takes one parameter for each further query; the type of a parameter says as what its item is read.</p>",
+   "has_params": false,
+   "params_html": "",
+   "has_return": false,
+   "return_html": "",
+   "has_example": true,
+   "has_message": true,
+   "message": "{\"statuses\": [{\"text\": \"first\", \"user\": {\"name\": \"Ann\"}}, {\"text\": \"second\", \"user\": {\"name\": \"Bob\"}}]}",
+   "example_html": "std::string all;\n<span class=\"keyword\">auto</span> result = cbor::at_path&lt;<span class=\"literal\">\"$.statuses[*]\"</span>, <span class=\"literal\">\"$.text\"</span>, <span class=\"literal\">\"$.user.name\"</span>&gt;(\n    message, [&amp;](std::string_view text, std::string_view name) {\n        all.append(name).append(<span class=\"literal\">\": \"</span>).append(text).append(<span class=\"literal\">\"\\n\"</span>);\n    });\n<span class=\"comment\">// result: <span class=\"result\">true</span></span>\n<span class=\"comment\">// all: <span class=\"result\">\"Ann: first\\nBob: second\\n\"</span></span>",
+   "has_errors": false,
+   "errors_html": "",
+   "has_does_not_compile": false,
+   "does_not_compile_html": "",
+   "has_see": false,
+   "see_html": ""
+  }
+ ]
+}

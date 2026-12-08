@@ -1,0 +1,36 @@
+{
+ "name": "index",
+ "title": "lightning-cbor",
+ "brief": "A header-only C++ library that reads and writes CBOR (RFC 8949) into plain C++ types and back, with no tree in between and no allocation of its own.",
+ "groups": [
+  {
+   "name": "structs",
+   "title": "decode and encode of plain types",
+   "here": false
+  },
+  {
+   "name": "path",
+   "title": "at_path: one item, several items, every item that a wildcard selects",
+   "here": false
+  },
+  {
+   "name": "errors",
+   "title": "every error code, and what gives it",
+   "here": false
+  }
+ ],
+ "message": "{\"id\": 505874924095815700, \"text\": \"a short text\", \"user\": {\"name\": \"AYUMI\"}}",
+ "example_html": "<span class=\"keyword\">struct</span> account { std::string_view name; };\n<span class=\"keyword\">struct</span> tweet {\n    std::uint64_t id;\n    std::string_view text;\n    account user;\n};\n\ntweet read;\n<span class=\"keyword\">auto</span> result = cbor::structs::decode(message, read);\n<span class=\"comment\">// result: <span class=\"result\">true</span></span>\n<span class=\"comment\">// read.text: <span class=\"result\">\"a short text\"</span></span>\n<span class=\"comment\">// read.user.name: <span class=\"result\">\"AYUMI\"</span></span>",
+ "ways": [
+  {
+   "name": "structs",
+   "text": "A struct becomes a map with the names of its members as keys, and a map fills a struct. For CBOR that other programs read and write."
+  },
+  {
+   "name": "path",
+   "text": "A query takes a few items out of a message, without a type for the whole of it."
+  }
+ ],
+ "install_cmake": "FetchContent_Declare(lightning-cbor\n  GIT_REPOSITORY https://github.com/asmod4n/lightning-cbor\n  GIT_TAG main)\nFetchContent_MakeAvailable(lightning-cbor)\ntarget_link_libraries(app PRIVATE cbor)",
+ "compilers": "Compilers: GCC 15 or later and Clang 23 or later, at C++23. With C++26 reflection (GCC 16) a struct needs no other library; without it the members are read through Boost.PFR."
+}

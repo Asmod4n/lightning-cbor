@@ -1,0 +1,267 @@
+diff --git a/include/cbor/core.hpp b/include/cbor/core.hpp
+index 65c0568..48e5dff 100644
+--- a/include/cbor/core.hpp
++++ b/include/cbor/core.hpp
+@@ -143,6 +143,32 @@ template <class T>
+ concept integer_of_128_bits = false;
+ #endif
+ 
++}
++
++/// The bytes of a bignum that the library does not turn into an integer (RFC 8949, section 3.4.3). `tag` is 2 or
++/// 3, and `bytes` views the unsigned integer n in network byte order as it stands in the decoded bytes: with tag
++/// 2 the value is n, and with tag 3 the value is -1 - n. As every view, it is read only from bytes that outlive
++/// it: `cbor::owning` keeps the bytes with the value.
++struct bignum_bytes {
++    std::uint64_t tag = 2;
++    std::span<const std::byte> bytes;
++};
++
++/// A number that may be larger than 64 bits. A destination of this type takes a basic integer and a bignum (RFC
++/// 8949, section 3.4.3). It holds the value where the value fits an integer of 128 bits: the unsigned one for a
++/// value from 0, the signed one for a negative value. For every other value it holds `cbor::bignum_bytes`, which
++/// the user gives to a library for larger integers. `encode` writes a value that fits 64 bits as a basic integer,
++/// a larger value of 128 bits as a bignum with no leading zero byte, and a `cbor::bignum_bytes` as its tag and
++/// its bytes; it throws `std::invalid_argument` for a `cbor::bignum_bytes` whose tag is not 2 or 3.
++#if defined(__SIZEOF_INT128__)
++using bignum = std::variant<detail::unsigned_integer_of_128_bits, detail::signed_integer_of_128_bits, bignum_bytes>;
++#else
++using bignum = std::variant<bignum_bytes>;
++#endif
++
++namespace detail
++{
++
+ template <class T>
+ concept unsigned_integer =
+     std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
+@@ -385,7 +411,8 @@ concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<type
+ };
+ 
+ template <class T>
+-concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T> && !undefined<T>;
++concept structure = std::is_aggregate_v<T> && std::is_class_v<T> && !std::ranges::range<T> && !is_a_tagged_item<T> &&
++                    !undefined<T> && !std::same_as<T, bignum_bytes>;
+ 
+ template <class T>
+ concept container = array_of_items<T> || set<T> || map<T> || structure<T>;
+@@ -425,7 +452,7 @@ concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<
+ template <class T>
+ concept data_item = scalar<T> || string<T> || container<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
+-                    integer_of_128_bits<T> ||
++                    integer_of_128_bits<T> || std::same_as<T, bignum> ||
+                     span_that_is_written<T>;
+ 
+ }
+@@ -466,6 +493,8 @@ template <map T>
+ struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
+ };
+ 
++template <> struct views_in<bignum_bytes> : std::true_type {
++};
+ template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {
+ };
+ template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
+@@ -497,10 +526,25 @@ template <unsigned_integer T> constexpr bool takes(const head &found) noexcept
+ {
+     return found.major == major_type::unsigned_integer;
+ }
+-#if defined(__SIZEOF_INT128__)
+ inline constexpr std::uint64_t tag_of_an_unsigned_bignum = 2;
+ inline constexpr std::uint64_t tag_of_a_negative_bignum = 3;
+ 
++constexpr bool is_the_tag_of_a_bignum(const head &found) noexcept
++{
++    return found.major == major_type::tag &&
++           (found.argument == tag_of_an_unsigned_bignum || found.argument == tag_of_a_negative_bignum);
++}
++
++template <std::same_as<bignum> T> constexpr bool takes(const head &found) noexcept
++{
++    const bool holds_an_integer = std::variant_size_v<bignum> > 1;
++    const bool is_a_basic_integer =
++        found.major == major_type::unsigned_integer || found.major == major_type::negative_integer;
++    return is_the_tag_of_a_bignum(found) || (holds_an_integer && is_a_basic_integer);
++}
++
++#if defined(__SIZEOF_INT128__)
++
+ // An integer of 128 bits takes a basic integer, which the preferred serialization writes for every value that fits
+ // 64 bits, and a bignum (RFC 8949, section 3.4.3). The unsigned type takes no negative value.
+ template <integer_of_128_bits T> constexpr bool takes(const head &found) noexcept
+@@ -643,6 +687,7 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
+ 
+ inline constexpr const char *text_is_not_utf8 = "cbor: a std::u8string holds a text that is not UTF-8";
+ inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
++inline constexpr const char *bignum_has_another_tag = "cbor: a cbor::bignum_bytes has a tag that is not 2 or 3";
+ inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
+ 
+ #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
+@@ -875,6 +920,51 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at,
+ }
+ #endif
+ 
++// A basic integer and a bignum that fits fill an integer of 128 bits; every other bignum fills the bytes.
++template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
++{
++    head found{};
++    cursor<B> next = read_head(std::move(at), found);
++    if (!next || !takes<bignum>(found)) [[unlikely]]
++        return {};
++#if defined(__SIZEOF_INT128__)
++    if (found.major == major_type::unsigned_integer) {
++        value.template emplace<unsigned_integer_of_128_bits>(found.argument);
++        return next;
++    }
++    if (found.major == major_type::negative_integer) {
++        value.template emplace<signed_integer_of_128_bits>(
++            static_cast<signed_integer_of_128_bits>(~static_cast<unsigned_integer_of_128_bits>(found.argument)));
++        return next;
++    }
++#endif
++    head of_the_bytes{};
++    next = read_head(std::move(next), of_the_bytes);
++    if (!next || of_the_bytes.major != major_type::byte_string) [[unlikely]]
++        return {};
++    const std::size_t count_of_the_bytes_left = next.remaining();
++    front_and_rest<B> all_that_is_left = split_at(std::move(next), count_of_the_bytes_left);
++    front_and_rest<B> content = split_at(start_at(all_that_is_left.front), of_the_bytes.argument);
++    if (!content.rest) [[unlikely]]
++        return {};
++#if defined(__SIZEOF_INT128__)
++    unsigned_integer_of_128_bits number = 0;
++    if (the_content_of_the_bignum_gives_the_number(content.front, all_that_is_left.front, number)) [[likely]] {
++        if (found.argument == tag_of_an_unsigned_bignum) {
++            value.template emplace<unsigned_integer_of_128_bits>(number);
++            return std::move(content.rest);
++        }
++        signed_integer_of_128_bits negative = 0;
++        if (the_number_and_its_sign_give_the_value(number, true, negative)) {
++            value.template emplace<signed_integer_of_128_bits>(negative);
++            return std::move(content.rest);
++        }
++    }
++#endif
++    value.template emplace<bignum_bytes>(bignum_bytes{found.argument, view_as<std::byte>(content.front)});
++    return std::move(content.rest);
++}
++
+ template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+ {
+     std::underlying_type_t<T> number{};
+@@ -1782,7 +1872,7 @@ template <data_item T, byte B>
+     cursor<B> next = read_head(start_at(encoded), found);
+     if (!takes<T>(found))
+         return {place_of_the_head, errc::incorrect_type};
+-    if constexpr (integer_of_128_bits<T>) {
++    if constexpr (integer_of_128_bits<T> || std::same_as<T, bignum>) {
+         if (found.major != major_type::tag)
+             return {place_of_the_head, errc::value_out_of_range};
+         const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
+@@ -1947,6 +2037,8 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
+         report_of_the_error report;
+         read_the_extended_type(start_at(encoded), probe, encoded, report);
+         return report.found;
++    } else if constexpr (std::same_as<T, bignum>) {
++        return find_the_error_of_an_item_with_no_tag<T>(encoded);
+     } else if constexpr (is_a_variant<T>) {
+         T probe{};
+         report_of_the_error report;
+@@ -2140,6 +2232,7 @@ template <byte B, class A> struct growing_sink {
+     bool has_invalid_utf8 = false;
+     bool has_a_variant_with_no_value = false;
+     bool has_a_date_that_is_no_date = false;
++    bool has_a_bignum_with_another_tag = false;
+     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
+     {
+         if constexpr (std::same_as<std::ranges::range_value_t<R>, B>) {
+@@ -2186,6 +2279,7 @@ template <byte B, class A> struct blocked_sink {
+     bool has_invalid_utf8 = false;
+     bool has_a_variant_with_no_value = false;
+     bool has_a_date_that_is_no_date = false;
++    bool has_a_bignum_with_another_tag = false;
+     constexpr void flush()
+     {
+         destination.append_range(std::span{block}.first(held));
+@@ -2234,6 +2328,7 @@ template <byte B> struct fixed_sink {
+     bool has_invalid_utf8 = false;
+     bool has_a_variant_with_no_value = false;
+     bool has_a_date_that_is_no_date = false;
++    bool has_a_bignum_with_another_tag = false;
+     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
+     {
+         if (is_too_small || the_room_is_less_than(std::ranges::size(bytes), destination.size(), size)) [[unlikely]] {
+@@ -2352,6 +2447,32 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
+     }
+ }
+ 
++template <class S> constexpr void append(S &sink, const bignum &value)
++{
++    if (value.valueless_by_exception()) [[unlikely]] {
++        sink.has_a_variant_with_no_value = true;
++        return;
++    }
++#if defined(__SIZEOF_INT128__)
++    if (const auto *without_a_sign = std::get_if<unsigned_integer_of_128_bits>(&value)) {
++        append(sink, *without_a_sign);
++        return;
++    }
++    if (const auto *with_a_sign = std::get_if<signed_integer_of_128_bits>(&value)) {
++        append(sink, *with_a_sign);
++        return;
++    }
++#endif
++    const bignum_bytes &as_bytes = std::get<bignum_bytes>(value);
++    if (as_bytes.tag != tag_of_an_unsigned_bignum && as_bytes.tag != tag_of_a_negative_bignum) [[unlikely]] {
++        sink.has_a_bignum_with_another_tag = true;
++        return;
++    }
++    sink.put_head(head_in_shortest_form(major_type::tag, as_bytes.tag));
++    sink.put_head(head_in_shortest_form(major_type::byte_string, as_bytes.bytes.size()));
++    sink.put(as_bytes.bytes);
++}
++
+ template <class S> constexpr void append(S &sink, const std::chrono::year_month_day &value)
+ {
+     if (!value.ok()) [[unlikely]] {
+diff --git a/include/cbor/structs.hpp b/include/cbor/structs.hpp
+index 9ede9d8..4448f30 100644
+--- a/include/cbor/structs.hpp
++++ b/include/cbor/structs.hpp
+@@ -383,7 +383,7 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
+ }
+ 
+ template <byte B, class... Ts>
+-    requires data_item<std::variant<Ts...>>
++    requires is_a_tagged_data_item<std::variant<Ts...>>
+ constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
+ {
+     no_report report;
+@@ -392,7 +392,7 @@ constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
+ 
+ // Writes the item of the alternative that the variant holds, which starts with its tag.
+ template <class S, class... Ts>
+-    requires data_item<std::variant<Ts...>>
++    requires is_a_tagged_data_item<std::variant<Ts...>>
+ constexpr void append(S &sink, const std::variant<Ts...> &value)
+ {
+     static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
+@@ -560,6 +560,8 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
+         detail::throw_invalid_argument(detail::text_is_not_utf8);
+     if (sink.has_a_date_that_is_no_date) [[unlikely]]
+         detail::throw_invalid_argument(detail::date_is_not_valid);
++    if (sink.has_a_bignum_with_another_tag) [[unlikely]]
++        detail::throw_invalid_argument(detail::bignum_has_another_tag);
+     if (sink.has_a_variant_with_no_value) [[unlikely]]
+         detail::throw_invalid_argument(detail::variant_holds_no_value);
+     if (sink.is_too_small) [[unlikely]]
+@@ -583,6 +585,8 @@ template <byte B, class A, detail::data_item T> constexpr void encode(std::vecto
+         detail::throw_invalid_argument(detail::text_is_not_utf8);
+     if (sink.has_a_date_that_is_no_date) [[unlikely]]
+         detail::throw_invalid_argument(detail::date_is_not_valid);
++    if (sink.has_a_bignum_with_another_tag) [[unlikely]]
++        detail::throw_invalid_argument(detail::bignum_has_another_tag);
+     if (sink.has_a_variant_with_no_value) [[unlikely]]
+         detail::throw_invalid_argument(detail::variant_holds_no_value);
+     guard.is_kept = true;

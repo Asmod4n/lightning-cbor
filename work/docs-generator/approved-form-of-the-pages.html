@@ -1,0 +1,353 @@
+<title>lightning-cbor docs template</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a narrow list of the groups at the side, one column of reference text beside it; on a phone the list lies on top. */
+:root {
+  --bg: #ffffff;
+  --fg: #1b1b1f;
+  --muted: #5d5f6b;
+  --rule: #e3e1e6;
+  --panel: #f7f6f8;
+  --accent: #b0172b;
+  --accent-soft: #fbeef0;
+  --link: #1d5fb8;
+  --ok: #1d7a46;
+  --kw: #a01226;
+  --ty: #6b3fb5;
+  --lit: #0b5b8a;
+  --cm: #6c6f7a;
+  --mark: #fff4c2;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", "DejaVu Sans", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  --max: 46rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15151a; --fg: #e7e6ea; --muted: #a2a3ad; --rule: #2d2d36; --panel: #1d1d24;
+    --accent: #ff6b7d; --accent-soft: #2a1a1f; --link: #7fb2ff; --ok: #5fd08e;
+    --kw: #ff8a98; --ty: #c7a6ff; --lit: #8fd0ff; --cm: #8e909b; --mark: #3a3214;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15151a; --fg: #e7e6ea; --muted: #a2a3ad; --rule: #2d2d36; --panel: #1d1d24;
+  --accent: #ff6b7d; --accent-soft: #2a1a1f; --link: #7fb2ff; --ok: #5fd08e;
+  --kw: #ff8a98; --ty: #c7a6ff; --lit: #8fd0ff; --cm: #8e909b; --mark: #3a3214;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--sans); }
+a { color: var(--link); text-decoration: none; }
+a:hover, a:focus-visible { text-decoration: underline; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); }
+nav.side { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto;
+  padding-block: 1rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; border-right: 1px solid var(--rule); }
+nav.side .name { font-family: var(--mono); font-weight: 700; color: var(--fg); }
+nav.side ul { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+nav.side li { padding: 0.12rem 0; }
+nav.side li a { display: block; overflow-wrap: anywhere; padding: 0.1rem 0.4rem; border-radius: 4px; color: var(--fg); font-family: var(--mono); font-size: 0.84rem; }
+nav.side li a:hover, nav.side li a.here { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
+main { min-width: 0; max-width: var(--max); padding-block: 0 2.5rem; padding-left: 20px; padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+@media (max-width: 760px) {
+  .layout { display: block; }
+  nav.side { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  nav.side ul { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; }
+  main { padding-left: max(16px, env(safe-area-inset-left, 0px)); }
+}
+h1 { font-family: var(--mono); font-size: 1.7rem; margin: 0.8rem 0 0.5rem; overflow-wrap: anywhere; text-wrap: balance; }
+h2 { font-size: 1.1rem; margin: 1.2rem 0 0.2rem; overflow-wrap: anywhere; }
+p { margin: 0.4rem 0; }
+table { border-collapse: collapse; max-width: 100%; display: block; overflow-x: auto; margin: 0.4rem 0; }
+td, th { padding: 0.08rem 1.2rem 0.08rem 0; vertical-align: top; text-align: left; }
+td:first-child { white-space: nowrap; font-size: 0.85rem; font-family: var(--mono); }
+@media (max-width: 760px) {
+  table, tbody, tr { display: block; }
+  td { display: block; padding: 0.08rem 0; }
+  td:first-child { white-space: normal; overflow-wrap: anywhere; padding-top: 0.4rem; }
+}
+code { font-family: var(--mono); font-size: 0.88em; background: var(--panel); padding: 0.05em 0.3em; border-radius: 4px; }
+pre { margin: 0.3rem 0; padding: 0.55rem 0.8rem; background: var(--panel); border-radius: 6px; font-family: var(--mono); font-size: 0.84rem;
+  line-height: 1.5; font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: break-word; }
+.keyword { color: var(--kw); } .type { color: var(--ty); } .literal { color: var(--lit); } .comment { color: var(--cm); font-style: italic; }
+.result { color: var(--ok); font-style: normal; }
+.entries section { padding: 1.6rem 0 0.6rem; border-top: 1px solid var(--rule); }
+.entries section:first-child { border-top: 0; }
+.entries h2 { font-family: var(--mono); font-size: 1.3rem; color: var(--accent); margin: 0 0 0.4rem; }
+.example { margin: 0.4rem 0 0.6rem; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.example .bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.4rem 0.3rem 0.8rem; border-bottom: 1px solid var(--rule); background: var(--bg); }
+.example .lang { flex: 1; min-width: 0; font: 0.74rem var(--sans); color: var(--muted); }
+.example pre { margin: 0; border-radius: 0; }
+.example .message { border-bottom: 1px dashed var(--rule); }
+button.run { font: 600 0.74rem var(--sans); color: #fff; background: var(--accent); border: 0; border-radius: 6px; padding: 0.25rem 0.6rem; cursor: pointer; }
+:root[data-theme="dark"] button.run { color: #15151a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.run { color: #15151a; } }
+dl.parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 1rem; margin: 0.4rem 0; }
+dl.parts dt { font-family: var(--mono); font-size: 0.85rem; }
+dl.parts dd { margin: 0; }
+@media (max-width: 480px) { dl.parts { grid-template-columns: minmax(0, 1fr); } dl.parts dd { padding-bottom: 0.3rem; } }
+.part-title { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0.9rem 0 0.1rem; }
+.note { font-size: 0.85rem; color: var(--muted); }
+.template-note { margin: 0.8rem 0 0; padding: 0.5rem 0.8rem; background: var(--mark); border-radius: 6px; font-size: 0.85rem; }
+[data-view] { display: none; }
+[data-view].shown { display: block; }
+</style>
+
+<div class="layout">
+<nav class="side" aria-label="Groups">
+  <a class="name" href="#start">lightning-cbor</a>
+  <ul>
+    <li><a href="#structs">structs</a></li>
+    <li><a href="#path">path</a></li>
+    <li><a href="#schema">schema</a></li>
+    <li><a href="#types">types</a></li>
+    <li><a href="#errors">errors</a></li>
+  </ul>
+</nav>
+<main>
+
+<p class="template-note">This is a template. It shows the three kinds of page that the site has: the start page, the page of a group, and the page of the errors. The text is real where the library has it; a part that is not written yet says so.</p>
+
+<!-- ============================ START ============================ -->
+<div data-view="start">
+<h1>lightning-cbor</h1>
+<p>A header-only C++ library that reads and writes CBOR (RFC 8949) into plain C++ types and back, with no tree in between and no allocation of its own.</p>
+
+<h2>Example</h2>
+<div class="example">
+<div class="bar"><span class="lang">The message, in diagnostic notation</span></div>
+<pre class="message">{"id": 505874924095815700, "text": "a short text", "user": {"name": "AYUMI"}}</pre>
+<div class="bar"><span class="lang">C++ &middot; edit and run in your browser</span><button class="run" type="button">&#9654; Run</button></div>
+<pre><span class="keyword">struct</span> account { std::string_view name; };
+<span class="keyword">struct</span> tweet {
+    std::uint64_t id;
+    std::string_view text;
+    account user;
+};
+
+tweet read;
+<span class="keyword">auto</span> result = cbor::structs::decode(message, read);
+<span class="comment">// result: <span class="result">true</span></span>
+<span class="comment">// read.text: <span class="result">"a short text"</span></span>
+<span class="comment">// read.user.name: <span class="result">"AYUMI"</span></span></pre>
+</div>
+
+<h2>Three ways to read and write</h2>
+<table>
+<tr><td><a href="#structs">structs</a></td><td>A struct becomes a map with the names of its members as keys, and a map fills a struct. For CBOR that other programs read and write.</td></tr>
+<tr><td><a href="#path">path</a></td><td>A query takes a few items out of a message, without a type for the whole of it.</td></tr>
+<tr><td><a href="#schema">schema</a></td><td>A struct becomes CBOR in which every item has a fixed size and place. For two programs that share the struct.</td></tr>
+</table>
+
+<h2>Install</h2>
+<div class="example"><div class="bar"><span class="lang">CMake</span></div>
+<pre>FetchContent_Declare(lightning-cbor
+  GIT_REPOSITORY https://github.com/asmod4n/lightning-cbor
+  GIT_TAG main)
+FetchContent_MakeAvailable(lightning-cbor)
+target_link_libraries(app PRIVATE cbor)</pre></div>
+<p class="note">Compilers: GCC 15 or later and Clang 23 or later, at C++23. With C++26 reflection (GCC 16) a struct needs no other library; without it the members are read through Boost.PFR.</p>
+
+<h2>Reference</h2>
+<table>
+<tr><td><a href="#structs">structs</a></td><td>decode and encode of plain types</td></tr>
+<tr><td><a href="#path">path</a></td><td>at_path: one item, several items, every item that a wildcard selects</td></tr>
+<tr><td><a href="#schema">schema</a></td><td>decode, encode and at_path for fixed layouts</td></tr>
+<tr><td><a href="#types">types</a></td><td>the C++ types and the CBOR that each one is</td></tr>
+<tr><td><a href="#errors">errors</a></td><td>every error code, and what gives it</td></tr>
+</table>
+</div>
+
+<!-- ============================ GROUP: structs ============================ -->
+<div data-view="structs">
+<h1>structs</h1>
+<p>Reads CBOR into plain C++ types and writes them back. A struct is a map with the names of its members as keys; a container is an array or a map; a number, a text and a time are the items that RFC 8949 gives them.</p>
+<p class="note">Each example shows its message in diagnostic notation above the code. The comment after a call shows what the call returns.</p>
+
+<table>
+<tr><td><a href="#structs-decode">cbor::structs::decode</a></td><td>Reads the first data item of the bytes into a value.</td></tr>
+<tr><td><a href="#structs-encode">cbor::structs::encode</a></td><td>Writes a value as one data item.</td></tr>
+</table>
+
+<div class="entries">
+<section id="structs-decode">
+<h2>cbor::structs::decode</h2>
+<pre><span class="keyword">template</span> &lt;range_of_bytes R, data_item T&gt;
+<span class="keyword">constexpr</span> <span class="type">decode_result</span> decode(<span class="keyword">const</span> R &amp;encoded, T &amp;value);</pre>
+<div class="text">
+<p>Reads the first data item of <code>encoded</code> into <code>value</code>. Bytes after that item are not read; the offset of the result is the place behind the item.</p>
+<p>A member that is a <code>std::optional</code> may be absent. A key that the struct does not have is passed. A view in <code>value</code>, such as a <code>std::string_view</code>, points into <code>encoded</code>, so a temporary that owns its bytes does not compile as <code>encoded</code>.</p>
+</div>
+
+<p class="part-title">Parameters</p>
+<dl class="parts">
+<dt>encoded</dt><dd>The bytes of the message: any contiguous range of <code>std::byte</code>, <code>char</code> or <code>unsigned char</code>.</dd>
+<dt>value</dt><dd>What is filled. After an error it holds <code>T{}</code>.</dd>
+</dl>
+
+<p class="part-title">Returns</p>
+<p>A <code>decode_result</code>: true where the item was read, else the <a href="#errors">error</a> and the place of the byte that gave it.</p>
+
+<p class="part-title">Example</p>
+<div class="example">
+<div class="bar"><span class="lang">The message, in diagnostic notation</span></div>
+<pre class="message">{"id": 7, "name": "Ada", "tags": ["a", "b"]}</pre>
+<div class="bar"><span class="lang">C++ &middot; edit and run in your browser</span><button class="run" type="button">&#9654; Run</button></div>
+<pre><span class="keyword">struct</span> person {
+    std::uint32_t id;
+    std::string name;
+    std::vector&lt;std::string&gt; tags;
+    std::optional&lt;std::string&gt; town;
+};
+
+person read;
+<span class="keyword">auto</span> result = cbor::structs::decode(message, read);
+<span class="comment">// result: <span class="result">true</span></span>
+<span class="comment">// read.name: <span class="result">"Ada"</span></span>
+<span class="comment">// read.town: <span class="result">std::nullopt</span></span></pre>
+</div>
+
+<p class="part-title">Errors</p>
+<dl class="parts">
+<dt>incorrect_type</dt><dd>An item is of another kind than its member.</dd>
+<dt>key_not_found</dt><dd>The map has no key for a member that is no <code>std::optional</code>.</dd>
+<dt>unexpected_end</dt><dd>The bytes end inside the item.</dd>
+</dl>
+
+<p class="part-title">See also</p>
+<p><a href="#structs-encode">cbor::structs::encode</a>, <a href="#path">cbor::at_path</a></p>
+</section>
+
+<section id="structs-encode">
+<h2>cbor::structs::encode</h2>
+<pre><span class="keyword">template</span> &lt;byte B, <span class="keyword">class</span> A, data_item T&gt;
+<span class="keyword">constexpr void</span> encode(std::vector&lt;B, A&gt; &amp;destination, <span class="keyword">const</span> T &amp;value);
+
+<span class="keyword">template</span> &lt;byte B, std::size_t N, data_item T&gt;
+<span class="keyword">constexpr</span> <span class="type">encode_result</span> encode(std::span&lt;B, N&gt; destination, <span class="keyword">const</span> T &amp;value);
+
+<span class="keyword">template</span> &lt;<span class="keyword">const auto</span> &amp;value&gt;
+<span class="keyword">constexpr const</span> std::array&lt;std::byte, <span class="comment">/* size of the item */</span>&gt; &amp;encode() <span class="keyword">noexcept</span>;</pre>
+<div class="text">
+<p>Writes <code>value</code> as one data item in the preferred serialization: each number in its shortest form, and the keys of a struct in the bytewise order of their encodings.</p>
+<p>The first form appends to a vector. The second writes into a span and says how many bytes it wrote, or that the span is too small. The third makes the bytes of a constant when the program is compiled.</p>
+</div>
+<p class="part-title">Example</p>
+<div class="example">
+<div class="bar"><span class="lang">C++ &middot; edit and run in your browser</span><button class="run" type="button">&#9654; Run</button></div>
+<pre>std::vector&lt;std::byte&gt; message;
+cbor::structs::encode(message, person{7, <span class="literal">"Ada"</span>, {<span class="literal">"a"</span>, <span class="literal">"b"</span>}, std::nullopt});
+<span class="comment">// message, in diagnostic notation: <span class="result">{"id": 7, "name": "Ada", "tags": ["a", "b"]}</span></span></pre>
+</div>
+</section>
+</div>
+</div>
+
+<!-- ============================ GROUP: path ============================ -->
+<div data-view="path">
+<h1>path</h1>
+<p>Takes items out of a message by a query, without a type for the whole message. The query is a JSONPath (RFC 9535) that the compiler reads; a query that is not valid does not compile.</p>
+
+<table>
+<tr><td><a href="#path-one">cbor::at_path</a></td><td>Reads the one item that a query names.</td></tr>
+<tr><td><a href="#path-several">cbor::at_path, several queries</a></td><td>Reads the item of each query in one pass.</td></tr>
+<tr><td><a href="#path-each">cbor::at_path, a wildcard</a></td><td>Calls a function for every item that a wildcard selects.</td></tr>
+</table>
+
+<div class="entries">
+<section id="path-several">
+<h2>cbor::at_path, several queries</h2>
+<pre><span class="keyword">template</span> &lt;path_expression first, path_expression second, path_expression... more,
+          range_of_bytes R, data_item... Ts&gt;
+<span class="keyword">constexpr</span> <span class="type">decode_result</span> at_path(<span class="keyword">const</span> R &amp;encoded, Ts &amp;...values);</pre>
+<div class="text">
+<p>Reads the item that each query names, in one pass over the bytes. There are as many values as queries. The result is the one that <code>at_path</code> gives for each query and its value, in the order of the queries.</p>
+<p>A value that is a <code>std::optional</code> becomes empty where its item is not there. For any other value that is the error <code>path_not_found</code>, and every value then holds <code>T{}</code>.</p>
+</div>
+<p class="part-title">Example</p>
+<div class="example">
+<div class="bar"><span class="lang">The message, in diagnostic notation</span></div>
+<pre class="message">{"id": 505874924095815700, "text": "a short text", "user": {"name": "AYUMI", "followers": 262}}</pre>
+<div class="bar"><span class="lang">C++ &middot; edit and run in your browser</span><button class="run" type="button">&#9654; Run</button></div>
+<pre>std::uint64_t id;
+std::string_view text;
+std::optional&lt;std::string_view&gt; place;
+<span class="keyword">auto</span> result = cbor::at_path&lt;<span class="literal">"$.id"</span>, <span class="literal">"$.text"</span>, <span class="literal">"$.place.name"</span>&gt;(message, id, text, place);
+<span class="comment">// result: <span class="result">true</span></span>
+<span class="comment">// text: <span class="result">"a short text"</span></span>
+<span class="comment">// place: <span class="result">std::nullopt</span></span></pre>
+</div>
+<p class="part-title">Does not compile</p>
+<p>Two queries that name the same item; a query that is the start of another; a wildcard, a slice or a pair of braces among several queries; a value that is a view with a temporary as the input.</p>
+</section>
+
+<section id="path-each">
+<h2>cbor::at_path, a wildcard</h2>
+<pre><span class="keyword">template</span> &lt;path_expression path, path_expression second, path_expression... more,
+          range_of_bytes R, <span class="keyword">class</span> F&gt;
+<span class="keyword">constexpr</span> <span class="type">decode_result</span> at_path(<span class="keyword">const</span> R &amp;encoded, F &amp;&amp;each);</pre>
+<div class="text">
+<p>Calls <code>each</code> once for every item that <code>path</code> selects, with the items that the further queries name inside it. <code>each</code> takes one parameter for each further query; the type of a parameter says as what its item is read.</p>
+</div>
+<p class="part-title">Example</p>
+<div class="example">
+<div class="bar"><span class="lang">The message, in diagnostic notation</span></div>
+<pre class="message">{"statuses": [{"text": "first", "user": {"name": "Ann"}}, {"text": "second", "user": {"name": "Bob"}}]}</pre>
+<div class="bar"><span class="lang">C++ &middot; edit and run in your browser</span><button class="run" type="button">&#9654; Run</button></div>
+<pre>std::string all;
+<span class="keyword">auto</span> result = cbor::at_path&lt;<span class="literal">"$.statuses[*]"</span>, <span class="literal">"$.text"</span>, <span class="literal">"$.user.name"</span>&gt;(
+    message, [&amp;](std::string_view text, std::string_view name) {
+        all.append(name).append(<span class="literal">": "</span>).append(text).append(<span class="literal">"\n"</span>);
+    });
+<span class="comment">// result: <span class="result">true</span></span>
+<span class="comment">// all: <span class="result">"Ann: first\nBob: second\n"</span></span></pre>
+</div>
+</section>
+</div>
+</div>
+
+<!-- ============================ ERRORS ============================ -->
+<div data-view="errors">
+<h1>errors</h1>
+<p>A call that reads gives a <code>decode_result</code>: the code and the place of the byte that gave it. This page lists every code.</p>
+<table>
+<tr><td>unexpected_end</td><td>The bytes end inside an item.</td></tr>
+<tr><td>incorrect_type</td><td>An item is of another kind than the type that reads it.</td></tr>
+<tr><td>key_not_found</td><td>A map has no key for a member that is no <code>std::optional</code>.</td></tr>
+<tr><td>path_not_found</td><td>A query names an item that the message does not hold.</td></tr>
+<tr><td>duplicate_key</td><td>A key stands twice in a map.</td></tr>
+<tr><td>value_out_of_range</td><td>A number does not fit its type.</td></tr>
+<tr><td>invalid_utf8</td><td>A text is no valid UTF-8.</td></tr>
+<tr><td>not_well_formed</td><td>The bytes are no CBOR.</td></tr>
+<tr><td>indefinite_length</td><td>An item of indefinite length, which the library does not read.</td></tr>
+</table>
+<p class="note">The list is written from the codes that this template knows; the built page takes it from the header.</p>
+</div>
+
+<div data-view="schema"><h1>schema</h1><p class="note">Not written in this template. It has the form of the page <a href="#structs">structs</a>.</p></div>
+<div data-view="types"><h1>types</h1><p class="note">Not written in this template. One table: each C++ type, the CBOR that it is, and the group that takes it.</p></div>
+
+</main>
+</div>
+
+<script>
+(function () {
+  var views = document.querySelectorAll('[data-view]');
+  var links = document.querySelectorAll('nav.side a');
+  function show() {
+    var name = (location.hash || '#start').slice(1);
+    var view = name.split('-')[0];
+    var found = false;
+    views.forEach(function (v) { var on = v.getAttribute('data-view') === view; v.classList.toggle('shown', on); found = found || on; });
+    if (!found) { document.querySelector('[data-view="start"]').classList.add('shown'); view = 'start'; }
+    links.forEach(function (a) { a.classList.toggle('here', a.getAttribute('href') === '#' + view); });
+    var target = name !== view ? document.getElementById(name) : null;
+    if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', show);
+  show();
+  document.querySelectorAll('button.run').forEach(function (b) {
+    b.addEventListener('click', function () { b.textContent = 'Runs in the built site'; b.disabled = true; });
+  });
+})();
+</script>
