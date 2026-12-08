@@ -101,8 +101,12 @@ def main(arguments):
         case ["in-force"]:
             db = load_newest_version_that_loads()
             print_rows(db, "SELECT 'goal ' || number, text FROM goal ORDER BY number")
-            print_rows(db, "SELECT 'decision ' || key, topic, text FROM decision ORDER BY key")
-            print_rows(db, "SELECT 'task ' || number, state, name FROM task WHERE state <> 'DONE' ORDER BY number")
+            print_rows(db, "SELECT text FROM task WHERE state = 'START'")
+            print_rows(
+                db,
+                "SELECT 'topic ' || key, topic, substr(text, 1, instr(text || ' -- ', ' -- ') - 1) FROM decision ORDER BY key",
+            )
+            print_rows(db, "SELECT 'task ' || number, state, name FROM task WHERE state NOT IN ('DONE', 'START') ORDER BY number")
         case _:
             raise SystemExit("usage: state.py import FILE MESSAGE | write MESSAGE < SQL | read SQL | in-force")
 
