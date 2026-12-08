@@ -91,14 +91,6 @@ concept byte = std::same_as<B, std::byte> || std::same_as<B, unsigned char> || s
 template <class R>
 concept range_of_bytes = std::ranges::contiguous_range<R> && byte<std::ranges::range_value_t<R>>;
 
-/// The number of a tag (RFC 8949, section 3.4). A struct or a class names its own tag in one of two ways. A
-/// static member: `static constexpr cbor::tag tag{1703};`. From outside the type: a specialisation of
-/// `cbor::tag_of`.
-struct tag {
-    std::uint64_t number;
-    constexpr bool operator==(const tag &) const = default;
-};
-
 /// The simple value undefined (RFC 8949, section 3.3). A destination of this type takes the item where a peer
 /// sends undefined, and takes no other item; no other type takes undefined.
 struct undefined_t {
@@ -113,9 +105,6 @@ namespace detail
 {
 
 using rfc8949::major_type;
-
-struct no_tag {
-};
 
 inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
 
@@ -560,11 +549,6 @@ concept data_item = scalar<T> || character<T> || string<T> || container<T> || op
                     span_that_is_written<T>;
 
 }
-
-/// The tag of a struct or a class that names it from outside the type, for a type that the user cannot change:
-/// `template <> inline constexpr cbor::tag cbor::tag_of<their::point>{1703};`. The specialisation stands in
-/// the header that every user of the type includes, beside the type.
-template <detail::structure T> inline constexpr detail::no_tag tag_of{};
 
 /// A tagged data item (RFC 8949, section 3.4): the tag `Number` and its content, for content that is no
 /// struct. A struct names its tag itself. A number that a type of the standard library owns, or that the

@@ -246,8 +246,8 @@ CBOR_DEFINE_TYPE_MEMBERS(point_with_a_member_tag, 1703);
 CBOR_DEFINE_TYPE_MEMBERS(point_with_another_tag, 1704);
 CBOR_DEFINE_TYPE_MEMBERS(shape, 70000);
 
-// The declaration of cbor::tag says that a struct names its tag with a static member or from outside. Both
-// give the same bytes, and the bytes are the tag and then the map that the same struct with no tag gives:
+// Two structs with the same members and the same tag number give the same bytes, whatever namespace holds
+// them. The bytes are the tag and then the map that the same struct with no tag gives:
 // the read of a cbor::tagged_item of that plain struct is not allowed, so the map is read as a std::map.
 TEST_CASE("a struct that names a tag is written as the tag and then its map, in each way of naming")
 {

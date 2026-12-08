@@ -197,10 +197,6 @@ template <std::size_t I, lists_its_members T> struct member_type<I, T> {
     using type = type_of_described_member<I, T>;
 };
 
-template <class T>
-inline constexpr std::size_t count_of_annotated_tags =
-    std::meta::annotations_of_with_type(^^T, ^^cbor::tag).size();
-
 #else
 
 template <class T> constexpr std::size_t count_the_members() noexcept
@@ -220,8 +216,6 @@ template <std::size_t I, class T> struct member_type : boost::pfr::tuple_element
 template <std::size_t I, lists_its_members T> struct member_type<I, T> {
     using type = type_of_described_member<I, T>;
 };
-
-template <class T> inline constexpr std::size_t count_of_annotated_tags = 0;
 
 #endif
 
@@ -282,56 +276,20 @@ template <class T> constexpr std::array<std::string_view, count_of_members<T>> n
 #endif
 
 template <class T>
-concept has_a_static_member_tag = requires {
-    &T::tag;
-    requires !std::is_member_pointer_v<decltype(&T::tag)>;
-};
+concept struct_that_names_a_tag = structure<T> && has_a_description<T>;
 
-template <class T>
-concept has_a_tag_from_outside = std::same_as<decltype(cbor::tag_of<T>), const cbor::tag>;
-
-template <class T>
-concept has_a_tag_in_its_description = has_a_description<T>;
-
-template <structure T>
-inline constexpr std::size_t count_of_the_ways_that_name_the_tag =
-    (has_a_static_member_tag<T> ? 1U : 0U) + (has_a_tag_from_outside<T> ? 1U : 0U) +
-    (has_a_tag_in_its_description<T> ? 1U : 0U);
-
-template <structure T> constexpr bool the_struct_names_a_tag() noexcept
-{
-    static_assert(count_of_annotated_tags<T> == 0,
-                  "cbor: an annotation names no tag, because a compiler with no reflection cannot read it: name "
-                  "the tag with a static member or with a specialisation of cbor::tag_of");
-    return count_of_the_ways_that_name_the_tag<T> != 0;
-}
-
-template <class T>
-concept struct_that_names_a_tag = structure<T> && the_struct_names_a_tag<T>();
-
-// The tag number of a struct or a class. A type that names no tag does not compile, and a type that names
-// its tag more than once does not compile.
 template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexcept
 {
-    static_assert(the_struct_names_a_tag<T>(),
-                  "cbor: a struct or a class with no tag is not processed: name its tag with a static member "
-                  "`static constexpr cbor::tag tag{number};` or with a specialisation of cbor::tag_of");
-    static_assert(count_of_the_ways_that_name_the_tag<T> <= 1, "cbor: a struct or a class names its tag once");
-    if constexpr (has_a_static_member_tag<T>) {
-        static_assert(std::same_as<decltype(T::tag), const cbor::tag>,
-                      "cbor: the static member tag of a struct has the type const cbor::tag");
-        static_assert(is_a_tag_for_the_user(T::tag.number),
-                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return T::tag.number;
-    } else if constexpr (has_a_tag_in_its_description<T>) {
+    static_assert(has_a_description<T>,
+                  "cbor: a struct or a class with no tag is not processed: name its tag number with "
+                  "CBOR_DEFINE_TYPE_MEMBERS(type, number) outside every namespace");
+    if constexpr (has_a_description<T>) {
         static_assert(checked_description_of<T>::holds);
         static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag_number),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
         return cbor::describe_members<T>::tag_number;
     } else {
-        static_assert(is_a_tag_for_the_user(cbor::tag_of<T>.number),
-                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return cbor::tag_of<T>.number;
+        return std::uint64_t{};
     }
 }
 

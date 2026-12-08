@@ -246,7 +246,6 @@ if(PROJECT_IS_TOP_LEVEL)
                                    SAYS "cbor: a struct or a class with no tag is not processed")
     the_wrong_use_does_not_compile(schema_member_struct_with_no_tag
                                    SAYS "cbor: a struct or a class with no tag is not processed")
-    the_wrong_use_does_not_compile(struct_with_an_annotated_tag SAYS "cbor: an annotation names no tag" "expected ']'")
     the_wrong_use_does_not_compile(tagged_item_of_a_struct
                                    SAYS "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct")
     the_wrong_use_does_not_compile(struct_with_a_tag_of_a_standard_type
