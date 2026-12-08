@@ -1,7 +1,9 @@
 // The bench of encode in cbor::schema for a std::vector of structs of a fixed size, by the count of the structs:
 // 1, 2, 4, 16 and 1000. A short sequence shows what the first elements cost; the long one shows the cost of one
 // element. record: 40 bytes in memory and 36 on the wire. of_every_kind: 56 bytes in memory and 48 on the wire,
-// with signed integers, a nested struct, a std::array and a time. Each row encodes as many times as fill
+// with signed integers, a nested struct, a std::array and a time. of_fixed_size: five numbers, with the counts
+// 1 to 6, 8 and 16, encode and decode, for the count of structs at which the byte shuffle starts to gain (owner,
+// 2026-12-08). Each row encodes as many times as fill
 // COLD_BYTES, into a std::vector that keeps its memory. -DCBOR_PREFER_VECTOR_WIDTH=<bits> caps the width of
 // the vectors that the library uses. The rows with a_page take the greatest count of structs whose message
 // fills at most one page of 4096 bytes; decode checks each head, unverified_decode checks the bounds only. The
@@ -50,11 +52,20 @@ struct of_every_kind {
     std::uint8_t last;
     bool operator==(const of_every_kind &) const = default;
 };
+struct of_fixed_size {
+    std::uint32_t id;
+    std::int64_t stamp;
+    double price;
+    bool ok;
+    std::uint16_t kind;
+    bool operator==(const of_fixed_size &) const = default;
+};
 template <class E> struct in_a_vector {
     std::vector<E> elements;
 };
 
 }
+CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::of_fixed_size, 2005);
 CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::record, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::place, 2002);
 CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::of_every_kind, 2004);
@@ -65,7 +76,14 @@ template <class E> struct cbor::describe_members<schema_sequences_of_structs::in
 namespace
 {
 using schema_sequences_of_structs::record, schema_sequences_of_structs::of_every_kind, schema_sequences_of_structs::in_a_vector,
-    schema_sequences_of_structs::shade, schema_sequences_of_structs::place;
+    schema_sequences_of_structs::shade, schema_sequences_of_structs::place, schema_sequences_of_structs::of_fixed_size;
+
+void fill(std::vector<of_fixed_size> &made, std::size_t i)
+{
+    const auto n = static_cast<std::uint32_t>(i);
+    made.push_back(of_fixed_size{n * 7919U, n % 3 == 0 ? -std::int64_t{n} * 1000003 : std::int64_t{n} * 1000003,
+                                 static_cast<double>(n) * 0.25, n % 2 == 0, static_cast<std::uint16_t>(n % 9)});
+}
 
 void fill(std::vector<record> &made, std::size_t i)
 {
@@ -198,6 +216,31 @@ BENCHMARK(unverified_decode_a_page<record>)->Name("unverified_decode_a_page_of_r
 BENCHMARK(encode_a_page<of_every_kind>)->Name("encode_a_page_of_structs_of_every_kind");
 BENCHMARK(decode_a_page<of_every_kind>)->Name("decode_a_page_of_structs_of_every_kind");
 BENCHMARK(unverified_decode_a_page<of_every_kind>)->Name("unverified_decode_a_page_of_structs_of_every_kind");
+template <class E> void decode(benchmark::State &state)
+{
+    in_a_vector<E> value;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(state.range(0)); ++i)
+        fill(value.elements, i);
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    const std::vector<std::vector<std::byte>> all(count_of_messages_in_the_cold_bytes(message.size()), message);
+    in_a_vector<E> filled;
+    for (auto _ : state) {
+        for (const std::vector<std::byte> &copy : all) {
+            const auto result = cbor::schema::decode(copy, filled);
+            if (!result) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(filled);
+        }
+    }
+    if (filled.elements != value.elements)
+        throw std::logic_error("bench: the values are not the ones that were written");
+    state.SetItemsProcessed(state.iterations() * static_cast<benchmark::IterationCount>(all.size()));
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+BENCHMARK(encode<of_fixed_size>)->Name("encode_structs_of_fixed_size")->DenseRange(1, 6)->Arg(8)->Arg(16);
+BENCHMARK(decode<of_fixed_size>)->Name("decode_structs_of_fixed_size")->DenseRange(1, 6)->Arg(8)->Arg(16);
 BENCHMARK(encode<record>)->Name("encode_records")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
 BENCHMARK(encode<of_every_kind>)->Name("encode_structs_of_every_kind")->Arg(1)->Arg(2)->Arg(4)->Arg(16)->Arg(1000);
 
