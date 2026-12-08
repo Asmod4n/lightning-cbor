@@ -886,6 +886,13 @@ constexpr std::size_t count_of_following_bytes(std::uint8_t additional_informati
     return std::size_t{1} << (additional_information - rfc8949::least_information_with_following_bytes);
 }
 
+constexpr bool is_a_reserved_two_byte_encoding_of_a_simple_value(const head &found) noexcept
+{
+    return found.major == major_type::simple_or_float &&
+           found.information == rfc8949::information_of_a_simple_value_in_a_following_byte &&
+           found.argument < rfc8949::least_simple_value_in_a_following_byte;
+}
+
 template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexcept
 {
     front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
@@ -907,6 +914,8 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     for (const B next : following.front)
         in_network_byte_order = (in_network_byte_order << rfc8949::bits_of_a_byte) | to_uint8(next);
     found.argument = in_network_byte_order;
+    if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]]
+        return {};
     return std::move(following.rest);
 }
 
@@ -2074,8 +2083,12 @@ template <byte B>
     if (information > rfc8949::greatest_information_with_following_bytes)
         return {place_of_the_head, errc::not_well_formed};
     head found{};
-    if (!read_head(start_at(encoded), found))
+    if (!read_head(start_at(encoded), found)) {
+        const bool the_following_byte_was_read = encoded.size() > rfc8949::size_of_initial_byte;
+        if (the_following_byte_was_read && is_a_reserved_two_byte_encoding_of_a_simple_value(found))
+            return {place_of_the_head, errc::not_well_formed};
         return {encoded.size(), errc::unexpected_end};
+    }
     return {place_of_the_head, errc{}};
 }
 
