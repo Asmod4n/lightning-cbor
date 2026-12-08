@@ -1791,7 +1791,7 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
 }
 
 template <byte B, class Report>
-constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, std::span<const B> encoded,
+[[gnu::noinline]] constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, std::span<const B> encoded,
                                               Report &report) noexcept
 {
     std::uint64_t pending = 0;
