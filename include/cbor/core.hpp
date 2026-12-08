@@ -1773,18 +1773,26 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
             at = split_at(std::move(at), found.argument).rest;
         } else if (found.major == major_type::array || found.major == major_type::map) {
             const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
-            if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
-                at = {};
-            else
+            if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+                if constexpr (!Report::is_wanted)
+                    return {};
+                pending = at.remaining() + 1;
+            } else {
                 pending += found.argument * items_of_one;
+            }
         } else if (found.major == major_type::tag) {
             ++pending;
         } else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
             return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(place_of_the_head, report);
         }
-        if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+        if (!at) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
             return {};
+        }
+        if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+            if constexpr (!Report::is_wanted)
+                return {};
+            pending = at.remaining() + 1;
         }
     }
     return at;
@@ -1810,9 +1818,14 @@ template <byte B, class Report>
         return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(encoded.size() - at.remaining() - size_of_the_head,
                                                                          report);
     }
-    if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+    if (!at) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
+    }
+    if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+        if constexpr (!Report::is_wanted)
+            return {};
+        pending = at.remaining() + 1;
     }
     return skip_data_items(std::move(at), pending, encoded, report);
 }
