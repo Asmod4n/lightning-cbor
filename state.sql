@@ -77,12 +77,6 @@ INSERT INTO "form" VALUES(55,'code','A limit is tested by a user the limit holds
 INSERT INTO "form" VALUES(56,'code','What is there to debug is there in a debug build','');
 INSERT INTO "form" VALUES(57,'code','Nothing sends stderr to /dev/null','');
 INSERT INTO "form" VALUES(58,'code','A container runs in podman','Every container runs in podman.');
-INSERT INTO "form" VALUES(59,'code','For an mruby gem','');
-INSERT INTO "form" VALUES(60,'code','For an mruby gem: mruby has the methods CRuby has','A missing method is a missing gem. Never write around it.');
-INSERT INTO "form" VALUES(61,'code','For an mruby gem: No bang methods','');
-INSERT INTO "form" VALUES(62,'code','For an mruby gem: A gem that only the tests need is a test dependency','');
-INSERT INTO "form" VALUES(63,'code','For an mruby gem: A gem never forces its C++ standard over a later one','');
-INSERT INTO "form" VALUES(64,'code','For an mruby gem: An mruby raise is a C++ exception','mruby builds as C++, and a raise unwinds the stack through every destructor.');
 INSERT INTO "form" VALUES(65,'session','Nothing points at a tool','No link to an editor, a build service or an assistant stands in a repository: not in a commit message, a pull request, an issue, a review comment, a state file or the source.');
 INSERT INTO "form" VALUES(66,'session','The rules are read again before each block of work','A session reads CLAUDE.md, both rule files and the state of the project again before each larger block of work, and again when time has passed.');
 INSERT INTO "form" VALUES(67,'session','Look before you speak','Read the library before you say what it does not do. Say where you looked. What you did not check is marked as not checked.');
