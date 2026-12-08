@@ -2777,14 +2777,16 @@ template <class S, character T> constexpr void append(S &sink, T value)
         return;
     }
     std::array<std::byte, rfc3629::most_octets_of_a_character> octets{};
-    const std::array<std::uint8_t, rfc3629::most_octets_of_a_character + 1> first_octet_of{
-        0, 0, rfc3629::first_octet_of_two, rfc3629::first_octet_of_three, rfc3629::first_octet_of_four};
+    const std::uint8_t marker_of_the_first_octet = count == 2   ? rfc3629::first_octet_of_two
+                                                   : count == 3 ? rfc3629::first_octet_of_three
+                                                   : count == 4 ? rfc3629::first_octet_of_four
+                                                                : std::uint8_t{0};
     char32_t bits_left = scalar_value;
     for (std::byte &octet : std::span{octets}.first(count).subspan(1) | std::views::reverse) {
         octet = static_cast<std::byte>(rfc3629::tail_octet | (bits_left & rfc3629::bits_of_a_tail_octet));
         bits_left >>= rfc3629::count_of_bits_of_a_tail_octet;
     }
-    octets.front() = static_cast<std::byte>(first_octet_of.at(count) | bits_left);
+    octets.front() = static_cast<std::byte>(marker_of_the_first_octet | bits_left);
     sink.put(head_in_shortest_form(major_type::text_string, count).used());
     sink.put(std::span<const std::byte>{octets}.first(count));
 }

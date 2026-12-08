@@ -91,17 +91,15 @@ template <class P, class Q> constexpr bool is_the_same_member(P one, Q other) no
 }
 
 template <std::size_t First, class Pointers, std::size_t... I>
-constexpr bool no_later_pointer_is_the_same([[maybe_unused]] const Pointers &pointers,
-                                            std::index_sequence<I...>) noexcept
+constexpr bool no_later_pointer_is_the_same(const Pointers &pointers, std::index_sequence<I...>) noexcept
 {
     return ((I <= First || !is_the_same_member(std::get<First>(pointers), std::get<I>(pointers))) && ...);
 }
 
 template <class Pointers, std::size_t... I>
-constexpr bool each_pointer_stands_once([[maybe_unused]] const Pointers &pointers,
-                                        [[maybe_unused]] std::index_sequence<I...> all) noexcept
+constexpr bool each_pointer_stands_once(const Pointers &pointers, std::index_sequence<I...>) noexcept
 {
-    return (no_later_pointer_is_the_same<I>(pointers, all) && ...);
+    return (no_later_pointer_is_the_same<I>(pointers, std::index_sequence<I...>{}) && ...);
 }
 
 template <class Names> constexpr bool each_name_stands_once(const Names &names)

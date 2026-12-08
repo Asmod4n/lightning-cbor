@@ -285,16 +285,18 @@ template <class S, structure T, std::size_t I> constexpr void append_the_member(
     }
 }
 
+template <class T> constexpr bool is_written(const T &one) noexcept
+{
+    if constexpr (is_an_optional<T>)
+        return one.has_value();
+    else
+        return true;
+}
+
 template <structure T, std::size_t... I>
 constexpr std::uint64_t count_of_the_members_that_are_written(const T &value, std::index_sequence<I...>) noexcept
 {
-    [[maybe_unused]] const auto is_written = [](const auto &one) {
-        if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>)
-            return one.has_value();
-        else
-            return true;
-    };
-    return (std::uint64_t{0} + ... + (is_written(member<I>(value)) ? 1U : 0U));
+    return (std::uint64_t{0} + ... + (detail::is_written(member<I>(value)) ? 1U : 0U));
 }
 
 template <class S, structure T> constexpr void append(S &sink, const T &value)
