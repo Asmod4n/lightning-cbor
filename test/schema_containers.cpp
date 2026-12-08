@@ -379,3 +379,57 @@ TEST_CASE("replace_at_path overwrites a byte string of fixed size and no other b
     cbor::schema::encode(expected, wanted);
     CHECK(bytes == expected);
 }
+
+// Each kind of sequence holds byte strings of fixed size as elements of a fixed size, and each kind is read and
+// written by a branch of its own. A member stands after the sequence, so that a cut inside the sequence is seen
+// as one.
+TEST_CASE("each kind of sequence of byte strings of fixed size comes back, and every cut fails in both modes")
+{
+    const std::array<std::byte, 4> a = bytes_from<4>(0), b = bytes_from<4>(252), c = bytes_from<4>(100);
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_a_vector{{a, b, c}, 7}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_a_vector{{}, 7}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_a_deque{{a, b, c}, 7}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_a_list{{a, b, c}, 7}));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_an_array{{a, b, c}, 7}));
+
+    // More elements than the 256 of a block of a typed array, in case a later form reads a deque of them in blocks.
+    holds_keys_in_a_deque many{{}, 7};
+    for (std::size_t i = 0; i < 300; ++i)
+        many.keys.push_back(bytes_from<4>(static_cast<std::uint8_t>(i)));
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, many);
+    holds_keys_in_a_deque read{};
+    auto r = cbor::schema::decode(encoded, read);
+    CHECK(r);
+    CHECK(read == many);
+}
+
+// A std::span of elements is written as the sequence that it views, and a std::vector reads it.
+TEST_CASE("a view of byte strings of fixed size is written as a std::vector of them")
+{
+    const std::vector<std::array<std::byte, 4>> keys{bytes_from<4>(1), bytes_from<4>(9)};
+    std::vector<std::byte> viewed, owned;
+    cbor::schema::encode(viewed, holds_a_view_of_keys{keys, 7});
+    cbor::schema::encode(owned, holds_keys_in_a_vector{keys, 7});
+    CHECK(viewed == owned);
+}
+
+// An element of a sequence has a place that the index gives, so a path reads one byte string of the sequence.
+TEST_CASE("a path reads one byte string of fixed size out of a sequence")
+{
+    const holds_keys_in_a_vector in_a_vector{{bytes_from<4>(0), bytes_from<4>(10), bytes_from<4>(20)}, 7};
+    const holds_keys_in_an_array in_an_array{{bytes_from<4>(0), bytes_from<4>(10), bytes_from<4>(20)}, 7};
+    std::vector<std::byte> first, second;
+    cbor::schema::encode(first, in_a_vector);
+    cbor::schema::encode(second, in_an_array);
+    std::array<std::byte, 4> key{}, last{}, middle{};
+    auto r1 = cbor::schema::at_path<holds_keys_in_a_vector, "$.keys[1]">(first, key);
+    auto r2 = cbor::schema::at_path<holds_keys_in_a_vector, "$.keys[-1]">(first, last);
+    auto r3 = cbor::schema::at_path<holds_keys_in_an_array, "$.keys[1]">(second, middle);
+    CHECK(r1);
+    CHECK(r2);
+    CHECK(r3);
+    CHECK(key == bytes_from<4>(10));
+    CHECK(last == bytes_from<4>(20));
+    CHECK(middle == bytes_from<4>(10));
+}

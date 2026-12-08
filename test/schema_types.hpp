@@ -10,7 +10,9 @@
 #include <bit>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <limits>
+#include <list>
 #include <new>
 #include <stdexcept>
 #include <flat_map>
@@ -390,6 +392,30 @@ struct holds_keys_in_containers {
     std::optional<std::array<std::byte, 2>> absent;
     constexpr bool operator==(const holds_keys_in_containers &) const = default;
 };
+struct holds_keys_in_a_deque {
+    std::deque<std::array<std::byte, 4>> keys;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_keys_in_a_deque &) const = default;
+};
+struct holds_keys_in_a_list {
+    std::list<std::array<std::byte, 4>> keys;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_keys_in_a_list &) const = default;
+};
+struct holds_keys_in_an_array {
+    std::array<std::array<std::byte, 4>, 3> keys;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_keys_in_an_array &) const = default;
+};
+struct holds_keys_in_a_vector {
+    std::vector<std::array<std::byte, 4>> keys;
+    std::uint8_t after;
+    constexpr bool operator==(const holds_keys_in_a_vector &) const = default;
+};
+struct holds_a_view_of_keys {
+    std::span<const std::array<std::byte, 4>> keys;
+    std::uint8_t after;
+};
 struct stamped_key {
     std::uint32_t id;
     std::array<std::byte, 4> key;
@@ -414,6 +440,11 @@ CBOR_DEFINE_TYPE_MEMBERS(holds_byte_strings_of_fixed_size, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_eight_bytes, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_nine_bytes, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_containers, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_deque, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_list, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_an_array, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_vector, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(holds_a_view_of_keys, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(stamped_key, 2002);
 CBOR_DEFINE_TYPE_MEMBERS(holds_stamped_keys, 2001);
 namespace

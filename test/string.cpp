@@ -5,7 +5,9 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <initializer_list>
+#include <list>
 #include <span>
 #include <memory>
 #include <string>
@@ -312,4 +314,62 @@ TEST_CASE("a std::array of bytes reads from bytes of std::uint8_t")
     auto r = cbor::structs::decode(as_numbers, read);
     CHECK(r);
     CHECK(read == value);
+}
+
+namespace
+{
+
+// A sequence of byte strings of fixed size is an array of byte strings (RFC 8949, section 3.1): the head of the
+// array with the count, then each byte string with its own head. Each kind of sequence comes back, and every cut
+// of its bytes is an unexpected end at the place of the cut.
+template <class Sequence> bool a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(const Sequence &value)
+{
+    const std::uint8_t head_of_an_array = 0x80;
+    const std::uint8_t head_of_a_byte_string_of_four_bytes = 0x44;
+    std::vector<std::byte> expected{static_cast<std::byte>(head_of_an_array + std::ranges::size(value))};
+    for (const std::array<std::byte, 4> &key : value) {
+        expected.push_back(std::byte{head_of_a_byte_string_of_four_bytes});
+        expected.append_range(key);
+    }
+    const std::vector<std::byte> encoded = encoded_by_structs(value);
+    Sequence read{};
+    auto r = cbor::structs::decode(encoded, read);
+    if (encoded != expected || !r || read != value || r.offset != encoded.size())
+        return false;
+    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+        auto cut = cbor::structs::decode(std::span{encoded}.first(kept), read);
+        if (cut || cut.ec != cbor::errc::unexpected_end || cut.offset != kept)
+            return false;
+    }
+    return true;
+}
+
+}
+
+TEST_CASE("each kind of sequence of byte strings of fixed size is an array of byte strings")
+{
+    const std::array<std::byte, 4> first = bytes_that_count_up<4>();
+    const std::array<std::byte, 4> second{std::byte{0xff}, std::byte{0}, std::byte{0x80}, std::byte{7}};
+    CHECK(a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(std::vector{first, second, first}));
+    CHECK(a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(std::vector<std::array<std::byte, 4>>{}));
+    CHECK(a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(std::deque{first, second}));
+    CHECK(a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(std::list{second, first}));
+    CHECK(a_sequence_of_keys_is_an_array_of_byte_strings_and_every_cut_fails(std::array{first, second, second}));
+
+    const std::vector<std::array<std::byte, 4>> owned{first, second};
+    CHECK(encoded_by_structs(std::span<const std::array<std::byte, 4>>{owned}) == encoded_by_structs(owned));
+}
+
+// An element of another count is refused at its own place, after the head of the array and the first element.
+TEST_CASE("a sequence of byte strings of fixed size refuses an element of another count at its place")
+{
+    const std::tuple<std::array<std::byte, 4>, std::array<std::byte, 5>> wrong_second{bytes_that_count_up<4>(),
+                                                                                      bytes_that_count_up<5>()};
+    const std::vector<std::byte> encoded = encoded_by_structs(wrong_second);
+    std::vector<std::array<std::byte, 4>> read;
+    auto r = cbor::structs::decode(encoded, read);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    const std::size_t place_of_the_second = 1 + 1 + 4;
+    CHECK(r.offset == place_of_the_second);
 }
