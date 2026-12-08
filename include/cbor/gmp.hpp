@@ -74,7 +74,7 @@ inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::by
     const std::span<mp_limb_t> limbs = limbs_to_write(number, count_of_limbs);
     const std::size_t bytes_of_the_top_limb = content.size() - (count_of_limbs - 1) * bytes_of_a_limb;
     limbs.back() = limb_of_at_most_its_count_of_bytes_in_network_byte_order(content.first(bytes_of_the_top_limb));
-    std::ranges::copy(content.subspan(bytes_of_the_top_limb) | std::views::chunk(bytes_of_a_limb) | std::views::reverse |
+    std::ranges::copy(chunk<bytes_of_a_limb>(content.subspan(bytes_of_the_top_limb)) | std::views::reverse |
                           std::views::transform([](std::span<const std::byte> bytes_of_one_limb) {
                               return limb_of_at_most_its_count_of_bytes_in_network_byte_order(bytes_of_one_limb);
                           }),

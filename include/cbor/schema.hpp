@@ -928,7 +928,7 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
                                                size_of_the_heads - size_of_the_tag_head_of_a_typed_array>()
                               .begin());
         for (auto [element, bytes] : std::views::zip(
-                 value, out.template subspan<At + size_of_the_heads, size_of_the_bytes>() | std::views::chunk(sizeof(E))))
+                 value, chunk<sizeof(E)>(out.template subspan<At + size_of_the_heads, size_of_the_bytes>())))
             std::ranges::copy(little_endian_bytes_of(element), std::ranges::begin(bytes));
     } else if constexpr (is_a_std_array<T>) {
         constexpr shortest_head head = head_in_shortest_form(major_type::array, std::tuple_size_v<T>);
@@ -1757,7 +1757,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
                 const std::size_t count_of_the_loaded = load_the_first_elements<types_are_checked>(
                     std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front));
                 for (auto [element, bytes] :
-                     std::views::zip(value, content.front | std::views::chunk(size)) | std::views::drop(count_of_the_loaded)) {
+                     std::views::zip(value, chunk<size>(content.front)) | std::views::drop(count_of_the_loaded)) {
                     const std::span<const B> of_the_element{bytes};
                     const std::size_t place_of_the_element =
                         place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
@@ -1770,7 +1770,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         }
     }
 #endif
-    for (auto [element, bytes] : std::views::zip(value, content.front | std::views::chunk(size))) {
+    for (auto [element, bytes] : std::views::zip(value, chunk<size>(content.front))) {
         const std::span<const B> of_the_element{bytes};
         const std::size_t place_of_the_element =
             place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
@@ -1825,7 +1825,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         value.clear();
         std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
         const std::span<const B> of_whole_elements = content.front.first(saturating_mul(std::size_t{count}, sizeof(E)));
-        for (auto bytes_of_a_block : of_whole_elements | std::views::chunk(block.size() * sizeof(E))) {
+        for (auto bytes_of_a_block : chunk<count_of_elements_in_a_block_of_a_typed_array * sizeof(E)>(of_whole_elements)) {
             const std::span<E> elements_of_the_block = std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
             copy_the_elements_from(std::span<const B>{bytes_of_a_block}, elements_of_the_block);
             value.append_range(elements_of_the_block);
@@ -1867,7 +1867,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
         }
     }
-    for (auto [element, bytes] : std::views::zip(value, table.entries | std::views::chunk(size_of_an_offset))) {
+    for (auto [element, bytes] : std::views::zip(value, chunk<size_of_an_offset>(table.entries))) {
         if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                    remaining_at_the_start - next.remaining(), report)) [[unlikely]]
             return {};
@@ -2056,7 +2056,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             split_at_the_items_or_report_the_end(std::move(after_the_head), count, size, encoded, report);
         if (!content.rest) [[unlikely]]
             return {};
-        for (const auto bytes : content.front | std::views::chunk(size)) {
+        for (const auto bytes : chunk<size>(content.front)) {
             const std::span<const B> of_the_element{bytes};
             const std::size_t place_of_the_element =
                 place_of_the_elements +
@@ -2081,7 +2081,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             std::move(at_the_second_count), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        for (const auto bytes : table.entries | std::views::chunk(size_of_an_offset)) {
+        for (const auto bytes : chunk<size_of_an_offset>(table.entries)) {
             if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                        remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
@@ -2119,7 +2119,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         front_and_rest<B> content = split_at_the_items_or_report_the_end(std::move(after_the_head), count, size_of_a_pair, encoded, report);
         if (!content.rest) [[unlikely]]
             return {};
-        for (const auto bytes : content.front | std::views::chunk(size_of_a_pair)) {
+        for (const auto bytes : chunk<size_of_a_pair>(content.front)) {
             const std::span<const B> of_the_pair{bytes};
             const std::span<const B, size_of_a_pair> pair = of_the_pair.template first<size_of_a_pair>();
             const std::size_t place_of_the_pair =
@@ -2146,7 +2146,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             std::move(table.rest), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        for (const auto bytes : table.entries | std::views::chunk(size_of_an_offset)) {
+        for (const auto bytes : chunk<size_of_an_offset>(table.entries)) {
             if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                        remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
@@ -2492,7 +2492,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             put_each_element_in_little_endian(sink, value);
         } else {
             std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
-            for (auto elements_of_a_block : value | std::views::chunk(block.size())) {
+            for (auto elements_of_a_block : chunk<count_of_elements_in_a_block_of_a_typed_array>(value)) {
                 const auto end_of_the_copied = std::ranges::copy(elements_of_a_block, block.begin()).out;
                 const auto count_of_the_copied = static_cast<std::size_t>(std::ranges::distance(block.begin(), end_of_the_copied));
                 put_the_elements(sink, std::span<const E>{block}.first(count_of_the_copied));
@@ -2512,14 +2512,14 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
                         if (value.size() >= least_count_of_elements_of_a_byte_shuffle) {
                             const std::size_t count_of_the_shuffled = shuffle_the_first_elements(room, std::span<const E>{value});
                             for (auto [bytes_of_the_element, element] :
-                                 std::views::zip(room | std::views::chunk(size_of_one), value) | std::views::drop(count_of_the_shuffled))
+                                 std::views::zip(chunk<size_of_one>(room), value) | std::views::drop(count_of_the_shuffled))
                                 store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
                             return;
                         }
                     }
                 }
 #endif
-                for (auto [bytes_of_the_element, element] : std::views::zip(room | std::views::chunk(size_of_one), value))
+                for (auto [bytes_of_the_element, element] : std::views::zip(chunk<size_of_one>(room), value))
                     store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
             } else {
                 for (const auto &element : value)

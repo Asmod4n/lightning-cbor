@@ -1329,12 +1329,21 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     return std::move(content.rest);
 }
 
+template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(R &&whole)
+{
+    using difference = std::ranges::range_difference_t<R>;
+    static_assert(Size > 0 && std::in_range<difference>(Size));
+    auto all = std::views::all(std::forward<R>(whole));
+    return std::views::iota(std::size_t{0}, std::ranges::size(std::views::stride(all, difference{Size}))) |
+           std::views::transform([all](std::size_t i) { return all | std::views::drop(i * Size) | std::views::take(Size); });
+}
+
 // Fills each element from its bytes in little endian. `content` holds at least as many bytes as the elements take.
 template <std::ranges::range R, byte B>
 constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
 {
     using E = std::ranges::range_value_t<R>;
-    for (auto [element, bytes] : std::views::zip(elements, content | std::views::chunk(sizeof(E))))
+    for (auto [element, bytes] : std::views::zip(elements, chunk<sizeof(E)>(content)))
         element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
 }
 
@@ -1432,7 +1441,7 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
         copy_the_elements_from(content.front, std::span<E>{value});
     } else {
-        for (auto [element, bytes] : std::views::zip(value, content.front | std::views::chunk(sizeof(E))))
+        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front)))
             element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
     }
     return std::move(content.rest);
@@ -1484,7 +1493,7 @@ template <byte B, std_array_of_numbers T> constexpr cursor<B> read(cursor<B> at,
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
         copy_the_elements_from(content.front, std::span<E>{value});
     } else {
-        for (auto [element, bytes] : std::views::zip(value, content.front | std::views::chunk(sizeof(E))))
+        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front)))
             element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
     }
     return std::move(content.rest);
@@ -1516,7 +1525,7 @@ template <byte B, deque_or_list_of_numbers T> constexpr cursor<B> read(cursor<B>
     if (!content.rest) [[unlikely]]
         return {};
     value.clear();
-    for (auto bytes : content.front | std::views::chunk(sizeof(E)))
+    for (auto bytes : chunk<sizeof(E)>(content.front))
         value.push_back(element_in_the_order<E, B>(order, std::span<const B>{bytes}.template first<sizeof(E)>()));
     return std::move(content.rest);
 }
