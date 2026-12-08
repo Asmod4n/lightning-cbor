@@ -68,7 +68,7 @@ inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::by
         number = 0;
         return true;
     }
-    const std::size_t count_of_limbs = (content.size() + bytes_of_a_limb - 1) / bytes_of_a_limb;
+    const std::size_t count_of_limbs = content.size() / bytes_of_a_limb + (content.size() % bytes_of_a_limb != 0 ? 1U : 0U);
     if (count_of_limbs > greatest_count_of_limbs_of_an_mpz) [[unlikely]]
         return false;
     const std::span<mp_limb_t> limbs = limbs_to_write(number, count_of_limbs);

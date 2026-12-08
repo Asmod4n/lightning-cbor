@@ -35,10 +35,10 @@ template <class Text> std::byte head_of_a_string_of(std::size_t count)
 // The tests are written for a type T, so that another library for big integers runs them as they are.
 template <class T> struct maker;
 template <> struct maker<mpz_class> {
-    static mpz_class of(std::uint64_t number) { return mpz_class{static_cast<unsigned long>(number)}; }
+    // The decimal text holds every value of 64 bits, also where unsigned long has 32 bits.
+    static mpz_class of(std::uint64_t number) { return mpz_class{std::to_string(number)}; }
     static mpz_class two_to_the_power(unsigned bits) { return mpz_class{1} << bits; }
 };
-static_assert(sizeof(unsigned long) == sizeof(std::uint64_t));
 
 template <class T> T of_128_bits(unsigned_128 number)
 {

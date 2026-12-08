@@ -2524,7 +2524,7 @@ template <byte B, class A> struct growing_sink {
     constexpr std::span<B> room_for(std::size_t count)
     {
         const std::size_t size_before = destination.size();
-        destination.resize(size_before + count);
+        destination.resize(saturating_add(size_before, count));
         return std::span{destination}.subspan(size_before);
     }
 };

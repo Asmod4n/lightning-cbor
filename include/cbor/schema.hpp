@@ -45,7 +45,7 @@ namespace detail
 static_assert(std::numeric_limits<float>::is_iec559 && sizeof(float) == sizeof(std::uint32_t));
 static_assert(std::numeric_limits<double>::is_iec559 && sizeof(double) == sizeof(std::uint64_t));
 static_assert(std::endian::native == std::endian::little || std::endian::native == std::endian::big);
-static_assert(std::numeric_limits<std::size_t>::digits == std::numeric_limits<std::uint64_t>::digits);
+static_assert(std::numeric_limits<std::size_t>::digits >= std::numeric_limits<std::uint32_t>::digits);
 
 template <class T, class... Ts>
 concept one_of = (std::same_as<T, Ts> || ...);
@@ -1824,7 +1824,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     } else {
         value.clear();
         std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
-        const std::span<const B> of_whole_elements = content.front.first(std::size_t{count} * sizeof(E));
+        const std::span<const B> of_whole_elements = content.front.first(saturating_mul(std::size_t{count}, sizeof(E)));
         for (auto bytes_of_a_block : of_whole_elements | std::views::chunk(block.size() * sizeof(E))) {
             const std::span<E> elements_of_the_block = std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
             copy_the_elements_from(std::span<const B>{bytes_of_a_block}, elements_of_the_block);
@@ -2505,7 +2505,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             if constexpr (sink_that_gives_room<S>) {
                 using E = std::ranges::range_value_t<T>;
                 constexpr std::size_t size_of_one = encoded_size_of<E>();
-                const std::span<std::byte> room = sink.room_for(value.size() * size_of_one);
+                const std::span<std::byte> room = sink.room_for(saturating_mul(value.size(), size_of_one));
 #if defined(CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT)
                 if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
                     if !consteval {
@@ -3040,7 +3040,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 elements_are_fixed ? std::uint64_t{size_of_the_heads}
                                    : place_of_the_element<size_of_the_heads_of_an_array_of_dynamic_elements,
                                                           size_of_an_offset>(count);
-            std::size_t end_of_the_reads = place + saturating_cast<std::size_t>(size_before_the_first_element);
+            std::size_t end_of_the_reads = saturating_add(place, saturating_cast<std::size_t>(size_before_the_first_element));
             return read_what_the_segment_selects(
                 count, end_of_the_reads, [&](std::uint64_t before, auto &into) -> decode_result {
                     const std::span<const B> at_the_index =

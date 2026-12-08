@@ -41,7 +41,10 @@ CBOR_DEFINE_TYPE_MEMBERS(other, 2202);
 namespace
 {
 
+// The library writes an integer of 128 bits where the compiler has one, so the value holds one only there.
+#if defined(__SIZEOF_INT128__)
 __extension__ typedef unsigned __int128 unsigned_128;
+#endif
 
 constexpr std::array<std::uint32_t, 3> three_numbers{1, 70000, 4000000000};
 struct every_kind {
@@ -65,7 +68,9 @@ struct every_kind {
     std::chrono::year_month_day day;
     std::chrono::sys_time<std::chrono::nanoseconds> fine;
     std::chrono::milliseconds lap;
+#if defined(__SIZEOF_INT128__)
     unsigned_128 wide;
+#endif
 };
 constexpr every_kind all{
     18446744073709551615U, -70000, 1.5, 100000.0F, true, nullptr, color::blue, "text",
@@ -73,7 +78,10 @@ constexpr every_kind all{
     std::chrono::sys_seconds{std::chrono::seconds{1363896240}},
     std::chrono::year{1980} / std::chrono::month{12} / std::chrono::day{8},
     std::chrono::sys_time<std::chrono::nanoseconds>{std::chrono::nanoseconds{-1}}, std::chrono::milliseconds{-2500},
-    static_cast<unsigned_128>(1) << 64};
+#if defined(__SIZEOF_INT128__)
+    static_cast<unsigned_128>(1) << 64
+#endif
+};
 
 template <class T> constexpr std::vector<std::byte> written_by_encode(const T &value)
 {
