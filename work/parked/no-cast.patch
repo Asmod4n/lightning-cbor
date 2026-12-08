@@ -1,0 +1,644 @@
+diff --git a/include/cbor/core.hpp b/include/cbor/core.hpp
+index c88020d..d0b8716 100644
+--- a/include/cbor/core.hpp
++++ b/include/cbor/core.hpp
+@@ -403,20 +403,6 @@ template <byte B> constexpr std::uint8_t to_uint8(B from) noexcept
+     return static_cast<std::uint8_t>(from);
+ }
+ 
+-#if defined(__clang__)
+-#pragma clang unsafe_buffer_usage begin
+-#endif
+-template <byte To, byte From> constexpr std::span<const To> view_as(std::span<const From> bytes) noexcept
+-{
+-    if constexpr (std::same_as<To, From>)
+-        return bytes;
+-    else
+-        return std::span<const To>{reinterpret_cast<const To *>(bytes.data()), bytes.size()};
+-}
+-#if defined(__clang__)
+-#pragma clang unsafe_buffer_usage end
+-#endif
+-
+ [[noreturn]] inline void throw_invalid_argument(const char *what)
+ {
+ #if defined(__cpp_exceptions)
+@@ -688,19 +674,17 @@ template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at,
+ template <byte B, string T> constexpr void assign_string(T &value, std::span<const B> content)
+ {
+     using element = std::ranges::range_value_t<T>;
+-    if constexpr (holds_a_view<T>) {
+-        value = T{view_as<element>(content)};
++    if constexpr (holds_a_view<T> && std::same_as<element, B>) {
++        value = T{content};
++    } else if constexpr (holds_a_view<T> && std::same_as<element, std::byte>) {
++        value = std::as_bytes(content);
++    } else if constexpr (holds_a_view<T>) {
++        static_assert(false, "cbor: a std::string_view is a view of input of char only, because C++ has no checked form "
++                             "from another byte type to char: read a std::string, or give the input as char");
+     } else if constexpr (std::same_as<element, B>) {
+         value.assign(content.begin(), content.end());
+-    } else if constexpr (!byte<element>) {
+-        value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+     } else {
+-        if consteval {
+-            value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+-        } else {
+-            const std::span<const element> same_bytes = view_as<element>(content);
+-            value.assign(same_bytes.begin(), same_bytes.end());
+-        }
++        value.assign_range(content | std::views::transform([](B from) { return static_cast<element>(from); }));
+     }
+ }
+ 
+@@ -1414,16 +1398,15 @@ template <byte B, class A> struct growing_sink {
+ // flush() before it reads the std::vector.
+ inline constexpr std::size_t size_of_the_block_of_a_sink = 256;
+ 
+-// Copies bytes of one byte type to the start of bytes of another: one copy of the whole at run time, and one
+-// cast for each byte where the compiler evaluates it.
+ template <byte To, byte From> constexpr void copy_as(std::span<const From> from, std::span<To> to) noexcept
+ {
+     if consteval {
+         std::ranges::transform(from, to.begin(), [](From one) { return static_cast<To>(one); });
+     } else {
+-        std::ranges::copy(view_as<To>(from), to.begin());
++        std::ranges::copy(std::as_bytes(from), std::as_writable_bytes(to).begin());
+     }
+ }
++
+ template <byte B, class A> struct blocked_sink {
+     std::vector<B, A> &destination;
+     std::array<B, size_of_the_block_of_a_sink> block{};
+diff --git a/include/cbor/schema.hpp b/include/cbor/schema.hpp
+index 8df64f6..0c9cda9 100644
+--- a/include/cbor/schema.hpp
++++ b/include/cbor/schema.hpp
+@@ -326,7 +326,7 @@ constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> e
+         one_by_one();
+     } else {
+         if constexpr (std::endian::native == std::endian::little)
+-            std::ranges::copy(view_as<std::byte>(content.first(elements.size_bytes())),
++            std::ranges::copy(std::as_bytes(content.first(elements.size_bytes())),
+                               std::as_writable_bytes(elements).begin());
+         else
+             one_by_one();
+diff --git a/test/appendix_a.hpp b/test/appendix_a.hpp
+index ba137bd..50a6c4e 100644
+--- a/test/appendix_a.hpp
++++ b/test/appendix_a.hpp
+@@ -14,6 +14,16 @@ struct example {
+     std::vector<std::byte> encoded;
+ };
+ 
++// A std::string_view is a view of input of char only. A test that reads a view of a text from an example
++// takes the bytes of the example as char.
++inline std::vector<char> as_chars(const std::vector<std::byte> &encoded)
++{
++    std::vector<char> chars;
++    for (const std::byte one : encoded)
++        chars.push_back(std::to_integer<char>(one));
++    return chars;
++}
++
+ inline std::string trimmed(const std::string &cell)
+ {
+     const auto first = cell.find_first_not_of(' ');
+diff --git a/test/container.cpp b/test/container.cpp
+index 529652f..4aafafb 100644
+--- a/test/container.cpp
++++ b/test/container.cpp
+@@ -47,8 +47,9 @@ TEST_CASE("decode reads the maps of texts of RFC 8949 Appendix A")
+             continue;
+         ++rows;
+         CAPTURE(d);
++        const std::vector<char> chars = as_chars(row.encoded);
+         std::map<std::string_view, std::string_view> value;
+-        auto r = cbor::structs::decode(row.encoded, value);
++        auto r = cbor::structs::decode(chars, value);
+         CHECK(r);
+         CHECK(r.offset == row.encoded.size());
+         std::string walked = "{";
+diff --git a/test/interop.cpp b/test/interop.cpp
+index 124f986..71019ca 100644
+--- a/test/interop.cpp
++++ b/test/interop.cpp
+@@ -486,8 +486,9 @@ TEST_CASE("cbor::structs reads self-described CBOR that another library wrote")
+         CHECK(read == value);
+ 
+         // The view of a text points behind the tag into the same bytes.
+-        std::vector<std::byte> text = tagged;
+-        text.resize(tags * tag.size());
++        std::vector<char> text;
++        for (const std::byte one : std::span{tagged}.first(tags * tag.size()))
++            text.push_back(std::to_integer<char>(one));
+         cbor::structs::encode(text, std::string_view{"self-described"});
+         std::string_view view;
+         auto of_the_text = cbor::structs::decode(text, view);
+diff --git a/test/path.cpp b/test/path.cpp
+index 1efe393..648a3b8 100644
+--- a/test/path.cpp
++++ b/test/path.cpp
+@@ -58,7 +58,7 @@ const example &the_example(std::string_view diagnostic)
+ TEST_CASE("a path reads one item of the nested examples of RFC 8949 Appendix A")
+ {
+     std::uint64_t number = 0;
+-    std::string_view text;
++    std::string text;
+ 
+     const example &nested_arrays = the_example("[1, [2, 3], [4, 5]]");
+     auto first = cbor::at_path<"$[0]">(nested_arrays.encoded, number);
+@@ -133,8 +133,9 @@ TEST_CASE("a path that does not reach an item gives the kind and the place of th
+     }
+     SUBCASE("an item of another type than the value takes")
+     {
++        const std::vector<char> chars = as_chars(map_with_an_array.encoded);
+         std::string_view text = "set before the call";
+-        auto r = cbor::at_path<"$.a">(map_with_an_array.encoded, text);
++        auto r = cbor::at_path<"$.a">(chars, text);
+         CHECK_FALSE(r);
+         CHECK(r.ec == cbor::errc::incorrect_type);
+         CHECK(text.empty());
+diff --git a/test/schema_numbers_and_texts.cpp b/test/schema_numbers_and_texts.cpp
+index 512374d..51adf24 100644
+--- a/test/schema_numbers_and_texts.cpp
++++ b/test/schema_numbers_and_texts.cpp
+@@ -173,7 +173,7 @@ TEST_CASE("an empty text, an empty array and an empty array of texts come back")
+     CHECK(checked == value);
+     CHECK(trusted == value);
+ 
+-    std::string_view note = "kept";
++    std::string note = "kept";
+     auto outside = cbor::schema::at_path<lot, "$.notes[0]">(encoded, note);
+     CHECK_FALSE(outside);
+     CHECK(outside.ec == cbor::errc::path_not_found);
+@@ -205,7 +205,7 @@ TEST_CASE("a member that does not start where the member before it ended is refu
+ 
+     // A read of the one member follows the wrong entry. It must stay inside the bytes: the checked mode finds
+     // no head of a text there, and the trusted mode finds a length that the message does not hold.
+-    std::string_view text = "kept";
++    std::string text = "kept";
+     auto by_path = cbor::schema::at_path<two_texts, "$.second">(encoded, text);
+     auto by_path_trusted = cbor::schema::unverified_at_path<two_texts, "$.second">(encoded, text);
+     CHECK_FALSE(by_path);
+diff --git a/test/schema_wildcard.cpp b/test/schema_wildcard.cpp
+index 25f655d..66e7611 100644
+--- a/test/schema_wildcard.cpp
++++ b/test/schema_wildcard.cpp
+@@ -145,12 +145,15 @@ TEST_CASE("a walk of cbor::schema gives the members of each element of every kin
+         encoded, [&](std::uint16_t diameter) { of_the_last_car.push_back(diameter); }, -1);
+     REQUIRE(with_an_index);
+     CHECK(of_the_last_car == std::vector<std::uint16_t>{19, 20, 21});
++    // A text comes as a std::string_view, and that is a view of input of char only.
++    std::vector<char> chars;
++    cbor::schema::encode(chars, a_lot);
+     std::vector<std::string_view> names;
+-    auto of_names = cbor::schema::at_path<lot, "$.names[*]">(encoded, [&](std::string_view name) { names.push_back(name); });
++    auto of_names = cbor::schema::at_path<lot, "$.names[*]">(chars, [&](std::string_view name) { names.push_back(name); });
+     REQUIRE(of_names);
+     CHECK(names == std::vector<std::string_view>{"first name", "", "third"});
+     std::vector<std::string> makes;
+-    auto of_makes = cbor::schema::at_path<lot, "$.cars[*].make">(encoded, [&](std::string_view make) { makes.emplace_back(make); });
++    auto of_makes = cbor::schema::at_path<lot, "$.cars[*].make">(chars, [&](std::string_view make) { makes.emplace_back(make); });
+     REQUIRE(of_makes);
+     CHECK(makes == std::vector<std::string>{"alpha", "be", "gamma, the long one", "d"});
+     std::vector<car> whole_cars;
+@@ -257,7 +260,7 @@ TEST_CASE("a member of an element that starts inside the fixed part of its eleme
+     car first{};
+     auto of_the_first = cbor::schema::at_path<lot, "$.cars[0]">(encoded, first);
+     REQUIRE(of_the_first);
+-    std::string_view make;
++    std::string make;
+     auto of_the_make = cbor::schema::at_path<lot, "$.cars[0].make">(encoded, make);
+     REQUIRE(of_the_make);
+     // The offset of the text counts from the first byte of the car. Its entry is the first place in the car
+@@ -268,8 +271,11 @@ TEST_CASE("a member of an element that starts inside the fixed part of its eleme
+         of_the_first.offset + static_cast<std::size_t>(std::ranges::distance(the_car.begin(), std::ranges::search(the_car, entry).begin()));
+     for (const std::uint32_t offset : {std::uint32_t{0}, std::uint32_t{4}}) {
+         std::ranges::copy(an_entry_with(offset), std::span{encoded}.subspan(place_of_the_entry).begin());
++        std::vector<char> chars;
++        for (const std::byte one : encoded)
++            chars.push_back(std::to_integer<char>(one));
+         std::size_t calls = 0;
+-        auto r = cbor::schema::at_path<lot, "$.cars[*].make">(encoded, [&](std::string_view) { ++calls; });
++        auto r = cbor::schema::at_path<lot, "$.cars[*].make">(chars, [&](std::string_view) { ++calls; });
+         CHECK(r.ec == cbor::errc::incorrect_type);
+         CHECK(r.offset == place_of_the_entry);
+         CHECK(calls == 0);
+diff --git a/test/string.cpp b/test/string.cpp
+index 611a12a..d7ad961 100644
+--- a/test/string.cpp
++++ b/test/string.cpp
+@@ -84,8 +84,9 @@ TEST_CASE("decode reads each text string of RFC 8949 Appendix A that has no esca
+         auto copy = cbor::structs::decode(row.encoded, copied);
+         CHECK(copy);
+         CHECK(copied == expected);
++        const std::vector<char> chars = as_chars(row.encoded);
+         std::string_view viewed;
+-        auto view = cbor::structs::decode(row.encoded, viewed);
++        auto view = cbor::structs::decode(chars, viewed);
+         CHECK(view);
+         CHECK(viewed == expected);
+         CHECK(view.offset == row.encoded.size());
+diff --git a/test/structure.cpp b/test/structure.cpp
+index 86aab56..0e3ae41 100644
+--- a/test/structure.cpp
++++ b/test/structure.cpp
+@@ -96,16 +96,16 @@ TEST_CASE("a struct reads and writes the map of five texts of RFC 8949 Appendix
+ {
+     const example &row = the_example(map_of_five);
+     five_texts value{};
+-    auto r = cbor::structs::decode(row.encoded, value);
++    auto r = cbor::structs::decode(as_chars(row.encoded), value);
+     CHECK(r);
+     CHECK(r.offset == row.encoded.size());
+     CHECK(value.a == "A");
+     CHECK(value.c == "C");
+     CHECK(value.e == "E");
+ 
+-    std::vector<std::byte> written;
++    std::vector<char> written;
+     cbor::structs::encode(written, value);
+-    CHECK(written == row.encoded);
++    CHECK(written == as_chars(row.encoded));
+ }
+ 
+ // The declaration says what a read does with a key that no member has, with a member that no key has, and
+@@ -117,14 +117,14 @@ TEST_CASE("a struct ignores an unknown key and refuses a missing and a repeated
+     SUBCASE("a key that no member has is skipped")
+     {
+         only_c value{};
+-        auto r = cbor::structs::decode(row.encoded, value);
++        auto r = cbor::structs::decode(as_chars(row.encoded), value);
+         CHECK(r);
+         CHECK(value.c == "C");
+     }
+     SUBCASE("a member that no key has is an error at the map")
+     {
+         with_a_key_that_is_missing value{"set before the call", "set before the call"};
+-        auto r = cbor::structs::decode(row.encoded, value);
++        auto r = cbor::structs::decode(as_chars(row.encoded), value);
+         CHECK_FALSE(r);
+         CHECK(r.ec == cbor::errc::key_not_found);
+         CHECK(r.offset == 0);
+@@ -132,7 +132,7 @@ TEST_CASE("a struct ignores an unknown key and refuses a missing and a repeated
+     }
+     SUBCASE("a key that comes twice is an error at the second key")
+     {
+-        std::vector<std::byte> twice;
++        std::vector<char> twice;
+         cbor::structs::encode(twice, std::map<std::string_view, std::string_view>{{"c", "C"}, {"d", "D"}});
+         // Each pair is four bytes: a head and one byte for the key and for the value. The second pair
+         // becomes a copy of the first, so the head still says two pairs.
+@@ -150,7 +150,7 @@ TEST_CASE("a struct ignores an unknown key and refuses a missing and a repeated
+     {
+         const example &b_is_an_array = the_example("{\"a\": 1, \"b\": [2, 3]}");
+         b_is_a_text value{};
+-        auto r = cbor::structs::decode(b_is_an_array.encoded, value);
++        auto r = cbor::structs::decode(as_chars(b_is_an_array.encoded), value);
+         CHECK_FALSE(r);
+         CHECK(r.ec == cbor::errc::incorrect_type);
+         // The array is the last item: its head and two integers of one byte.
+@@ -165,9 +165,9 @@ TEST_CASE("an optional member may be absent and is not written when it is empty"
+     car without_a_note = with_a_note;
+     without_a_note.note.reset();
+ 
+-    std::vector<std::byte> longer;
++    std::vector<char> longer;
+     cbor::structs::encode(longer, with_a_note);
+-    std::vector<std::byte> shorter;
++    std::vector<char> shorter;
+     cbor::structs::encode(shorter, without_a_note);
+     CHECK(shorter.size() < longer.size());
+ 
+@@ -186,11 +186,11 @@ TEST_CASE("a path reads a struct and reaches a member of a written struct")
+ {
+     const example &row = the_example("[\"a\", {\"b\": \"c\"}]");
+     b_is_a_text inner{};
+-    auto whole = cbor::at_path<"$[1]">(row.encoded, inner);
++    auto whole = cbor::at_path<"$[1]">(as_chars(row.encoded), inner);
+     CHECK(whole);
+     CHECK(inner.b == "c");
+ 
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, car{"a car", {1600, "petrol", true}, std::nullopt, {"red", "fast"}});
+     std::uint32_t cc = 0;
+     auto member = cbor::at_path<"$.motor.cc">(encoded, cc);
+@@ -252,7 +252,7 @@ using a_tag_around_a_tag = cbor::tagged_item<40001, cbor::tagged_item<40000, std
+ // the read of a cbor::tagged_item of that plain struct is not allowed, so the map is read as a std::map.
+ TEST_CASE("a struct that names a tag is written as the tag and then its map, in each way of naming")
+ {
+-    std::vector<std::byte> from_outside, by_member, plain;
++    std::vector<char> from_outside, by_member, plain;
+     cbor::structs::encode(from_outside, their::point{3, -4});
+     cbor::structs::encode(by_member, point_with_a_member_tag{3, -4});
+     cbor::structs::encode(plain, point_with_no_tag{3, -4});
+@@ -278,7 +278,7 @@ TEST_CASE("a struct that names a tag is written as the tag and then its map, in
+ // does not name, each at the first byte, and the value holds T{} then.
+ TEST_CASE("a struct refuses the bytes of another tag, of no tag, and a tag that it does not name")
+ {
+-    std::vector<std::byte> tagged, with_another_tag, plain;
++    std::vector<char> tagged, with_another_tag, plain;
+     cbor::structs::encode(tagged, their::point{3, -4});
+     cbor::structs::encode(with_another_tag, point_with_another_tag{3, -4});
+     cbor::structs::encode(plain, point_with_no_tag{3, -4});
+@@ -310,7 +310,7 @@ TEST_CASE("a struct refuses the bytes of another tag, of no tag, and a tag that
+ TEST_CASE("a tagged struct comes back from inside a struct, a vector, a map and an optional")
+ {
+     const shape value{{1, -2}, {{3, 4}, {5, 6}}, {{"a", {7, 8}}, {"b", {9, 10}}}, their::point{11, 12}};
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, value);
+     shape back{};
+     auto r = cbor::structs::decode(encoded, back);
+@@ -329,7 +329,7 @@ TEST_CASE("a tagged struct comes back from inside a struct, a vector, a map and
+     }
+ 
+     std::vector<their::point> points{{1, 2}, {3, 4}};
+-    std::vector<std::byte> of_points, of_other_points;
++    std::vector<char> of_points, of_other_points;
+     cbor::structs::encode(of_points, points);
+     cbor::structs::encode(of_other_points, std::vector<point_with_another_tag>{{1, 2}, {3, 4}});
+     auto wrong = cbor::structs::decode(of_other_points, points);
+@@ -344,7 +344,7 @@ TEST_CASE("a tagged struct comes back from inside a struct, a vector, a map and
+ // the content of another one (RFC 8949, section 3.4).
+ TEST_CASE("a tagged item comes back, also around another tagged item, and refuses another tag number")
+ {
+-    std::vector<std::byte> encoded, plain;
++    std::vector<char> encoded, plain;
+     cbor::structs::encode(encoded, a_tagged_number{513});
+     cbor::structs::encode(plain, std::uint16_t{513});
+     // Tag 40000 has a head of three bytes.
+@@ -386,7 +386,7 @@ TEST_CASE("a tagged item comes back, also around another tagged item, and refuse
+ TEST_CASE("a path reaches a member behind the tag of a struct")
+ {
+     const shape value{{1, -2}, {{3, 4}, {5, 6}}, {{"a", {7, 8}}}, std::nullopt};
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, value);
+     std::int32_t y = 0;
+     auto member = cbor::at_path<"$.corners[1].y">(encoded, y);
+@@ -406,7 +406,7 @@ TEST_CASE("a path reaches a member behind the tag of a struct")
+ // is such a value.
+ TEST_CASE("an owning value holds a tagged struct")
+ {
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, shape{{1, -2}, {}, {}, std::nullopt});
+     cbor::owning<shape> value;
+     auto r = cbor::structs::decode(std::move(encoded), value);
+@@ -422,7 +422,7 @@ namespace
+ // the bytes, so no cut reads outside of them.
+ template <class T> constexpr bool it_comes_back_and_every_cut_fails(const T &value)
+ {
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, value);
+     T decoded{};
+     auto r = cbor::structs::decode(encoded, decoded);
+@@ -430,7 +430,7 @@ template <class T> constexpr bool it_comes_back_and_every_cut_fails(const T &val
+         return false;
+     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+         T cut = value;
+-        auto failed = cbor::structs::decode(std::span<const std::byte>{encoded}.first(kept), cut);
++        auto failed = cbor::structs::decode(std::span<const char>{encoded}.first(kept), cut);
+         if (failed || failed.ec != cbor::errc::unexpected_end || failed.offset != kept || cut != T{})
+             return false;
+     }
+@@ -456,7 +456,7 @@ struct texts_and_optionals {
+     std::string copied;
+     std::optional<std::string> full;
+     std::optional<std::uint32_t> empty;
+-    std::vector<std::byte> bytes;
++    std::vector<char> bytes;
+     constexpr bool operator==(const texts_and_optionals &) const = default;
+ };
+ struct views {
+@@ -524,7 +524,7 @@ bool views_come_back_and_every_cut_fails()
+ {
+     const std::array<std::byte, 3> some_bytes{std::byte{1}, std::byte{2}, std::byte{3}};
+     const views value{"a view", some_bytes};
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, value);
+     views decoded{};
+     auto r = cbor::structs::decode(encoded, decoded);
+@@ -532,7 +532,7 @@ bool views_come_back_and_every_cut_fails()
+         return false;
+     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+         views cut = value;
+-        const std::span<const std::byte> the_cut_bytes = std::span<const std::byte>{encoded}.first(kept);
++        const std::span<const char> the_cut_bytes = std::span<const char>{encoded}.first(kept);
+         auto failed = cbor::structs::decode(the_cut_bytes, cut);
+         if (failed || failed.ec != cbor::errc::unexpected_end || failed.offset != kept || !cut.text.empty() ||
+             !cut.bytes.empty())
+@@ -561,7 +561,7 @@ TEST_CASE("a struct with a map of structs and larger values come back, and every
+     // bytes of length; that text is cut inside its head and near its end, not at each of its bytes.
+     CHECK(it_comes_back_and_every_cut_fails(std::vector<inner_with_a_tag>(300, inner_with_a_tag{7, {{"many"}}})));
+     const std::string long_text(70000, 'y');
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, long_text);
+     std::string back;
+     auto r = cbor::structs::decode(encoded, back);
+@@ -569,7 +569,7 @@ TEST_CASE("a struct with a map of structs and larger values come back, and every
+     CHECK(back == long_text);
+     for (const std::size_t kept : {std::size_t{0}, std::size_t{1}, std::size_t{4}, std::size_t{5}, encoded.size() - 1}) {
+         std::string cut = "kept";
+-        auto failed = cbor::structs::decode(std::span<const std::byte>{encoded}.first(kept), cut);
++        auto failed = cbor::structs::decode(std::span<const char>{encoded}.first(kept), cut);
+         CHECK_FALSE(failed);
+         CHECK(failed.ec == cbor::errc::unexpected_end);
+         CHECK(failed.offset == kept);
+@@ -590,7 +590,7 @@ TEST_CASE("a count that claims more items than the bytes hold is an unexpected e
+     const std::size_t size_of_the_head = 5;
+     SUBCASE("in an array of texts")
+     {
+-        std::vector<std::byte> encoded;
++        std::vector<char> encoded;
+         cbor::structs::encode(encoded, std::vector<std::string>(count, "a"));
+         encoded.resize(size_of_the_head + 3 * 2);
+         std::vector<std::string> value{"kept"};
+@@ -605,7 +605,7 @@ TEST_CASE("a count that claims more items than the bytes hold is an unexpected e
+         std::map<std::string, std::uint8_t> pairs;
+         for (std::size_t i = 0; i < count; ++i)
+             pairs.emplace(std::to_string(i), std::uint8_t{1});
+-        std::vector<std::byte> encoded;
++        std::vector<char> encoded;
+         cbor::structs::encode(encoded, pairs);
+         // The first three keys in the order of the map are "0", "1" and "10": two texts of one byte, one of two.
+         encoded.resize(size_of_the_head + 3 + 3 + 4);
+@@ -630,19 +630,19 @@ namespace
+ 
+ // One item as the encode of cbor::structs writes it, appended to a message. A map is built here from its
+ // head and from keys and values that are encoded one by one, so that one map holds keys of many types.
+-template <class T> void append_the_item(std::vector<std::byte> &message, const T &item)
++template <class T> void append_the_item(std::vector<char> &message, const T &item)
+ {
+     cbor::structs::encode(message, item);
+ }
+ 
+ // The head of a map of `pairs` pairs, as the encode of a map of that many pairs starts. A map of up to 23
+ // pairs has a head of one byte (RFC 8949, section 3).
+-std::vector<std::byte> the_head_of_a_map_of(std::size_t pairs)
++std::vector<char> the_head_of_a_map_of(std::size_t pairs)
+ {
+     std::map<std::string, std::uint8_t> of_that_size;
+     for (std::size_t i = 0; i < pairs; ++i)
+         of_that_size.emplace(std::to_string(i), std::uint8_t{0});
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, of_that_size);
+     const std::size_t size_of_the_head = pairs < 24 ? 1 : 5;
+     encoded.resize(size_of_the_head);
+@@ -650,9 +650,9 @@ std::vector<std::byte> the_head_of_a_map_of(std::size_t pairs)
+ }
+ 
+ // A map with a key of each type that is no text, and then the key "b". The values are numbers of one byte.
+-std::vector<std::byte> a_map_with_keys_of_every_type()
++std::vector<char> a_map_with_keys_of_every_type()
+ {
+-    std::vector<std::byte> message = the_head_of_a_map_of(9);
++    std::vector<char> message = the_head_of_a_map_of(9);
+     const auto pair_with_the_key = [&](const auto &key) {
+         append_the_item(message, key);
+         append_the_item(message, std::uint8_t{1});
+@@ -677,27 +677,27 @@ std::vector<std::byte> a_map_with_keys_of_every_type()
+ // the cut, inside a key of any type too.
+ TEST_CASE("a struct passes a key of every type that is no text, and every cut of such a map fails")
+ {
+-    const std::vector<std::byte> encoded = a_map_with_keys_of_every_type();
++    const std::vector<char> encoded = a_map_with_keys_of_every_type();
+     b_is_a_text value{};
+     auto r = cbor::structs::decode(encoded, value);
+     REQUIRE(r);
+     CHECK(r.offset == encoded.size());
+     CHECK(value.b == "c");
+ 
+-    std::string_view by_path;
++    std::string by_path;
+     auto found = cbor::at_path<"$.b">(encoded, by_path);
+     CHECK(found);
+     CHECK(by_path == "c");
+ 
+     for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
+-        const std::span<const std::byte> the_cut_bytes = std::span<const std::byte>{encoded}.first(kept);
++        const std::span<const char> the_cut_bytes = std::span<const char>{encoded}.first(kept);
+         b_is_a_text cut{"kept"};
+         auto failed = cbor::structs::decode(the_cut_bytes, cut);
+         CHECK_FALSE(failed);
+         CHECK(failed.ec == cbor::errc::unexpected_end);
+         CHECK(failed.offset == kept);
+         CHECK(cut.b.empty());
+-        std::string_view cut_by_path = "kept";
++        std::string cut_by_path = "kept";
+         auto not_found = cbor::at_path<"$.b">(the_cut_bytes, cut_by_path);
+         CHECK_FALSE(not_found);
+         CHECK(not_found.ec == cbor::errc::unexpected_end);
+@@ -710,11 +710,11 @@ TEST_CASE("a struct passes a key of every type that is no text, and every cut of
+ TEST_CASE("a key that claims more items than the bytes hold is an unexpected end")
+ {
+     for (const bool the_key_is_a_map : {true, false}) {
+-        std::vector<std::byte> encoded = the_head_of_a_map_of(1);
++        std::vector<char> encoded = the_head_of_a_map_of(1);
+         if (the_key_is_a_map) {
+             encoded.append_range(the_head_of_a_map_of(70000));
+         } else {
+-            std::vector<std::byte> an_array;
++            std::vector<char> an_array;
+             cbor::structs::encode(an_array, std::vector<std::string>(70000));
+             // The head of an array of 70000 elements has five bytes.
+             encoded.append_range(std::span{an_array}.first(5));
+@@ -733,15 +733,15 @@ TEST_CASE("a key that claims more items than the bytes hold is an unexpected end
+ TEST_CASE("encode into a span of each size that is too small writes nothing behind it")
+ {
+     const car value{"a car", {1600, "petrol", true}, "a note", {"red", "fast"}};
+-    std::vector<std::byte> whole;
++    std::vector<char> whole;
+     cbor::structs::encode(whole, value);
+     for (std::size_t size = 0; size < whole.size(); ++size) {
+-        std::vector<std::byte> destination(size);
++        std::vector<char> destination(size);
+         auto refused = cbor::structs::encode(std::span{destination}, value);
+         CHECK_FALSE(refused);
+         CHECK(refused.ec == cbor::errc::output_too_small);
+     }
+-    std::vector<std::byte> exact(whole.size());
++    std::vector<char> exact(whole.size());
+     auto written = cbor::structs::encode(std::span{exact}, value);
+     CHECK(written);
+     CHECK(written.size == whole.size());
+@@ -754,7 +754,7 @@ TEST_CASE("decode reads the first item of several and says where it ends")
+ {
+     const car first{"one", {1000, "petrol", false}, std::nullopt, {}};
+     const car second{"two", {2000, "diesel", true}, "note", {"x"}};
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, first);
+     const std::size_t size_of_the_first = encoded.size();
+     cbor::structs::encode(encoded, second);
+@@ -765,7 +765,7 @@ TEST_CASE("decode reads the first item of several and says where it ends")
+     REQUIRE(a);
+     CHECK(a.offset == size_of_the_first);
+     CHECK(value == first);
+-    auto b = cbor::structs::decode(std::span<const std::byte>{encoded}.subspan(a.offset), value);
++    auto b = cbor::structs::decode(std::span<const char>{encoded}.subspan(a.offset), value);
+     REQUIRE(b);
+     CHECK(a.offset + b.offset == size_of_both);
+     CHECK(value == second);
+diff --git a/test/variant.cpp b/test/variant.cpp
+index 976971a..f0c6ef4 100644
+--- a/test/variant.cpp
++++ b/test/variant.cpp
+@@ -146,7 +146,7 @@ TEST_CASE("a variant nests in a struct, a vector, a map and an optional")
+     REQUIRE(by_index);
+     CHECK(second_of_the_others == pet{snail{2}});
+     // A path goes through the tag into a member of the alternative, as it goes through the tag of a struct.
+-    std::string_view name;
++    std::string name;
+     auto into_the_alternative = cbor::at_path<"$.first.name">(bytes, name);
+     REQUIRE(into_the_alternative);
+     CHECK(name == "rex");
+diff --git a/test/wildcard.cpp b/test/wildcard.cpp
+index 789c4c6..e19c19c 100644
+--- a/test/wildcard.cpp
++++ b/test/wildcard.cpp
+@@ -70,7 +70,7 @@ struct inner {
+ // A function object that counts its calls: the walk must leave it as it is after an error.
+ struct counts_the_texts {
+     std::size_t calls = 0;
+-    void operator()(std::string_view) { ++calls; }
++    void operator()(const std::string &) { ++calls; }
+ };
+ 
+ }
+@@ -152,14 +152,15 @@ TEST_CASE("a walk nests selectors, takes an index of the call and gives a view")
+     auto r = cbor::at_path<"$[{}][*]">(encoded, [&](const std::string &text) { of_the_last_row.push_back(text); }, -1);
+     REQUIRE(r);
+     CHECK(of_the_last_row == texts{"c", "d", "e"});
++    std::vector<char> chars;
++    cbor::structs::encode(chars, rows);
+     std::vector<std::string_view> views;
+-    auto viewed = cbor::at_path<"$[2][*]">(encoded, [&](std::string_view text) { views.push_back(text); });
++    auto viewed = cbor::at_path<"$[2][*]">(chars, [&](std::string_view text) { views.push_back(text); });
+     REQUIRE(viewed);
+     REQUIRE(views.size() == 3);
+     CHECK(views.front() == "c");
+-    const std::span<const std::byte> all{encoded};
+-    CHECK(static_cast<const void *>(views.front().data()) > static_cast<const void *>(all.data()));
+-    CHECK(static_cast<const void *>(views.back().data()) <= static_cast<const void *>(&all.back()));
++    CHECK(views.front().data() > chars.data());
++    CHECK(views.back().data() <= &chars.back());
+     std::vector<texts> whole_rows;
+     auto of_rows = cbor::at_path<"$[*]">(encoded, [&](const texts &row) { whole_rows.push_back(row); });
+     REQUIRE(of_rows);
+@@ -275,7 +276,7 @@ TEST_CASE("the walk passes nested elements and tags before the array")
+ // What the function throws reaches the caller of at_path.
+ TEST_CASE("an exception of the function leaves the walk")
+ {
+-    std::vector<std::byte> encoded;
++    std::vector<char> encoded;
+     cbor::structs::encode(encoded, texts{"a", "b", "c"});
+     std::size_t calls = 0;
+     const auto throws_at_the_second = [&](std::string_view) {

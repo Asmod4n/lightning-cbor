@@ -1,0 +1,48 @@
+diff --git a/include/cbor/schema.hpp b/include/cbor/schema.hpp
+index 0ea8d58..ec53319 100644
+--- a/include/cbor/schema.hpp
++++ b/include/cbor/schema.hpp
+@@ -2273,11 +2273,19 @@ namespace schema
+ template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
+ constexpr encode_result encode(std::span<B, N> destination, const T &value)
+ {
+-    detail::fixed_sink<B> sink{destination};
+-    sink.put(detail::encoded(value));
+-    if (sink.is_too_small) [[unlikely]]
+-        return {0, errc::output_too_small};
+-    return {sink.size, errc{}};
++    if constexpr (std::same_as<B, std::byte>) {
++        constexpr std::size_t size = detail::encoded_size_of<T>();
++        if (destination.size() < size) [[unlikely]]
++            return {0, errc::output_too_small};
++        detail::store<T, 0>(destination.template first<size>(), value);
++        return {size, errc{}};
++    } else {
++        detail::fixed_sink<B> sink{destination};
++        sink.put(detail::encoded(value));
++        if (sink.is_too_small) [[unlikely]]
++            return {0, errc::output_too_small};
++        return {sink.size, errc{}};
++    }
+ }
+ 
+ /// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
+@@ -2285,8 +2293,16 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
+ template <byte B, class A, detail::schema_struct_of_fixed_size T>
+ constexpr void encode(std::vector<B, A> &destination, const T &value)
+ {
+-    detail::growing_sink<B, A> sink{destination};
+-    sink.put(detail::encoded(value));
++    if constexpr (std::same_as<B, std::byte>) {
++        constexpr std::size_t size = detail::encoded_size_of<T>();
++        detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
++        detail::growing_sink<B, A> sink{destination};
++        detail::store<T, 0>(sink.room_for(size).template first<size>(), value);
++        guard.is_kept = true;
++    } else {
++        detail::growing_sink<B, A> sink{destination};
++        sink.put(detail::encoded(value));
++    }
+ }
+ 
+ /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It

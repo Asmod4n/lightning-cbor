@@ -1,0 +1,188 @@
+From 8b8496eb9fafb47b2dcb860668517c011260dc15 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 01:10:21 +0000
+Subject: [PATCH] Give two more checks one function each
+
+read_the_head_that_the_type_takes serves the seven reads of plain CBOR that
+read a head and ask whether the type takes it.
+throw_an_invalid_argument_for_what_the_sink_found replaces four copies of the
+tests of the flags of a sink in cbor::structs and cbor::schema.
+---
+ include/cbor/core.hpp    | 46 ++++++++++++++++++++++++++++------------
+ include/cbor/schema.hpp  | 10 ++-------
+ include/cbor/structs.hpp | 14 ++----------
+ 3 files changed, 36 insertions(+), 34 deletions(-)
+
+diff --git a/include/cbor/core.hpp b/include/cbor/core.hpp
+index 3fde9a7..23c38a8 100644
+--- a/include/cbor/core.hpp
++++ b/include/cbor/core.hpp
+@@ -468,6 +468,16 @@ inline constexpr const char *text_is_not_utf8 = "cbor: a std::u8string holds a t
+ inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
+ inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
+ 
++template <class S> constexpr void throw_an_invalid_argument_for_what_the_sink_found(const S &sink)
++{
++    if (sink.has_invalid_utf8) [[unlikely]]
++        throw_invalid_argument(text_is_not_utf8);
++    if (sink.has_a_date_that_is_no_date) [[unlikely]]
++        throw_invalid_argument(date_is_not_valid);
++    if (sink.has_a_variant_with_no_value) [[unlikely]]
++        throw_invalid_argument(variant_holds_no_value);
++}
++
+ #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
+ using std::saturating_add;
+ using std::saturating_cast;
+@@ -616,12 +626,20 @@ template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value
+     return next;
+ }
+ 
+-template <byte B, boolean T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
++template <class T, byte B> constexpr cursor<B> read_the_head_that_the_type_takes(cursor<B> at, head &found) noexcept
+ {
+-    head found{};
+     cursor<B> next = read_head(std::move(at), found);
+     if (!next || !takes<T>(found)) [[unlikely]]
+         return {};
++    return next;
++}
++
++template <byte B, boolean T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
++{
++    head found{};
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
++        return {};
+     value = found.information == rfc8949::information_of_true;
+     return next;
+ }
+@@ -629,8 +647,8 @@ template <byte B, boolean T> constexpr cursor<B> read(cursor<B> at, T &value) no
+ template <byte B, null T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+ {
+     head found{};
+-    cursor<B> next = read_head(std::move(at), found);
+-    if (!next || !takes<T>(found)) [[unlikely]]
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
+         return {};
+     value = nullptr;
+     return next;
+@@ -639,8 +657,8 @@ template <byte B, null T> constexpr cursor<B> read(cursor<B> at, T &value) noexc
+ template <byte B, undefined T> constexpr cursor<B> read(cursor<B> at, T &) noexcept
+ {
+     head found{};
+-    cursor<B> next = read_head(std::move(at), found);
+-    if (!next || !takes<T>(found)) [[unlikely]]
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
+         return {};
+     return next;
+ }
+@@ -685,8 +703,8 @@ constexpr bool narrow_with_no_loss(double wide, float &narrow) noexcept
+ template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+ {
+     head found{};
+-    cursor<B> next = read_head(std::move(at), found);
+-    if (!next || !takes<T>(found)) [[unlikely]]
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
+         return {};
+     const double wide = std::bit_cast<double>(bits_of_double_precision(found));
+     if constexpr (std::same_as<T, double>) {
+@@ -773,8 +791,8 @@ template <class R> constexpr bool is_valid_utf8(const R &content) noexcept
+ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+ {
+     head found{};
+-    cursor<B> after_the_head = read_head(std::move(at), found);
+-    if (!after_the_head || !takes<T>(found)) [[unlikely]]
++    cursor<B> after_the_head = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!after_the_head) [[unlikely]]
+         return {};
+     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+     if (!content.rest) [[unlikely]]
+@@ -792,8 +810,8 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
+ {
+     head found{};
+-    cursor<B> next = read_head(std::move(at), found);
+-    if (!next || !takes<T>(found)) [[unlikely]]
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
+         return {};
+     if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+         return {};
+@@ -809,8 +827,8 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
+ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
+ {
+     head found{};
+-    cursor<B> next = read_head(std::move(at), found);
+-    if (!next || !takes<T>(found)) [[unlikely]]
++    cursor<B> next = read_the_head_that_the_type_takes<T>(std::move(at), found);
++    if (!next) [[unlikely]]
+         return {};
+     value.clear();
+     for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
+diff --git a/include/cbor/schema.hpp b/include/cbor/schema.hpp
+index 6326f6b..7e0891b 100644
+--- a/include/cbor/schema.hpp
++++ b/include/cbor/schema.hpp
+@@ -2440,10 +2440,7 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
+     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
+     detail::fixed_sink<B> sink{destination};
+     detail::put_schema(sink, value);
+-    if (sink.has_invalid_utf8) [[unlikely]]
+-        detail::throw_invalid_argument(detail::text_is_not_utf8);
+-    if (sink.has_a_variant_with_no_value) [[unlikely]]
+-        detail::throw_invalid_argument(detail::variant_holds_no_value);
++    detail::throw_an_invalid_argument_for_what_the_sink_found(sink);
+     if (sink.is_too_small) [[unlikely]]
+         return {0, errc::output_too_small};
+     return {sink.size, errc{}};
+@@ -2460,10 +2457,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
+     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
+     detail::growing_sink<B, A> sink{destination};
+     detail::put_schema(sink, value);
+-    if (sink.has_invalid_utf8) [[unlikely]]
+-        detail::throw_invalid_argument(detail::text_is_not_utf8);
+-    if (sink.has_a_variant_with_no_value) [[unlikely]]
+-        detail::throw_invalid_argument(detail::variant_holds_no_value);
++    detail::throw_an_invalid_argument_for_what_the_sink_found(sink);
+     guard.is_kept = true;
+ }
+ 
+diff --git a/include/cbor/structs.hpp b/include/cbor/structs.hpp
+index 02d56ac..13632f5 100644
+--- a/include/cbor/structs.hpp
++++ b/include/cbor/structs.hpp
+@@ -555,12 +555,7 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
+ {
+     detail::fixed_sink<B> sink{destination};
+     detail::append(sink, value);
+-    if (sink.has_invalid_utf8) [[unlikely]]
+-        detail::throw_invalid_argument(detail::text_is_not_utf8);
+-    if (sink.has_a_date_that_is_no_date) [[unlikely]]
+-        detail::throw_invalid_argument(detail::date_is_not_valid);
+-    if (sink.has_a_variant_with_no_value) [[unlikely]]
+-        detail::throw_invalid_argument(detail::variant_holds_no_value);
++    detail::throw_an_invalid_argument_for_what_the_sink_found(sink);
+     if (sink.is_too_small) [[unlikely]]
+         return {0, errc::output_too_small};
+     return {sink.size, errc{}};
+@@ -578,12 +573,7 @@ template <byte B, class A, detail::data_item T> constexpr void encode(std::vecto
+     detail::blocked_sink<B, A> sink{destination};
+     detail::append(sink, value);
+     sink.flush();
+-    if (sink.has_invalid_utf8) [[unlikely]]
+-        detail::throw_invalid_argument(detail::text_is_not_utf8);
+-    if (sink.has_a_date_that_is_no_date) [[unlikely]]
+-        detail::throw_invalid_argument(detail::date_is_not_valid);
+-    if (sink.has_a_variant_with_no_value) [[unlikely]]
+-        detail::throw_invalid_argument(detail::variant_holds_no_value);
++    detail::throw_an_invalid_argument_for_what_the_sink_found(sink);
+     guard.is_kept = true;
+ }
+ 
+-- 
+2.43.0
+
