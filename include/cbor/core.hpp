@@ -1751,6 +1751,14 @@ constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<con
 }
 
 template <byte B, class Report>
+[[gnu::cold, gnu::noinline]] constexpr cursor<B> report_a_reserved_two_byte_encoding_of_a_simple_value(std::size_t place_of_the_head,
+                                                                                                  Report &report) noexcept
+{
+    report(errc::not_well_formed, place_of_the_head);
+    return {};
+}
+
+template <byte B, class Report>
 constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::span<const B> encoded,
                                     Report &report) noexcept
 {
@@ -1772,8 +1780,7 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
         } else if (found.major == major_type::tag) {
             ++pending;
         } else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
-            report(errc::not_well_formed, place_of_the_head);
-            return {};
+            return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(place_of_the_head, report);
         }
         if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
@@ -1800,8 +1807,8 @@ constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, s
         pending = 1;
     else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
         const std::size_t size_of_the_head = rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
-        report(errc::not_well_formed, encoded.size() - at.remaining() - size_of_the_head);
-        return {};
+        return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(encoded.size() - at.remaining() - size_of_the_head,
+                                                                         report);
     }
     if (!at || the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());

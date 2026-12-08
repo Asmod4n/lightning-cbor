@@ -230,7 +230,7 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
             which = index_of_the_member<T>(content.front, indices);
             at = std::move(content.rest);
         } else {
-            at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+            at = skip_data_items(start_at(encoded.subspan(place_of_the_key)), 1, encoded, report);
             if (!at) [[unlikely]]
                 return {};
         }
