@@ -50,3 +50,19 @@ def the_goals():
     db = sqlite3.connect(":memory:")
     db.executescript(git("show", "state:state.sql"))
     return ["goal %d: %s" % row for row in db.execute("SELECT number, text FROM goal ORDER BY number")]
+
+
+def the_state():
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    db.executescript(git("show", "state:state.sql"))
+    return db
+
+
+def the_form(part):
+    """The rules of the owner for one part of the work, as the state holds them: (title, text) of each rule."""
+    return the_state().execute("SELECT title, text FROM form WHERE part = ? ORDER BY number", (part,)).fetchall()
+
+
+def stamp_of_the_form(session):
+    return os.path.join(build_root, "form", session or "no-session")

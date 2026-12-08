@@ -33,6 +33,14 @@ for step in re.split(r"&&|\|\||;|\n", command):
                          "owner a question or the session an error. Write the path out in the command"))
 if re.search(r"--no-verify|\bgit\b.*\b(reset\s+--hard|rebase|filter-branch|commit\s+--amend|push\s+.*--force)\b", command):
     findings.append((owner_decides_and_green_steps_are_saved, "a saved step is not rewritten or thrown away without the owner"))
+sources = r"(include|test|bench|interop)/"
+writes_by_a_script = (re.search(r"\b(sed\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*i|perl\s+-[a-zA-Z]*i)", command) or
+                      (re.search(r"\bpython3?\b", command) and re.search(r"open\([^)]*['\"]w['\"]\)|\.write_text\(", command)))
+if writes_by_a_script and re.search(sources, command):
+    findings.append((owner_decides_and_green_steps_are_saved,
+                     "a script in the shell rewrites source files. The guard of an edit does not see such a change. Change "
+                     "a file with the Edit tool; a rename or a change of many files goes through clangd, clang-tidy or a "
+                     "tool on the AST in the build image, and the session says which tool before the run"))
 if re.search(r"(2|&)>\s*/dev/null", command):
     findings.append((measure_and_say_what_was_checked,
                      "an error that goes to /dev/null is not seen, so the session cannot say what was checked"))
