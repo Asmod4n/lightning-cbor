@@ -1084,6 +1084,7 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         tables.frame[place_on_the_wire] = head_of<bool>();
         tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
         tables.from_which_byte_of_the_wire[place_in_memory] = static_cast<std::uint8_t>(place_on_the_wire);
+        tables.bits_that_memory_keeps[place_in_memory] = byte_of_a_true_bool;
         tables.byte_of_the_wire_that_means_true[place_in_memory] = initial_byte_of_true;
         tables.byte_of_memory_for_true[place_in_memory] = byte_of_a_true_bool;
         tables.has_a_bool = true;
@@ -1380,7 +1381,7 @@ CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::b
     }(std::make_index_sequence<L / sizeof(std::uint64_t)>{});
 }
 
-template <class E, std::size_t L>
+template <bool types_are_checked, class E, std::size_t L>
 CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory,
                                                                   std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
@@ -1392,12 +1393,13 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
         V kept;
         copy_a_table_to_a_vector<L, Piece * L>(kept, tables.bits_that_memory_keeps);
         V is_true{};
-        if constexpr (tables.has_a_bool) {
+        if constexpr (!types_are_checked && tables.has_a_bool) {
             V means_true;
             copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
             V for_true;
             copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
             is_true = (piece == means_true) & for_true;
+            kept &= ~for_true;
         }
         piece &= kept;
         piece |= is_true;
@@ -1431,7 +1433,7 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
             if (!the_wire_has_the_layout_of<E, L>(of_the_element)) [[unlikely]]
                 return i;
         }
-        shuffle_the_bytes_into_one_element<E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
+        shuffle_the_bytes_into_one_element<types_are_checked, E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
     }
     return count;
 }
