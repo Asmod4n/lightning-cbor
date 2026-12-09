@@ -1398,21 +1398,20 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
         V kept;
         copy_a_table_to_a_vector<L, Piece * L>(kept, reads_the_byte_of_true ? tables.bits_that_memory_keeps_where_types_are_not_checked
                                                                            : tables.bits_that_memory_keeps);
-        V is_true{};
-        if constexpr (reads_the_byte_of_true) {
-            V means_true;
-            copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
-            V for_true;
-            copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
-            is_true = (piece == means_true) & for_true;
-        }
+        const V on_the_wire = piece;
         piece &= kept;
-        piece |= is_true;
         if constexpr (tables.has_a_signed_integer) {
             V heads{};
             take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(heads, wire);
             using U = typename vector_of_unsigned_bytes<L>::type;
             piece ^= reinterpret_cast<V>(reinterpret_cast<U>(heads) << bits_above_the_bit_of_the_negative_major_type) < 0;
+        }
+        if constexpr (reads_the_byte_of_true) {
+            V means_true;
+            copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
+            V for_true;
+            copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
+            piece = ((on_the_wire == means_true) & for_true) ? for_true : piece;
         }
         copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
     };
