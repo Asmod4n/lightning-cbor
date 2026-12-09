@@ -1064,6 +1064,7 @@ struct tables_of_a_byte_shuffle {
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_value_has{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_those_bits{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps_where_types_are_not_checked{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_the_wire_that_means_true{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_memory_for_true{};
     bool has_a_signed_integer = false;
@@ -1161,6 +1162,9 @@ inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
     std::ranges::fill(std::span{tables.bits_that_every_value_has}.first(encoded_size_of<E>()), every_bit);
     std::ranges::copy(std::span{tables.frame}.first(encoded_size_of<E>()), tables.value_of_those_bits.begin());
     fill_the_tables_of_a_byte_shuffle<E>(tables, 0, 0);
+    std::ranges::transform(tables.bits_that_memory_keeps, tables.byte_of_memory_for_true,
+                           tables.bits_that_memory_keeps_where_types_are_not_checked.begin(),
+                           [](std::uint8_t kept, std::uint8_t for_true) { return static_cast<std::uint8_t>(kept & ~for_true); });
     return tables;
 }();
 
@@ -1390,16 +1394,17 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
     const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
         V piece{};
         take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_in_memory>(piece, wire);
+        constexpr bool reads_the_byte_of_true = !types_are_checked && tables.has_a_bool;
         V kept;
-        copy_a_table_to_a_vector<L, Piece * L>(kept, tables.bits_that_memory_keeps);
+        copy_a_table_to_a_vector<L, Piece * L>(kept, reads_the_byte_of_true ? tables.bits_that_memory_keeps_where_types_are_not_checked
+                                                                           : tables.bits_that_memory_keeps);
         V is_true{};
-        if constexpr (!types_are_checked && tables.has_a_bool) {
+        if constexpr (reads_the_byte_of_true) {
             V means_true;
             copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
             V for_true;
             copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
             is_true = (piece == means_true) & for_true;
-            kept &= ~for_true;
         }
         piece &= kept;
         piece |= is_true;
