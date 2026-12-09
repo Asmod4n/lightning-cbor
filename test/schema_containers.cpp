@@ -323,6 +323,27 @@ static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(a_key_and_
 static_assert(the_struct_comes_back_and_every_cut_fails_in_both_modes(holds_keys_in_containers{
     {bytes_from<4>(0), bytes_from<4>(100)}, bytes_from<2>(7), std::nullopt}));
 
+// At run time the load copies the bytes as one block through a view of other bytes. The compiler allows no such
+// view, so a read of bytes of std::uint8_t at compile time must take another path and still give the bytes.
+static_assert([] {
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_key_and_a_signature(3));
+    std::vector<std::uint8_t> as_numbers;
+    for (const std::byte b : encoded)
+        as_numbers.push_back(std::to_integer<std::uint8_t>(b));
+    holds_byte_strings_of_fixed_size checked{}, trusted{};
+    const auto first = cbor::schema::decode(as_numbers, checked);
+    const auto second = cbor::schema::unverified_decode(as_numbers, trusted);
+    return first && second && checked == a_key_and_a_signature(3) && trusted == a_key_and_a_signature(3);
+}());
+
+// The same round trip and cuts at run time, where the load takes the path of the block copy.
+TEST_CASE("a struct of byte strings of fixed size comes back and every cut fails at run time")
+{
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(a_key_and_a_signature(0)));
+    CHECK(the_struct_comes_back_and_every_cut_fails_in_both_modes(a_key_and_a_signature(250)));
+}
+
 TEST_CASE("a struct of byte strings of fixed size has one size for every value, and a path reads each of them")
 {
     std::vector<std::byte> first, second;
