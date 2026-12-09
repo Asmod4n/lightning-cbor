@@ -230,6 +230,15 @@ static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_
 static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<23>({0x57}));
 static_assert(a_byte_string_of_fixed_size_has_the_head_comes_back_and_every_cut_fails<24>({0x58, 0x18}));
 
+// At run time the read copies the bytes as one block through a view of other bytes. The compiler allows no such
+// view, so a read of bytes of std::uint8_t at compile time must take another path and still give the bytes.
+static_assert([] {
+    const std::array<std::uint8_t, 5> encoded{0x44, 0x01, 0x02, 0x03, 0x04};
+    std::array<std::byte, 4> read{};
+    auto r = cbor::structs::decode(encoded, read);
+    return r && r.offset == encoded.size() && read == std::array{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+}());
+
 template <class T> std::vector<std::byte> encoded_by_structs(const T &value)
 {
     std::vector<std::byte> encoded;

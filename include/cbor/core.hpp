@@ -1366,7 +1366,11 @@ template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest) [[unlikely]]
         return {};
-    std::ranges::transform(content.front, value.begin(), cast_to<std::byte>);
+    if consteval {
+        std::ranges::transform(content.front.template first<std::tuple_size_v<T>>(), value.begin(), cast_to<std::byte>);
+    } else {
+        std::ranges::copy(view_as<std::byte>(content.front).template first<std::tuple_size_v<T>>(), value.begin());
+    }
     return std::move(content.rest);
 }
 
