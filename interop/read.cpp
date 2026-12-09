@@ -130,6 +130,8 @@ int main(int, char **argv)
         {"set_with_an_element_twice", is_refused_as<std::set<std::string>>(cbor::errc::duplicate_key)},
         {"array_of_fixed_count", gives(std::array<std::string, 2>{"a", "b"})},
         {"array_of_another_count", is_refused_as<std::array<std::string, 2>>(cbor::errc::incorrect_type)},
+        {"bytes_of_fixed_count", gives(bytes_from_one_to<4>())},
+        {"bytes_of_another_count", is_refused_as<std::array<std::byte, 4>>(cbor::errc::incorrect_type)},
         {"bignum_above_64_bits", gives(static_cast<unsigned_128>(1) << 64)},
         {"bignum_below_64_bits", gives(-static_cast<signed_128>(static_cast<unsigned_128>(1) << 64) - 1)},
         {"small_integer_into_128_bits", gives(static_cast<signed_128>(-25))},

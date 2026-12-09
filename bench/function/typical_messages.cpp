@@ -2,9 +2,11 @@
 // string, the unprotected header as a map from an integer label to a byte string (a key identifier of 8 bytes
 // under the label 4), the payload as a byte string, and a signature of 64 bytes. The payload has 100 or 1024 bytes.
 // cose_sign1_as_a_tuple: the message with its tag 18, written and read as one cbor::tagged_item of a std::tuple.
+// Built with -DSIGNATURE_OF_FIXED_SIZE, its signature is a std::array<std::byte, 64>: a byte string of fixed size,
+// which the decode copies into the array and which a read of another length refuses.
 // cose_sign1_item_by_item: the message without its tag; the row that encodes puts the head of the array as one
 // byte and then each of the four items, and the row that decodes reads each of the four items through a path.
-// Every row that decodes fills views into the message and copies no bytes. Each row handles as many messages
+// Every row that decodes fills views into the message and copies no bytes, but the signature of fixed size. Each row handles as many messages
 // as fill COLD_BYTES; a row that decodes reads each from a block of its own, a row that encodes writes into one
 // std::vector that keeps its memory.
 #include "memory_probe.hpp"
@@ -13,6 +15,9 @@
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>
 
+#include <algorithm>
+#include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -27,6 +32,7 @@ namespace typical_messages
 {
 
 using bytes = std::span<const std::byte>;
+constexpr std::size_t size_of_a_signature = 64;
 
 struct cose_sign1 {
     bytes protected_header;
@@ -34,15 +40,19 @@ struct cose_sign1 {
     bytes payload;
     bytes signature;
 };
-using cose_sign1_as_a_tuple = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, bytes>>;
+#ifdef SIGNATURE_OF_FIXED_SIZE
+using signature = std::array<std::byte, size_of_a_signature>;
+#else
+using signature = bytes;
+#endif
+using cose_sign1_as_a_tuple = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, signature>>;
 
 }
 
 namespace
 {
-using typical_messages::bytes, typical_messages::cose_sign1, typical_messages::cose_sign1_as_a_tuple;
-
-constexpr std::size_t size_of_a_signature = 64;
+using typical_messages::bytes, typical_messages::cose_sign1, typical_messages::cose_sign1_as_a_tuple,
+    typical_messages::size_of_a_signature;
 constexpr std::size_t size_of_a_key_identifier = 8;
 constexpr std::int64_t label_of_the_key_identifier = 4;
 constexpr std::byte head_of_an_array_of_four_items{0x84};
@@ -114,7 +124,13 @@ template <> cose_sign1 the_message<cose_sign1>(std::size_t size) { return the_co
 template <> cose_sign1_as_a_tuple the_message<cose_sign1_as_a_tuple>(std::size_t size)
 {
     const cose_sign1 parts = the_cose_sign1(size);
-    return {{parts.protected_header, parts.unprotected_header, parts.payload, parts.signature}};
+    cose_sign1_as_a_tuple made{{parts.protected_header, parts.unprotected_header, parts.payload, {}}};
+    typical_messages::signature &signature = std::get<3>(made.content);
+    if constexpr (std::same_as<typical_messages::signature, bytes>)
+        signature = parts.signature;
+    else
+        std::ranges::copy(parts.signature, signature.begin());
+    return made;
 }
 
 template <class Message> void encode(benchmark::State &state)

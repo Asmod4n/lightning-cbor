@@ -67,6 +67,8 @@ write("u8_5", std::uint8_t{5});
     write("negative_mpz_class_of_300_bits", mpz_class{-1 - number_of_300_bits()});
     write("set_of_texts", std::set<std::string>{"b", "a"});
     write("array_of_fixed_count", std::array<std::string, 2>{"a", "b"});
+    write("bytes_of_fixed_count", bytes_from_one_to<4>());
+    write("bytes_of_fixed_count_24", bytes_from_one_to<24>());
     std::vector<std::byte> bytes;
     cbor::schema::encode(bytes, a_schema_rec);
     print_the_item<schema_rec>("schema_struct", bytes);
@@ -88,4 +90,7 @@ write("u8_5", std::uint8_t{5});
                                                        std::chrono::sys_time<std::chrono::milliseconds>{std::chrono::milliseconds{-1500}},
                                                        std::chrono::microseconds{2500001}, std::chrono::seconds{-90}});
     print_the_item<schema_rec_of_times>("schema_struct_of_times", of_times);
+    std::vector<std::byte> of_a_key;
+    cbor::schema::encode(of_a_key, schema_key{7, bytes_from_one_to<24>()});
+    print_the_item<schema_key>("schema_struct_with_bytes_of_fixed_count", of_a_key);
 }

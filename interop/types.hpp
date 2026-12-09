@@ -6,6 +6,7 @@
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -114,6 +115,18 @@ struct schema_rec_of_times {
     std::chrono::microseconds lap;
     std::chrono::seconds whole;
 };
+// A byte string of fixed size in cbor::schema: 24 is the first count whose head has one byte of argument.
+struct schema_key {
+    std::uint16_t id;
+    std::array<std::byte, 24> key;
+    bool operator==(const schema_key &) const = default;
+};
+template <std::size_t N> constexpr std::array<std::byte, N> bytes_from_one_to()
+{
+    std::array<std::byte, N> made{};
+    std::ranges::generate(made, [next = std::uint8_t{0}]() mutable { return std::byte{++next}; });
+    return made;
+}
 // A value that the compiler knows: its item is made at compile time.
 struct known_rec {
     std::string_view body;
@@ -126,6 +139,7 @@ CBOR_DEFINE_TYPE_MEMBERS(schema_rec, 3603);
 CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_a_deque_and_a_list, 3603);
 CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_spans, 3603);
 CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_times, 3607);
+CBOR_DEFINE_TYPE_MEMBERS(schema_key, 3608);
 
 inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<3602, std::string>;
