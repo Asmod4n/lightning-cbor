@@ -537,6 +537,7 @@ constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
 inline constexpr std::uint8_t bit_of_the_negative_major_type =
     std::uint8_t{1} << rfc8949::bits_of_additional_information;
 inline constexpr std::uint8_t every_bit = std::numeric_limits<std::uint8_t>::max();
+inline constexpr std::uint8_t initial_byte_of_true = to_uint8(data_item_of(true).front());
 
 template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
 {
@@ -739,7 +740,7 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         value = T{duration_of_seconds_and_fraction_in_range<D>(
             std::clamp(found, least_seconds_and_fraction_of<D>, greatest_seconds_and_fraction_of<D>))};
     } else if constexpr (boolean<T>) {
-        value = (byte_at<At>(all) & (rfc8949::information_of_false ^ rfc8949::information_of_true)) != 0;
+        value = byte_at<At>(all) == initial_byte_of_true;
     } else if constexpr (schema_null<T> || undefined<T>) {
         value = T{};
     } else if constexpr (typed_std_array<T>) {
@@ -1063,11 +1064,14 @@ struct tables_of_a_byte_shuffle {
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_value_has{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_those_bits{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_the_wire_that_means_true{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_memory_for_true{};
     bool has_a_signed_integer = false;
+    bool has_a_bool = false;
 };
 
 inline constexpr std::uint8_t bit_of_the_sign = std::uint8_t{1} << (rfc8949::bits_of_a_byte - 1);
-inline constexpr std::uint8_t bits_of_a_bool = rfc8949::information_of_false ^ rfc8949::information_of_true;
+inline constexpr std::uint8_t byte_of_a_true_bool = std::bit_cast<std::uint8_t>(true);
 
 template <class T>
 constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &tables, std::size_t place_on_the_wire,
@@ -1080,7 +1084,9 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         tables.frame[place_on_the_wire] = head_of<bool>();
         tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
         tables.from_which_byte_of_the_wire[place_in_memory] = static_cast<std::uint8_t>(place_on_the_wire);
-        tables.bits_that_memory_keeps[place_in_memory] = bits_of_a_bool;
+        tables.byte_of_the_wire_that_means_true[place_in_memory] = initial_byte_of_true;
+        tables.byte_of_memory_for_true[place_in_memory] = byte_of_a_true_bool;
+        tables.has_a_bool = true;
         tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
         tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
     } else if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T>) {
@@ -1385,7 +1391,16 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
         take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_in_memory>(piece, wire);
         V kept;
         copy_a_table_to_a_vector<L, Piece * L>(kept, tables.bits_that_memory_keeps);
+        V is_true{};
+        if constexpr (tables.has_a_bool) {
+            V means_true;
+            copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
+            V for_true;
+            copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
+            is_true = (piece == means_true) & for_true;
+        }
         piece &= kept;
+        piece |= is_true;
         if constexpr (tables.has_a_signed_integer) {
             V heads{};
             take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(heads, wire);
