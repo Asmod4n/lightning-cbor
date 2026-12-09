@@ -1064,9 +1064,8 @@ struct tables_of_a_byte_shuffle {
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_value_has{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_those_bits{};
-    std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps_where_types_are_not_checked{};
-    std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_the_wire_that_means_true{};
-    std::array<std::uint8_t, bytes_of_the_widest_vector> byte_of_memory_for_true{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_bool_has{};
+    std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_the_bits_of_each_bool{};
     bool has_a_signed_integer = false;
     bool has_a_bool = false;
 };
@@ -1086,8 +1085,8 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
         tables.from_which_byte_of_the_wire[place_in_memory] = static_cast<std::uint8_t>(place_on_the_wire);
         tables.bits_that_memory_keeps[place_in_memory] = byte_of_a_true_bool;
-        tables.byte_of_the_wire_that_means_true[place_in_memory] = initial_byte_of_true;
-        tables.byte_of_memory_for_true[place_in_memory] = byte_of_a_true_bool;
+        tables.bits_that_every_bool_has[place_on_the_wire] = mask_of_the_head_of<T>();
+        tables.value_of_the_bits_of_each_bool[place_on_the_wire] = head_of<T>();
         tables.has_a_bool = true;
         tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
         tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
@@ -1162,9 +1161,6 @@ inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
     std::ranges::fill(std::span{tables.bits_that_every_value_has}.first(encoded_size_of<E>()), every_bit);
     std::ranges::copy(std::span{tables.frame}.first(encoded_size_of<E>()), tables.value_of_those_bits.begin());
     fill_the_tables_of_a_byte_shuffle<E>(tables, 0, 0);
-    std::ranges::transform(tables.bits_that_memory_keeps, tables.byte_of_memory_for_true,
-                           tables.bits_that_memory_keeps_where_types_are_not_checked.begin(),
-                           [](std::uint8_t kept, std::uint8_t for_true) { return static_cast<std::uint8_t>(kept & ~for_true); });
     return tables;
 }();
 
@@ -1360,8 +1356,8 @@ CBOR_ALWAYS_INLINE inline void copy_a_table_to_a_vector(typename vector_of_signe
     copy_the_bytes_to_a_vector<L>(to, std::as_bytes(std::span{table}.template subspan<At, L>()));
 }
 
-template <class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
+template <auto bits_of, auto value_of, class E, std::size_t L>
+CBOR_ALWAYS_INLINE inline bool the_bits_on_the_wire_have_their_values(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
     using V = typename vector_of_signed_bytes<L>::type;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
@@ -1370,9 +1366,9 @@ CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::b
         V window;
         copy_the_bytes_to_a_vector<L>(window, wire.template subspan<Window * L, L>());
         V bits;
-        copy_a_table_to_a_vector<L, Window * L>(bits, tables.bits_that_every_value_has);
+        copy_a_table_to_a_vector<L, Window * L>(bits, tables.*bits_of);
         V value;
-        copy_a_table_to_a_vector<L, Window * L>(value, tables.value_of_those_bits);
+        copy_a_table_to_a_vector<L, Window * L>(value, tables.*value_of);
         differing |= (window & bits) ^ value;
     };
     [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
@@ -1385,7 +1381,7 @@ CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::b
     }(std::make_index_sequence<L / sizeof(std::uint64_t)>{});
 }
 
-template <bool types_are_checked, class E, std::size_t L>
+template <class E, std::size_t L>
 CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory,
                                                                   std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
@@ -1394,24 +1390,14 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
     const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
         V piece{};
         take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_in_memory>(piece, wire);
-        constexpr bool reads_the_byte_of_true = !types_are_checked && tables.has_a_bool;
         V kept;
-        copy_a_table_to_a_vector<L, Piece * L>(kept, reads_the_byte_of_true ? tables.bits_that_memory_keeps_where_types_are_not_checked
-                                                                           : tables.bits_that_memory_keeps);
-        const V on_the_wire = piece;
+        copy_a_table_to_a_vector<L, Piece * L>(kept, tables.bits_that_memory_keeps);
         piece &= kept;
         if constexpr (tables.has_a_signed_integer) {
             V heads{};
             take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(heads, wire);
             using U = typename vector_of_unsigned_bytes<L>::type;
             piece ^= reinterpret_cast<V>(reinterpret_cast<U>(heads) << bits_above_the_bit_of_the_negative_major_type) < 0;
-        }
-        if constexpr (reads_the_byte_of_true) {
-            V means_true;
-            copy_a_table_to_a_vector<L, Piece * L>(means_true, tables.byte_of_the_wire_that_means_true);
-            V for_true;
-            copy_a_table_to_a_vector<L, Piece * L>(for_true, tables.byte_of_memory_for_true);
-            piece = ((on_the_wire == means_true) & for_true) ? for_true : piece;
         }
         copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
     };
@@ -1433,11 +1419,17 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
                                        count_of_whole_runs_in<bytes_on_the_wire, size_of_one>(wire.size()));
     for (std::size_t i = 0; i < count; ++i) {
         const auto of_the_element = wire.subspan(i * size_of_one).template first<bytes_on_the_wire>();
+        constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
         if constexpr (types_are_checked) {
-            if (!the_wire_has_the_layout_of<E, L>(of_the_element)) [[unlikely]]
+            if (!the_bits_on_the_wire_have_their_values<&tables_of_a_byte_shuffle::bits_that_every_value_has,
+                                                        &tables_of_a_byte_shuffle::value_of_those_bits, E, L>(of_the_element)) [[unlikely]]
+                return i;
+        } else if constexpr (tables.has_a_bool) {
+            if (!the_bits_on_the_wire_have_their_values<&tables_of_a_byte_shuffle::bits_that_every_bool_has,
+                                                        &tables_of_a_byte_shuffle::value_of_the_bits_of_each_bool, E, L>(of_the_element)) [[unlikely]]
                 return i;
         }
-        shuffle_the_bytes_into_one_element<types_are_checked, E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
+        shuffle_the_bytes_into_one_element<E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
     }
     return count;
 }
