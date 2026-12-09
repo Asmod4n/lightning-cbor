@@ -27,12 +27,27 @@ struct call {
     constexpr bool operator==(const call &) const = default;
 };
 
-struct holds_every_place {
+// Each struct holds undefined at one more place where cbor::schema takes null.
+struct in_a_tuple {
     std::tuple<std::uint8_t, cbor::undefined_t, std::nullptr_t> by_position;
+};
+struct in_a_vector {
     std::vector<cbor::undefined_t> many;
+};
+struct in_an_optional {
     std::optional<cbor::undefined_t> maybe;
+};
+struct in_a_variant {
     std::variant<cbor::undefined_t, std::uint8_t> either;
-    constexpr bool operator==(const holds_every_place &) const = default;
+};
+
+template <class T>
+concept cbor_schema_encodes = requires(std::vector<std::byte> &bytes, const T &value) { cbor::schema::encode(bytes, value); };
+
+template <class T>
+concept cbor_schema_decodes = requires(const std::vector<std::byte> &bytes, T &value) {
+    cbor::schema::decode(bytes, value);
+    cbor::schema::unverified_decode(bytes, value);
 };
 
 // The compiler runs the round trip and every cut, so no read goes outside the bytes. The value that is read
@@ -54,28 +69,12 @@ template <class T> constexpr bool it_comes_back_in_cbor_structs_and_every_cut_fa
     return true;
 }
 
-template <class T> constexpr bool it_comes_back_in_cbor_schema_and_every_cut_fails(const T &value)
-{
-    std::vector<std::byte> encoded;
-    cbor::schema::encode(encoded, value);
-    T checked{}, trusted{};
-    auto first = cbor::schema::decode(encoded, checked);
-    auto second = cbor::schema::unverified_decode(encoded, trusted);
-    if (!first || !second || first.offset != encoded.size() || !(checked == value) || !(trusted == value))
-        return false;
-    for (std::size_t kept = 0; kept < encoded.size(); ++kept) {
-        T cut{};
-        auto a = cbor::schema::decode(std::span{encoded}.first(kept), cut);
-        auto b = cbor::schema::unverified_decode(std::span{encoded}.first(kept), cut);
-        if (a || b)
-            return false;
-    }
-    return true;
-}
-
 }
 CBOR_DEFINE_TYPE_MEMBERS(call, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_every_place, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(in_a_tuple, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(in_a_vector, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(in_an_optional, 2001);
+CBOR_DEFINE_TYPE_MEMBERS(in_a_variant, 2001);
 namespace
 {
 
@@ -85,7 +84,14 @@ static_assert([] {
     std::vector<cbor::undefined_t> many(3);
     return it_comes_back_in_cbor_structs_and_every_cut_fails(many);
 }());
-static_assert(it_comes_back_in_cbor_schema_and_every_cut_fails(call{7, cbor::undefined, nullptr}));
+
+// unverified_decode reads a bool with one bit test. That test is exact only while cbor::schema writes nothing but
+// false and true in the place of a bool, so cbor::schema takes undefined at no place. cbor::structs takes it.
+static_assert(!cbor_schema_encodes<call> && !cbor_schema_decodes<call>);
+static_assert(!cbor_schema_encodes<in_a_tuple> && !cbor_schema_decodes<in_a_tuple>);
+static_assert(!cbor_schema_encodes<in_a_vector> && !cbor_schema_decodes<in_a_vector>);
+static_assert(!cbor_schema_encodes<in_an_optional> && !cbor_schema_decodes<in_an_optional>);
+static_assert(!cbor_schema_encodes<in_a_variant> && !cbor_schema_decodes<in_a_variant>);
 
 // The type is no struct, though it is an aggregate class: a struct is a map, and undefined is one byte. So it
 // names no tag and a cbor::tagged_item holds it.
@@ -145,41 +151,24 @@ TEST_CASE("undefined goes into no other type, and no other item goes into cbor::
 TEST_CASE("undefined and null are two different items at two places of one struct")
 {
     const call value{7, cbor::undefined, nullptr};
-    std::vector<std::byte> of_structs, of_schema;
+    std::vector<std::byte> of_structs;
     cbor::structs::encode(of_structs, value);
-    cbor::schema::encode(of_schema, value);
     const std::vector<std::byte> undefined = encoded(cbor::undefined);
     const std::vector<std::byte> null = encoded(nullptr);
     CHECK(undefined != null);
     CHECK(std::ranges::count(of_structs, undefined.front()) == 1);
-    CHECK(std::ranges::count(of_schema, undefined.front()) == 1);
-    CHECK(of_schema.back() == null.front());
-    CHECK(*std::prev(of_schema.end(), 2) == undefined.front());
-}
-
-// cbor::schema takes the type at every place where it takes null: in a tuple, a vector, an optional, whose
-// null is another byte than its value, and a variant.
-TEST_CASE("cbor::schema reads and writes undefined in a tuple, a vector, an optional and a variant")
-{
-    for (const holds_every_place &value :
-         {holds_every_place{{1, cbor::undefined, nullptr}, std::vector<cbor::undefined_t>(2), cbor::undefined, cbor::undefined},
-          holds_every_place{{2, cbor::undefined, nullptr}, {}, std::nullopt, std::uint8_t{9}}}) {
-        CHECK(it_comes_back_in_cbor_schema_and_every_cut_fails(value));
-    }
+    CHECK(std::ranges::count(of_structs, null.front()) == 1);
 }
 
 // A path reads the item as a decode does.
-TEST_CASE("a path reads undefined in cbor::structs and in cbor::schema, and refuses it for another type")
+TEST_CASE("a path reads undefined in cbor::structs, and refuses it for another type")
 {
     const call value{7, cbor::undefined, nullptr};
-    std::vector<std::byte> of_structs, of_schema;
+    std::vector<std::byte> of_structs;
     cbor::structs::encode(of_structs, value);
-    cbor::schema::encode(of_schema, value);
     cbor::undefined_t found;
     auto a = cbor::at_path<"$.not_given">(of_structs, found);
-    auto b = cbor::schema::at_path<call, "$.not_given">(of_schema, found);
     CHECK(a);
-    CHECK(b);
     std::nullptr_t nothing{};
     auto c = cbor::at_path<"$.not_given">(of_structs, nothing);
     CHECK(c.ec == cbor::errc::incorrect_type);

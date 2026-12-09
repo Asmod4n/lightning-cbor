@@ -164,6 +164,7 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(schema_function_that_does_not_take_the_member
                                    SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(schema_wildcard_on_a_struct SAYS "no matching function for call to 'at_path")
+    the_wrong_use_does_not_compile(schema_struct_with_undefined SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(schema_wildcard_view_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(struct_that_holds_itself SAYS "incomplete type")
     the_wrong_use_does_not_compile(struct_that_holds_itself_in_a_tuple SAYS "a struct that holds itself is not read" "incomplete type")

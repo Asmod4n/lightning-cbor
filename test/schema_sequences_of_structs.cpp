@@ -1,5 +1,4 @@
 #include <cbor/schema.hpp>
-#include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -355,54 +354,6 @@ TEST_CASE_TEMPLATE("a changed bit of a struct in a vector is read as in a vector
                     }
                 }
             }
-        }
-    }
-}
-
-// unverified_decode checks no type, so a bool takes whatever byte stands at its place. RFC 8949 section 3.3 gives
-// true one byte only, so only that byte may become true; every other byte, undefined and null among them, must
-// become false, and the wide read must give what the read of one struct gives. Every value of the byte is tried.
-TEST_CASE("unverified_decode reads a bool as true only from the byte of true, alone and in a wide read")
-{
-    std::vector<std::byte> byte_of_true;
-    cbor::structs::encode(byte_of_true, true);
-    REQUIRE(byte_of_true.size() == 1);
-    const std::vector<of_every_kind> elements = elements_up_to<of_every_kind>(count_of_the_changed_vector);
-    of_every_kind with_true = elements.front();
-    with_true.on = true;
-    of_every_kind with_false = elements.front();
-    with_false.on = false;
-    const std::vector<std::byte> one_true = encoded(in_a_vector<of_every_kind>{{with_true}});
-    const std::vector<std::byte> one_false = encoded(in_a_vector<of_every_kind>{{with_false}});
-    REQUIRE(one_true.size() == one_false.size());
-    const auto differ = std::ranges::mismatch(one_true, one_false);
-    REQUIRE(differ.in1 != one_true.end());
-    const auto place_alone = static_cast<std::size_t>(differ.in1 - one_true.begin());
-    const std::vector<std::byte> together = encoded(in_a_vector<of_every_kind>{elements});
-    const std::size_t size_of_one = encoded(in_a_vector<of_every_kind>{elements_up_to<of_every_kind>(2)}).size() -
-                                    encoded(in_a_vector<of_every_kind>{elements_up_to<of_every_kind>(1)}).size();
-    const std::size_t size_of_the_heads = together.size() - elements.size() * size_of_one;
-    const std::size_t place_in_one = place_alone - size_of_the_heads;
-    const unsigned values_of_a_byte = 256;
-    for (unsigned value = 0; value < values_of_a_byte; ++value) {
-        const std::byte b{static_cast<unsigned char>(value)};
-        CAPTURE(value);
-        const bool expected = b == byte_of_true.front();
-        std::vector<std::byte> alone = one_true;
-        alone[place_alone] = b;
-        in_a_vector<of_every_kind> read_alone;
-        REQUIRE(cbor::schema::unverified_decode(alone, read_alone));
-        REQUIRE(read_alone.elements.size() == 1);
-        CHECK(read_alone.elements.front().on == expected);
-        std::vector<std::byte> all = together;
-        for (const std::size_t changed : changed_elements)
-            all[size_of_the_heads + changed * size_of_one + place_in_one] = b;
-        in_a_vector<of_every_kind> read_together;
-        REQUIRE(cbor::schema::unverified_decode(all, read_together));
-        REQUIRE(read_together.elements.size() == elements.size());
-        for (const std::size_t changed : changed_elements) {
-            CAPTURE(changed);
-            CHECK(read_together.elements[changed].on == expected);
         }
     }
 }

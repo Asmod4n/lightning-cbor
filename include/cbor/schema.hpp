@@ -84,7 +84,7 @@ concept schema_floating = floating_point<T> || schema_float16<T>;
 
 template <class T>
 concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
-                      undefined<T> || schema_enumeration<T>;
+                      schema_enumeration<T>;
 
 // Every struct and every class names a tag. A type with no tag does not compile where its tag number is read.
 template <class T>
@@ -418,7 +418,7 @@ template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept
 {
-    if constexpr (boolean<T> || schema_null<T> || undefined<T>)
+    if constexpr (boolean<T> || schema_null<T>)
         return rfc8949::size_of_initial_byte;
     else if constexpr (schema_leaf<T>)
         return rfc8949::size_of_initial_byte + sizeof(T);
@@ -537,14 +537,11 @@ constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
 inline constexpr std::uint8_t bit_of_the_negative_major_type =
     std::uint8_t{1} << rfc8949::bits_of_additional_information;
 inline constexpr std::uint8_t every_bit = std::numeric_limits<std::uint8_t>::max();
-inline constexpr std::uint8_t initial_byte_of_true = to_uint8(data_item_of(true).front());
 
 template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
 {
     if constexpr (schema_null<T>)
         return to_uint8(data_item_of(nullptr).front());
-    else if constexpr (undefined<T>)
-        return to_uint8(data_item_of(cbor::undefined).front());
     else if constexpr (schema_float16<T>)
         return to_uint8(head_in_native_width(major_type::simple_or_float, std::uint16_t{0}).front());
     else
@@ -740,8 +737,8 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
         value = T{duration_of_seconds_and_fraction_in_range<D>(
             std::clamp(found, least_seconds_and_fraction_of<D>, greatest_seconds_and_fraction_of<D>))};
     } else if constexpr (boolean<T>) {
-        value = byte_at<At>(all) == initial_byte_of_true;
-    } else if constexpr (schema_null<T> || undefined<T>) {
+        value = (byte_at<At>(all) & (rfc8949::information_of_false ^ rfc8949::information_of_true)) != 0;
+    } else if constexpr (schema_null<T>) {
         value = T{};
     } else if constexpr (typed_std_array<T>) {
         copy_the_elements_from(
@@ -1064,14 +1061,11 @@ struct tables_of_a_byte_shuffle {
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_memory_keeps{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_value_has{};
     std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_those_bits{};
-    std::array<std::uint8_t, bytes_of_the_widest_vector> bits_that_every_bool_has{};
-    std::array<std::uint8_t, bytes_of_the_widest_vector> value_of_the_bits_of_each_bool{};
     bool has_a_signed_integer = false;
-    bool has_a_bool = false;
 };
 
 inline constexpr std::uint8_t bit_of_the_sign = std::uint8_t{1} << (rfc8949::bits_of_a_byte - 1);
-inline constexpr std::uint8_t byte_of_a_true_bool = std::bit_cast<std::uint8_t>(true);
+inline constexpr std::uint8_t bits_of_a_bool = rfc8949::information_of_false ^ rfc8949::information_of_true;
 
 template <class T>
 constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &tables, std::size_t place_on_the_wire,
@@ -1084,10 +1078,7 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
         tables.frame[place_on_the_wire] = head_of<bool>();
         tables.from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
         tables.from_which_byte_of_the_wire[place_in_memory] = static_cast<std::uint8_t>(place_on_the_wire);
-        tables.bits_that_memory_keeps[place_in_memory] = byte_of_a_true_bool;
-        tables.bits_that_every_bool_has[place_on_the_wire] = mask_of_the_head_of<T>();
-        tables.value_of_the_bits_of_each_bool[place_on_the_wire] = head_of<T>();
-        tables.has_a_bool = true;
+        tables.bits_that_memory_keeps[place_in_memory] = bits_of_a_bool;
         tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
         tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
     } else if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T>) {
@@ -1356,8 +1347,8 @@ CBOR_ALWAYS_INLINE inline void copy_a_table_to_a_vector(typename vector_of_signe
     copy_the_bytes_to_a_vector<L>(to, std::as_bytes(std::span{table}.template subspan<At, L>()));
 }
 
-template <auto bits_of, auto value_of, class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline bool the_bits_on_the_wire_have_their_values(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
+template <class E, std::size_t L>
+CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
     using V = typename vector_of_signed_bytes<L>::type;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
@@ -1366,9 +1357,9 @@ CBOR_ALWAYS_INLINE inline bool the_bits_on_the_wire_have_their_values(std::span<
         V window;
         copy_the_bytes_to_a_vector<L>(window, wire.template subspan<Window * L, L>());
         V bits;
-        copy_a_table_to_a_vector<L, Window * L>(bits, tables.*bits_of);
+        copy_a_table_to_a_vector<L, Window * L>(bits, tables.bits_that_every_value_has);
         V value;
-        copy_a_table_to_a_vector<L, Window * L>(value, tables.*value_of);
+        copy_a_table_to_a_vector<L, Window * L>(value, tables.value_of_those_bits);
         differing |= (window & bits) ^ value;
     };
     [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
@@ -1419,14 +1410,8 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
                                        count_of_whole_runs_in<bytes_on_the_wire, size_of_one>(wire.size()));
     for (std::size_t i = 0; i < count; ++i) {
         const auto of_the_element = wire.subspan(i * size_of_one).template first<bytes_on_the_wire>();
-        constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
         if constexpr (types_are_checked) {
-            if (!the_bits_on_the_wire_have_their_values<&tables_of_a_byte_shuffle::bits_that_every_value_has,
-                                                        &tables_of_a_byte_shuffle::value_of_those_bits, E, L>(of_the_element)) [[unlikely]]
-                return i;
-        } else if constexpr (tables.has_a_bool) {
-            if (!the_bits_on_the_wire_have_their_values<&tables_of_a_byte_shuffle::bits_that_every_bool_has,
-                                                        &tables_of_a_byte_shuffle::value_of_the_bits_of_each_bool, E, L>(of_the_element)) [[unlikely]]
+            if (!the_wire_has_the_layout_of<E, L>(of_the_element)) [[unlikely]]
                 return i;
         }
         shuffle_the_bytes_into_one_element<E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
