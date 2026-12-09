@@ -100,6 +100,35 @@ struct undefined_t {
 /// The one value of `cbor::undefined_t`, as `std::nullopt` is the one value of `std::nullopt_t`.
 inline constexpr undefined_t undefined{};
 
+namespace detail
+{
+constexpr bool is_an_unassigned_simple_value(std::uint8_t number) noexcept
+{
+    return number < rfc8949::information_of_false || number >= rfc8949::least_simple_value_in_a_following_byte;
+}
+}
+
+/// A simple value that RFC 8949, section 3.3, leaves unassigned: a number from 0 to 19 or from 32 to 255. The
+/// numbers 20 to 23 are false, true, null and undefined, which `bool`, `std::nullptr_t` and `cbor::undefined_t`
+/// take; 24 to 31 are reserved. The constructor throws `std::invalid_argument` for a number from 20 to 31, so a
+/// constant of such a number does not compile; it takes a `std::uint8_t` and no other type. A new
+/// `cbor::simple_value` holds 0. `cbor::structs` and `cbor::at_path` read and write it; `cbor::schema` does not
+/// take it, because its size depends on its number.
+class simple_value {
+public:
+    constexpr simple_value() noexcept = default;
+    constexpr explicit simple_value(std::same_as<std::uint8_t> auto number) : number_{number}
+    {
+        if (!detail::is_an_unassigned_simple_value(number)) [[unlikely]]
+            throw std::invalid_argument("cbor: a simple value is a number from 0 to 19 or from 32 to 255");
+    }
+    constexpr std::uint8_t number() const noexcept { return number_; }
+    constexpr bool operator==(const simple_value &) const = default;
+
+private:
+    std::uint8_t number_ = 0;
+};
+
 
 namespace detail
 {
@@ -264,10 +293,14 @@ template <class T>
 concept undefined = std::same_as<T, undefined_t>;
 
 template <class T>
+concept simple = std::same_as<T, simple_value>;
+
+template <class T>
 concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 
 template <class T>
-concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> || floating_point<T>;
+concept scalar =
+    unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> || simple<T> || floating_point<T>;
 
 template <class E>
 concept element_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || floating_point<E>
@@ -691,6 +724,13 @@ template <null T> constexpr bool takes(const head &found) noexcept
 template <undefined T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::simple_or_float && found.information == rfc8949::information_of_undefined;
+}
+template <simple T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::simple_or_float &&
+           (found.information < rfc8949::information_of_false ||
+            (found.information == rfc8949::information_of_a_simple_value_in_a_following_byte &&
+             found.argument >= rfc8949::least_simple_value_in_a_following_byte));
 }
 template <floating_point T> constexpr bool takes(const head &found) noexcept
 {
@@ -1127,6 +1167,16 @@ template <byte B, undefined T> constexpr cursor<B> read(cursor<B> at, T &) noexc
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
+    return next;
+}
+
+template <byte B, simple T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    value = T{saturating_cast<std::uint8_t>(found.argument)};
     return next;
 }
 
@@ -2557,7 +2607,7 @@ template <signed_integer T> constexpr auto data_item_of(T value) noexcept
                      : head_in_native_width(major_type::unsigned_integer, static_cast<argument>(value));
 }
 
-constexpr std::array<std::byte, rfc8949::size_of_initial_byte> simple_value(std::uint8_t information) noexcept
+constexpr std::array<std::byte, rfc8949::size_of_initial_byte> initial_byte_of_a_simple_value(std::uint8_t information) noexcept
 {
     return {static_cast<std::byte>((static_cast<unsigned>(std::to_underlying(major_type::simple_or_float))
                                     << rfc8949::bits_of_additional_information) |
@@ -2566,17 +2616,17 @@ constexpr std::array<std::byte, rfc8949::size_of_initial_byte> simple_value(std:
 
 template <boolean T> constexpr auto data_item_of(T value) noexcept
 {
-    return simple_value(value ? rfc8949::information_of_true : rfc8949::information_of_false);
+    return initial_byte_of_a_simple_value(value ? rfc8949::information_of_true : rfc8949::information_of_false);
 }
 
 template <null T> constexpr auto data_item_of(T) noexcept
 {
-    return simple_value(rfc8949::information_of_null);
+    return initial_byte_of_a_simple_value(rfc8949::information_of_null);
 }
 
 template <undefined T> constexpr auto data_item_of(T) noexcept
 {
-    return simple_value(rfc8949::information_of_undefined);
+    return initial_byte_of_a_simple_value(rfc8949::information_of_undefined);
 }
 
 constexpr auto data_item_of(float value) noexcept
@@ -2743,6 +2793,8 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
         sink.put_head(float_in_shortest_form(std::bit_cast<std::uint64_t>(value)));
     } else if constexpr (std::same_as<T, float>) {
         sink.put_head(float_in_shortest_form(bits_in_a_wider_format(std::bit_cast<std::uint32_t>(value), binary32, binary64)));
+    } else if constexpr (simple<T>) {
+        sink.put_head(head_in_shortest_form(major_type::simple_or_float, value.number()));
     } else {
         sink.put(data_item_of(value));
     }

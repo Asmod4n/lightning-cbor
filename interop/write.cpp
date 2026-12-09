@@ -67,6 +67,8 @@ write("u8_5", std::uint8_t{5});
     write("negative_mpz_class_of_300_bits", mpz_class{-1 - number_of_300_bits()});
     write("set_of_texts", std::set<std::string>{"b", "a"});
     write("array_of_fixed_count", std::array<std::string, 2>{"a", "b"});
+    write("simple_16", cbor::simple_value{std::uint8_t{16}});
+    write("simple_255", cbor::simple_value{std::uint8_t{255}});
     write("bytes_of_fixed_count", bytes_from_one_to<4>());
     write("bytes_of_fixed_count_24", bytes_from_one_to<24>());
     std::vector<std::byte> bytes;
