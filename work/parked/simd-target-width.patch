@@ -1,8 +1,40 @@
 diff --git a/include/cbor/schema.hpp b/include/cbor/schema.hpp
-index a4a70ba..ddeaf9f 100644
+index a4a70ba..c0b7515 100644
 --- a/include/cbor/schema.hpp
 +++ b/include/cbor/schema.hpp
-@@ -1160,42 +1160,32 @@ inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
+@@ -21,7 +21,7 @@
+ #include <numeric>
+ #include <ranges>
+ #include <span>
+-#if defined(__cpp_impl_reflection) && __has_include(<simd>) && defined(__SSE2__)
++#if defined(__cpp_impl_reflection) && __has_include(<simd>)
+ #define CBOR_FILLS_A_STRUCT_IN_ONE_PIECE
+ #include <functional>
+ #include <simd>
+@@ -1000,21 +1000,10 @@ constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value)
+     return bytes;
+ }
+ 
+-#if defined(__cpp_impl_reflection) && (defined(__x86_64__) || defined(__aarch64__)) && defined(__GNUC__) && !defined(__clang__)
++#if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
+ #define CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT
+-#if !defined(CBOR_PREFER_VECTOR_WIDTH)
+-#define CBOR_PREFER_VECTOR_WIDTH 512
+-#endif
+-
+-#if defined(__x86_64__)
+-#define CBOR_WITH_VECTORS_OF_16_BYTES [[gnu::target("avx2")]]
+-#define CBOR_WITH_VECTORS_OF_64_BYTES [[gnu::target("avx512f,avx512bw,avx512vbmi")]]
+-#else
+-#define CBOR_WITH_VECTORS_OF_16_BYTES
+-#endif
+ 
+ inline constexpr std::size_t bytes_of_the_widest_vector = 64;
+-inline constexpr std::size_t bits_of_the_preferred_vector = CBOR_PREFER_VECTOR_WIDTH;
+ inline constexpr std::size_t least_count_of_elements_of_a_byte_shuffle = 4;
+ 
+ template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noexcept;
+@@ -1160,42 +1149,32 @@ inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
      return tables;
  }();
  
@@ -61,7 +93,7 @@ index a4a70ba..ddeaf9f 100644
  }
  
  enum class table_of_a_byte_shuffle : std::uint8_t {
-@@ -1224,12 +1214,6 @@ constexpr std::uint8_t source_of_the_byte_at(std::size_t place_in_the_destinatio
+@@ -1224,12 +1203,6 @@ constexpr std::uint8_t source_of_the_byte_at(std::size_t place_in_the_destinatio
      return no_byte_of_memory;
  }
  
@@ -74,7 +106,7 @@ index a4a70ba..ddeaf9f 100644
  template <class E, std::size_t L, std::size_t Piece, std::size_t Window, table_of_a_byte_shuffle Table>
  inline constexpr bool the_piece_takes_a_byte_of_the_window = [] {
      for (std::size_t i = 0; i < L; ++i) {
-@@ -1245,19 +1229,19 @@ template <class E, std::size_t L>
+@@ -1245,19 +1218,19 @@ template <class E, std::size_t L>
  inline constexpr std::size_t bytes_that_a_byte_shuffle_stores = (encoded_size_of<E>() + L - 1) / L * L;
  
  template <class E, std::size_t L, std::size_t Piece, table_of_a_byte_shuffle Table, std::size_t Size>
@@ -102,7 +134,7 @@ index a4a70ba..ddeaf9f 100644
          }
      };
      [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
-@@ -1269,17 +1253,15 @@ template <class E, std::size_t L>
+@@ -1269,17 +1242,15 @@ template <class E, std::size_t L>
  CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_stores<E, L>> out,
                                                                  std::span<const std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory) noexcept
  {
@@ -123,7 +155,7 @@ index a4a70ba..ddeaf9f 100644
              piece ^= negative & change;
          }
          copy_a_vector_to_the_bytes<L>(out.template subspan<Piece * L, L>(), piece);
-@@ -1309,91 +1291,51 @@ CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::s
+@@ -1309,91 +1280,54 @@ CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::s
      return count;
  }
  
@@ -159,10 +191,11 @@ index a4a70ba..ddeaf9f 100644
 -#else
 -    if constexpr (bits_of_the_preferred_vector >= 128)
 -        return shuffle_with_vectors_of_16_bytes(room, elements);
--    else
--        return 0;
++    if constexpr (the_target_has_vectors_for_a_byte_shuffle)
++        return shuffle_the_elements_that_lie_whole<E, bytes_of_a_vector_of_the_target>(room, elements);
+     else
+         return 0;
 -#endif
-+    return shuffle_the_elements_that_lie_whole<E, bytes_of_a_vector_of_the_target>(room, elements);
  }
  
  template <std::size_t L, std::size_t At>
@@ -232,7 +265,7 @@ index a4a70ba..ddeaf9f 100644
          }
          copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
      };
-@@ -1402,8 +1344,6 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
+@@ -1402,8 +1336,6 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
      }(std::make_index_sequence<bytes_that_a_byte_shuffle_loads<E, L> / L>{});
  }
  
@@ -241,7 +274,7 @@ index a4a70ba..ddeaf9f 100644
  template <bool types_are_checked, class E, std::size_t L>
  CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span<E> elements, std::span<const std::byte> wire) noexcept
  {
-@@ -1424,40 +1364,10 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
+@@ -1424,40 +1356,13 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
      return count;
  }
  
@@ -277,10 +310,11 @@ index a4a70ba..ddeaf9f 100644
 -#else
 -    if constexpr (bits_of_the_preferred_vector >= 128)
 -        return load_with_vectors_of_16_bytes<types_are_checked>(elements, wire);
--    else
--        return 0;
++    if constexpr (the_target_has_vectors_for_a_byte_shuffle)
++        return load_the_elements_that_lie_whole<types_are_checked, E, bytes_of_a_vector_of_the_target>(elements, wire);
+     else
+         return 0;
 -#endif
-+    return load_the_elements_that_lie_whole<types_are_checked, E, bytes_of_a_vector_of_the_target>(elements, wire);
  }
  #endif
  
