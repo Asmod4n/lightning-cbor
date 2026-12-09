@@ -119,18 +119,24 @@ std::size_t size_of_what_was_read(const cose_sign1_as_a_tuple &value)
     return protected_header.size() + unprotected_header.size() + payload.size() + signature.size();
 }
 
+template <class Signature> Signature signature_of(bytes written)
+{
+    if constexpr (std::same_as<Signature, bytes>) {
+        return written;
+    } else {
+        Signature copied{};
+        std::ranges::copy(written, copied.begin());
+        return copied;
+    }
+}
+
 template <class Message> Message the_message(std::size_t size);
 template <> cose_sign1 the_message<cose_sign1>(std::size_t size) { return the_cose_sign1(size); }
 template <> cose_sign1_as_a_tuple the_message<cose_sign1_as_a_tuple>(std::size_t size)
 {
     const cose_sign1 parts = the_cose_sign1(size);
-    cose_sign1_as_a_tuple made{{parts.protected_header, parts.unprotected_header, parts.payload, {}}};
-    typical_messages::signature &signature = std::get<3>(made.content);
-    if constexpr (std::same_as<typical_messages::signature, bytes>)
-        signature = parts.signature;
-    else
-        std::ranges::copy(parts.signature, signature.begin());
-    return made;
+    return {{parts.protected_header, parts.unprotected_header, parts.payload,
+             signature_of<typical_messages::signature>(parts.signature)}};
 }
 
 template <class Message> void encode(benchmark::State &state)
