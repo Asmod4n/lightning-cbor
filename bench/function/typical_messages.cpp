@@ -9,10 +9,14 @@
 // Every row that decodes fills views into the message and copies no bytes, but the signature of fixed size. Each row handles as many messages
 // as fill COLD_BYTES; a row that decodes reads each from a block of its own, a row that encodes writes into one
 // std::vector that keeps its memory.
+// schema_signature: a key identifier and a signature of 64 bytes as one struct of cbor::schema, written with
+// encode and read with decode and with unverified_decode. The signature is a std::array<std::byte, 64> that the
+// read copies; its bytes count up, and the last read is compared with the value that was written.
 #include "memory_probe.hpp"
 
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
+#include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
 #include <algorithm>
@@ -47,7 +51,14 @@ using signature = bytes;
 #endif
 using cose_sign1_as_a_tuple = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, signature>>;
 
+struct schema_signature {
+    std::uint32_t key_identifier;
+    std::array<std::byte, size_of_a_signature> signature;
+    bool operator==(const schema_signature &) const = default;
+};
+
 }
+CBOR_DEFINE_TYPE_MEMBERS(typical_messages::schema_signature, 3610);
 
 namespace
 {
@@ -174,6 +185,53 @@ template <class Message> void decode(benchmark::State &state)
     state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
 }
 
+typical_messages::schema_signature the_schema_signature()
+{
+    typical_messages::schema_signature made{7, {}};
+    std::ranges::generate(made.signature, [next = std::uint8_t{0}]() mutable { return std::byte{++next}; });
+    return made;
+}
+
+void schema_signature_encode(benchmark::State &state)
+{
+    const typical_messages::schema_signature value = the_schema_signature();
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    const std::size_t count = count_of_messages_in_the_cold_bytes(message.size());
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count; ++i) {
+            message.clear();
+            cbor::schema::encode(message, value);
+            benchmark::DoNotOptimize(message);
+        }
+    }
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+template <bool IsChecked> void schema_signature_read(benchmark::State &state)
+{
+    const typical_messages::schema_signature value = the_schema_signature();
+    std::vector<std::byte> message;
+    cbor::schema::encode(message, value);
+    const std::vector<std::vector<std::byte>> all(count_of_messages_in_the_cold_bytes(message.size()), message);
+    typical_messages::schema_signature read{};
+    for (auto _ : state) {
+        for (const std::vector<std::byte> &copy : all) {
+            const cbor::decode_result result =
+                IsChecked ? cbor::schema::decode(copy, read) : cbor::schema::unverified_decode(copy, read);
+            if (!result) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(read);
+        }
+    }
+    if (read != value)
+        throw std::logic_error("bench: the values are not the ones that were written");
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+BENCHMARK(schema_signature_encode);
+BENCHMARK(schema_signature_read<true>)->Name("schema_signature_decode");
+BENCHMARK(schema_signature_read<false>)->Name("schema_signature_unverified_decode");
 BENCHMARK(encode<cose_sign1_as_a_tuple>)->Name("cose_sign1_as_a_tuple_encode")->Arg(100)->Arg(1024);
 BENCHMARK(decode<cose_sign1_as_a_tuple>)->Name("cose_sign1_as_a_tuple_decode")->Arg(100)->Arg(1024);
 BENCHMARK(encode<cose_sign1>)->Name("cose_sign1_item_by_item_encode")->Arg(100)->Arg(1024);
