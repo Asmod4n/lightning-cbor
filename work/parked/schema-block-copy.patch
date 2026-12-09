@@ -1,0 +1,20 @@
+diff --git a/include/cbor/schema.hpp b/include/cbor/schema.hpp
+index 0d2ee0e..a4a70ba 100644
+--- a/include/cbor/schema.hpp
++++ b/include/cbor/schema.hpp
+@@ -745,8 +745,13 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
+             std::span<const B>{part<At + size_of_the_heads_of_a_typed_std_array<T>, size_of_the_bytes_of_a_typed_std_array<T>>(all)},
+             std::span<typename T::value_type>{value});
+     } else if constexpr (byte_string_of_fixed_size<T>) {
+-        std::ranges::transform(part<At + size_of_the_head_of_a_byte_string_of_fixed_size<T>, std::tuple_size_v<T>>(all),
+-                               value.begin(), cast_to<std::byte>);
++        constexpr std::size_t size = std::tuple_size_v<T>;
++        const std::span<const B, size> content = part<At + size_of_the_head_of_a_byte_string_of_fixed_size<T>, size>(all);
++        if consteval {
++            std::ranges::transform(content, value.begin(), cast_to<std::byte>);
++        } else {
++            std::ranges::copy(view_as<std::byte, B>(content).template first<size>(), value.begin());
++        }
+     } else if constexpr (is_a_std_array<T>) {
+         [&]<std::size_t... I>(std::index_sequence<I...>) {
+             (load<typename T::value_type, At + offset_of_the_element<T, I>()>(all, std::get<I>(value)), ...);
