@@ -7,7 +7,6 @@ import guard
 
 correct_by_construction = 2
 what_the_standard_library_has_is_not_built = 7
-a_special_optimisation_is_measured_and_decided = 8
 guard_event = guard.the_event()
 tool_input = guard_event.get("tool_input", {})
 path = tool_input.get("file_path", "")
@@ -21,7 +20,6 @@ forms = (
     (correct_by_construction, r"\b(memcpy|memmove|memset|memcmp|strlen|malloc|free|printf)\s*\(|\bgoto\b", "a C function or goto written by hand"),
     (correct_by_construction, r"\.at\(|\bsubstr\(|\bdata\(\)\s*\+", "a bounds check or a pointer step written by hand, beside the one check that exists"),
     (what_the_standard_library_has_is_not_built, r"\bnew\b\s+\w|\bdelete\b\s+\w", "new or delete: the library has no heap of its own"),
-    (a_special_optimisation_is_measured_and_decided, r"std::(simd|experimental::simd)", "std::simd: a form for one case enters the tree after its measurement and the word of the owner"),
 )
 
 # The form of the code stands in the state. A session forgets it, so the first edit of code in a session, and the

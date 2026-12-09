@@ -77,19 +77,6 @@ if(PROJECT_IS_TOP_LEVEL)
         add_test(NAME cbor_test COMMAND cbor_test)
     endif()
 
-    # The library writes a sequence of structs with vectors of the width that the processor has. One binary for
-    # each width that the library can be told to prefer runs the same cases, so every form runs on one machine.
-    the_file_is_tested(test/schema_sequences_of_structs.cpp is_tested)
-    if(is_tested)
-        foreach(bits IN ITEMS 0 128)
-            add_executable(sequences_of_structs_with_vectors_of_${bits}_bits test/main.cpp test/schema_sequences_of_structs.cpp)
-            target_link_libraries(sequences_of_structs_with_vectors_of_${bits}_bits PRIVATE cbor doctest::doctest)
-            target_compile_options(sequences_of_structs_with_vectors_of_${bits}_bits PRIVATE ${warnings})
-            target_compile_definitions(sequences_of_structs_with_vectors_of_${bits}_bits PRIVATE CBOR_PREFER_VECTOR_WIDTH=${bits})
-            add_test(NAME sequences_of_structs_with_vectors_of_${bits}_bits COMMAND sequences_of_structs_with_vectors_of_${bits}_bits)
-        endforeach()
-    endif()
-
     option(WITH_INTEROP_TEST "The test that compares with nlohmann/json is built" ON)
     the_file_is_tested(test/interop.cpp is_tested)
     if(WITH_INTEROP_TEST AND is_tested)

@@ -4,8 +4,7 @@
 // with signed integers, a nested struct, a std::array and a time. of_fixed_size: five numbers, with the counts
 // 1 to 6, 8 and 16, encode and decode, for the count of structs at which the byte shuffle starts to gain (owner,
 // 2026-12-08). Each row encodes as many times as fill
-// COLD_BYTES, into a std::vector that keeps its memory. -DCBOR_PREFER_VECTOR_WIDTH=<bits> caps the width of
-// the vectors that the library uses. The rows with a_page take the greatest count of structs whose message
+// COLD_BYTES, into a std::vector that keeps its memory. The rows with a_page take the greatest count of structs whose message
 // fills at most one page of 4096 bytes; decode checks each head, unverified_decode checks the bounds only. The
 // counter messages_for_each_iteration and the time of an iteration give the messages for each second.
 #include "memory_probe.hpp"
