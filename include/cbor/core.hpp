@@ -423,9 +423,12 @@ template <class T> inline constexpr bool is_a_set = false;
 template <class K, class C, class A> inline constexpr bool is_a_set<std::set<K, C, A>> = true;
 template <class K, class H, class E, class A> inline constexpr bool is_a_set<std::unordered_set<K, H, E, A>> = true;
 
+template <class T> struct is_a_data_item;
+
 template <class E>
 concept item_that_is_no_number_and_no_byte =
-    (!std::is_arithmetic_v<E> || integer_of_128_bits<E> || character<E>) && !std::same_as<E, std::byte>;
+    (!std::is_arithmetic_v<E> || integer_of_128_bits<E> || character<E>) && !std::same_as<E, std::byte> &&
+    is_a_data_item<E>::value;
 
 template <class T>
 concept array = is_a_vector<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
@@ -461,13 +464,20 @@ inline constexpr bool owns_each_of_its_elements<std::pair<First, Second>> =
 template <class... Ts>
 inline constexpr bool owns_each_of_its_elements<std::tuple<Ts...>> = (element_that_a_tuple_owns<Ts> && ...);
 
+template <class T> inline constexpr bool each_element_is_a_data_item = false;
+template <class First, class Second>
+inline constexpr bool each_element_is_a_data_item<std::pair<First, Second>> =
+    is_a_data_item<First>::value && is_a_data_item<Second>::value;
+template <class... Ts>
+inline constexpr bool each_element_is_a_data_item<std::tuple<Ts...>> = (is_a_data_item<Ts>::value && ...);
+
 template <class T> inline constexpr bool is_an_optional = false;
 template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true;
 
 template <class T> inline constexpr bool is_an_item_or_null = false;
 template <class V>
 inline constexpr bool is_an_item_or_null<std::optional<V>> =
-    element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V>;
+    element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V> && is_a_data_item<V>::value;
 
 // A std::optional outside a struct: the item, or null where it is empty. A value type that is null itself, or
 // that is a std::optional, would give null two meanings.
@@ -476,20 +486,22 @@ concept optional_item = is_an_optional<T> && is_an_item_or_null<T>;
 
 // A std::pair or a std::tuple: an array of as many items as it has elements, each of its own type.
 template <class T>
-concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T>;
+concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T> && each_element_is_a_data_item<T>;
 
 inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class T>
 concept set = is_a_set<T> && !std::floating_point<typename T::key_type> && !std::same_as<typename T::key_type, bool> &&
               !integer_of_128_bits<typename T::key_type> && !is_the_bignum<typename T::key_type> &&
-              !big_integer_of_a_library<typename T::key_type> && !std::same_as<typename T::key_type, std::byte>;
+              !big_integer_of_a_library<typename T::key_type> && !std::same_as<typename T::key_type, std::byte> &&
+              is_a_data_item<typename T::key_type>::value;
 
 template <class T>
 concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<typename T::key_type> &&
               !is_the_bignum<typename T::key_type> && !big_integer_of_a_library<typename T::key_type> &&
               requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
+    requires is_a_data_item<typename T::key_type>::value && is_a_data_item<typename T::mapped_type>::value;
     { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
     value.clear();
     value.size();
@@ -550,6 +562,8 @@ concept data_item = scalar<T> || character<T> || string<T> || byte_string_of_fix
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
                     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
+
+template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
 
 }
 
