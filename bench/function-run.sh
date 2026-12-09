@@ -21,7 +21,7 @@ flags=${FLAGS:-"-std=c++26 -O2 -march=$level -falign-functions=64 -falign-loops=
 others="-isystem /others/glaze-v9.1.0/include -isystem /bench/generated"
 link_flags="-pie -fuse-ld=mold"
 libraries=${LIBRARIES:-}
-compilers="gxx:g++-16 clang:clang++-23"
+compilers=${COMPILERS:-"gxx:g++-16 clang:clang++-23"}
 variants="a aa b"
 export GLIBC_TUNABLES=glibc.malloc.trim_threshold=1073741824:glibc.malloc.mmap_threshold=33554432:glibc.malloc.top_pad=268435456
 . /bench/round.sh
@@ -121,7 +121,7 @@ measure() {
 	echo "priority: $(cat "$dir/out/priority")"
 	binaries=$(cd "$dir/bin" && ls)
 	run_rounds "$ROUNDS" "$dir/out" one_round each_pair_has_enough_steady_starts "$ROUND_SECONDS"
-	export EVENTS_OF_THE_MACHINE_PROBE=$events_of_the_machine_probe
+	export EVENTS_OF_THE_MACHINE_PROBE=$events_of_the_machine_probe COMPILERS_USED=$compilers
 	python3 -I /bench/context.py "$dir" "$steal_limit_percent" g++-16 clang++-23 -- "$dir/bin/a.gxx" "$dir/bin/a.clang" \
 		> "$dir/out/context.json"
 	python3 -I - "$dir" "$flags" "$(warnings_for g++-16 | tr '\n' ' ')" "$(warnings_for clang++-23 | tr '\n' ' ')" \
@@ -208,6 +208,7 @@ print(json.dumps({
     "flags": flags,
     "flags_added_for_gxx": "-freflection",
     "flags_added_for_b": env.get("FLAGS_OF_B", ""),
+    "compilers": env["COMPILERS_USED"],
     "warnings": {"gxx": warnings_gxx.strip(), "clang": warnings_clang.strip()},
     "link_flags": env.get("LINK_FLAGS_USED", "-pie -fuse-ld=mold"),
     "gxx_binary": binaries.get("a.gxx", {}),

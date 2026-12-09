@@ -4,7 +4,8 @@
 # The method stands in the state of the repository, topic bench. OTHERS_DIR names a directory with the
 # libraries that a block compares against; it is mounted at /others. FLAGS_OF_B names build flags that only
 # commit b gets, after the flags of both. LIBRARIES names the libraries that a block links, as flags of the linker. ROWS names the rows that run, as a regular expression of Google
-# Benchmark; with no ROWS every row of the block runs. A run ends when each pair of arms has STEADY_PAIRS pairs
+# Benchmark; with no ROWS every row of the block runs. COMPILERS names the compilers as tag:compiler pairs, for
+# example "gxx:g++-16"; with no COMPILERS both g++ and clang++ build. A run ends when each pair of arms has STEADY_PAIRS pairs
 # of starts at one speed of the machine, after ROUND_SECONDS, or after ROUNDS rounds.
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 <commit-a> <commit-b> <block>" >&2; exit 2; }
@@ -54,7 +55,7 @@ bench_commit=$(name_bench_commit "$repo" "$source_file" bench/function.sh bench/
 build_and_measure_in_container "$image" "$run" function-run.sh \
 	-v "$cache":/ccache:U -v "$root/function/pch":/pch:U \
 	-e CCACHE_DIR=/ccache -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
-	-e ROUNDS="$ROUNDS" -e ROUND_SECONDS="$ROUND_SECONDS" -e STEADY_PAIRS="$STEADY_PAIRS" -e ROWS="${ROWS:-}" -e MIN_TIME="$MIN_TIME" -e COLD_BYTES="$COLD_BYTES" -e FLAGS="${FLAGS:-}" -e FLAGS_OF_B="${FLAGS_OF_B:-}" -e LIBRARIES="${LIBRARIES:-}" \
+	-e ROUNDS="$ROUNDS" -e ROUND_SECONDS="$ROUND_SECONDS" -e STEADY_PAIRS="$STEADY_PAIRS" -e ROWS="${ROWS:-}" -e MIN_TIME="$MIN_TIME" -e COLD_BYTES="$COLD_BYTES" -e FLAGS="${FLAGS:-}" -e FLAGS_OF_B="${FLAGS_OF_B:-}" -e LIBRARIES="${LIBRARIES:-}" -e COMPILERS="${COMPILERS:-}" \
 	-e NOISE_FLOOR_PERCENT="$NOISE_FLOOR_PERCENT" -e BLOCK="$block" -e STAMP="$stamp" -e COMMIT_A="$commit_a" \
 	-e COMMIT_B="$commit_b" -e BENCH_COMMIT="$bench_commit" -v "${OTHERS_DIR:-/home/user/others}":/others:ro
 
