@@ -1164,14 +1164,17 @@ template <std::size_t L>
 CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L> vector_of_the_bytes(std::span<const std::byte, L> from) noexcept
 {
     std::array<std::byte, L> bytes;
-    std::ranges::copy(from, bytes.begin());
+    std::copy(from.begin(), from.end(), bytes.begin());
     return std::bit_cast<vector_of_signed_bytes<L>>(bytes);
 }
 
 template <std::size_t L>
 CBOR_ALWAYS_INLINE inline void copy_a_vector_to_the_bytes(std::span<std::byte, L> to, const vector_of_signed_bytes<L> &from) noexcept
 {
-    std::ranges::copy(std::bit_cast<std::array<std::byte, L>>(from), to.begin());
+    std::array<std::int8_t, L> bytes;
+    std::simd::unchecked_store(from, bytes);
+    const std::span<const std::byte, L> stored = std::as_bytes(std::span{bytes});
+    std::copy(stored.begin(), stored.end(), to.begin());
 }
 
 enum class table_of_a_byte_shuffle : std::uint8_t {
