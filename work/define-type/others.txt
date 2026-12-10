@@ -1,0 +1,408 @@
+CBOR TAGS AND MAP/ARRAY CHOICE IN C++ (AND C) SERIALIZATION LIBRARIES
+=====================================================================
+Scope: C++ only, at the owner's request. Rust, Go, Python, JS and Ruby were dropped.
+Date: 2026-12-10.
+
+How this was checked:
+- READ IN SOURCE: jsoncons 1.5.0, nlohmann/json, QCBOR 1.7.0, tinycbor, libcbor
+  (all in the image localhost/interop); Glaze (main), reflect-cpp (main),
+  libcppbor (Android), cbor-lite (Isode, GitHub mirror), zpp_bits README
+  (shallow clones in the scratchpad).
+- FROM DOCS ONLY: QCBOR v2 (its README on the dev branch); yalantinglibs
+  struct_pack (the intro page).
+- FROM KNOWLEDGE, NOT CHECKED THIS TIME: Boost.Describe, Boost.PFR (headers are
+  present in the image but were not read), cereal, bitsery.
+- NOT BUILT OR RUN: no example below was compiled.
+- LICENCES: none of these libraries is GPL. cereal is BSD, bitsery is MIT.
+
+The five questions:
+  (1) how a tag is attached (to a type, a member, a value at run time, an
+      alias or newtype, from outside or from inside);
+  (2) where a tag can sit (number, string, container element, top level);
+  (3) how map or array is chosen for a struct, and integer keys;
+  (4) on read: tag missing, or another tag comes;
+  (5) a one-line example.
+
+----------------------------------------------------------------------------
+1. jsoncons (C++, Boost licence), with jsoncons_ext/cbor
+----------------------------------------------------------------------------
+(1) Two layers.
+  a) semantic_tag: an enum of 22 values (none, bigint, bigdec, datetime,
+     epoch_second, epoch_milli, epoch_nano, base16, base64, base64url, uri,
+     bigfloat, float128, multi_dim_row_major, multi_dim_column_major, clamped,
+     ext, id, regex, code, ...). Every visitor call (uint64_value,
+     string_value, begin_array, ...) takes one. The CBOR encoder maps each
+     value to a fixed CBOR tag number: datetime->0, epoch_second->1,
+     bigint->2/3, bigdec->4, bigfloat->5, base64url->21, base64->22,
+     base16->23, uri->32, multi_dim->40/1040. It is a closed set, not an
+     arbitrary tag number.
+  b) Raw tag numbers, from basic_cbor_encoder only (not from the generic
+     visitor): uint64_value_with_tag(v, tag), int64_value_with_tag,
+     double_value_with_tag, string_value_with_tag, byte_string_value_with_tag,
+     bool_value_with_tag, null_value_with_tag, begin_array_with_tag,
+     begin_object_with_tag. In addition, a byte string inside basic_json can
+     carry an arbitrary "ext_tag":
+       json(byte_string_arg, bytes, 12345)
+     writes tag 12345 and then the bstr.
+  How a user type gets a tag: specialize, from outside,
+  jsoncons::reflect::json_conv_traits<Json,T> (formerly json_type_traits) or
+  encode_traits / decode_traits, and emit the value with a semantic_tag
+  (or, on a cbor_encoder, a raw tag). The JSONCONS_*_TRAITS macros (ALL_MEMBER,
+  N_MEMBER, MEMBER_NAME, CTOR_GETTER, GETTER_SETTER, TPL_*, ENUM, POLYMORPHIC)
+  have no tag parameter. The _NAME_ variants take per-member tuples
+  (member, "name", mode, match, into, from); into/from can convert a member,
+  but they do not tag it. Typed arrays (RFC 8746) are chosen at run time by
+  cbor_options::use_typed_arrays(true).
+(2) On any item: numbers, strings, byte strings, arrays, maps, null and bool,
+  at any depth, including the top level.
+(3) The macros always write a map with text keys. An array comes only from
+  std::tuple or std::pair, or from a hand-written trait specialization that
+  calls begin_array. Integer keys for structs: none in the macros. A
+  std::map<int,T> is written with integer keys.
+(4) On read, the parser turns known tags into a semantic_tag (0, 1, 2, 3, 4, 5,
+  21-23, 25/256 stringref, 32-36, 40/1040, typed arrays 64-87). Every other
+  tag number is ignored when decoding into a type. A cursor or visitor can
+  still see it through cbor_cursor::raw_tag(). Whether a missing tag is
+  allowed is up to the trait the user writes. The library never requires a
+  tag.
+(5) enc.uint64_value_with_tag(1700000000, 1);  or
+    JSONCONS_ALL_MEMBER_TRAITS(ns::Point, x, y)   // map {"x":..,"y":..}
+
+----------------------------------------------------------------------------
+2. Glaze (C++23, MIT), glaze/cbor
+----------------------------------------------------------------------------
+(1) No general means to put a user's tag on a type, member or value. There is
+  no tagged wrapper and no glz::meta option for it. Tags come only from
+  built-in type mappings:
+    system_clock::time_point -> tag 0 (RFC 3339 text);
+    glz::epoch_seconds/millis/micros/nanos -> tag 1;
+    std::complex -> 43000; complex arrays -> 43001;
+    Eigen matrices -> 40/1040;
+    contiguous numeric containers -> RFC 8746 typed arrays 64-87.
+  A user tag needs a hand-written specialization from outside,
+  glz::to<CBOR,T> / glz::from<CBOR,T>, that calls cbor_detail::encode_arg
+  with major::tag. That is internal API, but it is how the library's own
+  types do it. A "tag" in glz::meta is a variant discriminator key in the
+  map, NOT a CBOR tag.
+(2) Built-in tags only, on time values, complex values and arrays, wherever
+  those types occur.
+(3) Aggregates are reflected with no macro (pure reflection: member count by
+  brace-init probing, names from __PRETTY_FUNCTION__). glz::meta<T> declared
+  from outside (or "struct glaze" inside) gives either:
+    value = glz::object("a", &T::a, ...)   -> map
+    value = glz::array(&T::a, ...)         -> array (glaze_array_t)
+  The structs_as_arrays option exists in core/opts.hpp but is not read
+  anywhere under glaze/cbor/ (grep). Keys are text only; there are no
+  integer keys for struct members.
+(4) time_point and epoch types: tag optional (a bare text value or a bare
+  number is accepted). Nested tags inside tag 1 are rejected. Typed arrays:
+  the tag must match the element type exactly, otherwise error.
+  Not checked: whether a tag in front of a plain int is rejected. Probably an
+  error, since no generic tag-skip was found in read.hpp; skip.hpp skips tags
+  only when skipping unknown keys.
+(5) template<> struct glz::meta<P>{ static constexpr auto value = glz::array(&P::x,&P::y); };
+
+----------------------------------------------------------------------------
+3. nlohmann/json (C++11, MIT)
+----------------------------------------------------------------------------
+(1) Only through binary values: byte_container_with_subtype. A binary with
+  set_subtype(n) is written as tag n followed by a bstr (the writer picks
+  0xD8 to 0xDB by size). So a tag can sit only on a byte string, at run
+  time, on the value. Types come in through to_json/from_json (ADL), an
+  adl_serializer<T> specialization from outside, or the macros
+  NLOHMANN_DEFINE_TYPE_INTRUSIVE / _NON_INTRUSIVE / _WITH_DEFAULT /
+  _ONLY_SERIALIZE. None of these takes a tag.
+(2) Only on a byte string (at any depth).
+(3) The macros write a map with text keys. An array comes only from a
+  hand-written to_json that builds json::array(). No integer keys for
+  structs (json object keys are strings).
+(4) from_cbor(..., cbor_tag_handler_t) chooses for the whole parse:
+    error  - any tag throws parse_error;
+    ignore - every tag is dropped;
+    store  - a tag in front of a bstr is kept as the binary subtype.
+  Caveat: store keeps the subtype only for tags >= 24 (heads 0xD8-0xDB).
+  Tags 0-23 fall through and the content is parsed as if untagged, and a
+  stored tag on anything other than a bstr fails.
+(5) json j = json::binary({1,2,3}, 42);  // d8 2a 43 01 02 03
+
+----------------------------------------------------------------------------
+4. QCBOR (C, BSD-3) - v1.7 read in the image; v2 from its README
+----------------------------------------------------------------------------
+(1) Encode: QCBOREncode_AddTag(ctx, n) (QCBOREncode_AddTagNumber in v2)
+  before any item, at run time, by the caller. Typed helpers exist:
+  QCBOREncode_AddTDateEpoch(ctx, uTagRequirement, t),
+  AddTDateString, AddTBigFloat, AddTURI, AddTB64Text ...
+  Each takes QCBOR_ENCODE_AS_TAG or QCBOR_ENCODE_AS_BORROWED (same content,
+  no tag). Nothing is attached to a type: QCBOR has no types; the C++ user
+  writes a function per struct.
+(2) Anywhere: number, string, array, map, nested, top level.
+(3) The caller writes QCBOREncode_OpenMap or QCBOREncode_OpenArray. Map
+  labels are text (...ToMapSZ) or integer (...ToMapN). Decode:
+  QCBORDecode_EnterMap or EnterArray, then
+  QCBORDecode_GetInt64InMapN(ctx, label, &v) or ...InMapSZ.
+(4) "Spiffy" getters take uTagRequirement:
+    QCBOR_TAG_REQUIREMENT_TAG          - tag must be there, otherwise
+                                         QCBOR_ERR_UNEXPECTED_TYPE;
+    QCBOR_TAG_REQUIREMENT_NOT_A_TAG    - must be absent (borrowed content);
+    QCBOR_TAG_REQUIREMENT_OPTIONAL_TAG - either;
+    | QCBOR_TAG_REQUIREMENT_ALLOW_ADDITIONAL_TAGS - other tags in front are
+                                         tolerated; otherwise any other tag
+                                         is an error.
+  Generic: QCBORDecode_GetNthTag(ctx, &item, i), QCBORDecode_IsTagged,
+  QCBORDecode_SetCallerConfiguredTagList (v1 maps only up to a limited
+  number of tags). In v1 a plain getter (GetInt64) ignores tags.
+  In v2:
+    - QCBORDecode_VGetNextTagNumber consumes a tag explicitly;
+    - an unconsumed tag is QCBOR_ERR_UNPROCESSED_TAG_NUMBER (strict by
+      default), unless QCBOR_DECODE_MODE_ALLOW_UNPROCESSED_TAG_NUMBERS;
+    - QCBORDecode_InstallTagDecoders(ctx, table) is a REGISTRATION TABLE at
+      run time of {tag number -> content callback};
+    - QCBORDecode_CompatibilityV1 restores the v1 behaviour.
+(5) QCBOREncode_AddTag(&e, 1); QCBOREncode_AddInt64ToMapN(&e, 4, t);
+    QCBORDecode_GetEpochDateInMapN(&d, 4, QCBOR_TAG_REQUIREMENT_TAG, &t);
+
+----------------------------------------------------------------------------
+5. tinycbor (C, MIT)
+----------------------------------------------------------------------------
+(1) cbor_encode_tag(&enc, tag) before the next item, at run time. Nothing is
+  attached to a type.
+(2) Anywhere.
+(3) The caller uses cbor_encoder_create_map or cbor_encoder_create_array.
+  Keys can be anything: integer keys are simply cbor_encode_int.
+(4) cbor_value_is_tag / cbor_value_get_tag / cbor_value_skip_tag; the reader
+  decides. A validator, cbor_value_validate(&it, flags), offers:
+    CborValidateNoTags          - any tag is an error;
+    CborValidateTagUse          - known tags must have the right content type;
+    CborValidateNoUnknownTags   - and its SA/SR variants; an unknown tag gives
+                                  CborErrorUnknownTag.
+  CborKnownTags lists the known ones.
+(5) cbor_encode_tag(&e, CborDateTimeStringTag); cbor_encode_text_stringz(&e, "2026-12-10T00:00:00Z");
+
+----------------------------------------------------------------------------
+6. libcbor (C, MIT)
+----------------------------------------------------------------------------
+(1) Tree API: cbor_build_tag(n, item) / cbor_new_tag(n) + cbor_tag_set_item,
+  which makes a heap tag node around an item. Streaming API:
+  cbor_encode_tag(n, buf, size). Run time, by value.
+(2) Anywhere.
+(3) cbor_new_definite_map or cbor_new_definite_array; keys are any item, so
+  integer keys are possible.
+(4) The tree keeps the tag (cbor_tag_value, cbor_tag_item); the streaming
+  decoder calls the tag callback (cbor_callbacks.tag). Nothing is checked;
+  the user decides.
+(5) cbor_item_t* t = cbor_build_tag(1, cbor_build_uint32(1700000000));
+
+----------------------------------------------------------------------------
+7. libcppbor (Android, C++17, Apache-2.0)
+----------------------------------------------------------------------------
+(1) A WRAPPER ITEM: cppbor::SemanticTag(uint64_t tag, Item&& item), built at
+  run time on a value, in a heap DOM (Array, Map, Uint, Tstr, ...). Nesting
+  gives several tags. No struct mapping: the user builds Array/Map by hand.
+(2) Anywhere. Item::type() of a SemanticTag reports the type of the tagged
+  item.
+(3) The user picks cppbor::Map or cppbor::Array. Map keys are any Item
+  (Map{1, "x"} gives integer keys; COSE uses that).
+(4) The parser keeps tags: item->semanticTagCount() and semanticTag(n) list
+  them, and asSemanticTag() unwraps. No checking; the user decides.
+(5) auto v = cppbor::SemanticTag(1, cppbor::Uint(1700000000));
+
+----------------------------------------------------------------------------
+8. cbor-lite (Isode, header-only C++, MIT-style)
+----------------------------------------------------------------------------
+(1) Low-level codec: encodeTagAndValue(buf, Major::semantic, n) writes a tag
+  head. ("Tag" in its API means the major type, so the semantic tag is
+  Major::semantic.) encodeEncodedBytes and decodeEncodedBytes write and read
+  tag 24 around a bstr. Run time; no type mapping.
+(2) Anywhere.
+(3) The user writes encodeArraySize or encodeMapSize and the fields; integer
+  keys are just encodeUnsigned.
+(4) decodeEncodedBytes throws "not CBOR Encoded Data" when tag 24 is missing.
+  Otherwise the user reads the head and compares it.
+(5) encodeTagAndValue(buf, Major::semantic, 1u); encodeUnsigned(buf, t);
+
+----------------------------------------------------------------------------
+9. reflect-cpp (C++20, MIT) - CBOR through jsoncons
+----------------------------------------------------------------------------
+(1) No CBOR tags, except a byte string keeping the base16 semantic tag
+  through jsoncons. rfl::TaggedUnion<"type", A, B> is a discriminator field
+  in the map, not a CBOR tag.
+(2) None.
+(3) Aggregates are reflected without a macro. The default is a map with text
+  keys. rfl::Rename<"k", T> is a WRAPPER TYPE on a member that renames it.
+  rfl::NoFieldNames is a processor at the call site:
+    rfl::cbor::write<rfl::NoFieldNames>(x)   -> arrays by position.
+  rfl::Tuple also writes an array. A custom form comes from
+  rfl::Reflector<T> or rfl::parsing::CustomParser specialized from outside,
+  or from a static from_cbor inside the type. No integer keys for structs.
+(4) n/a.
+(5) rfl::cbor::write<rfl::NoFieldNames>(person);
+
+----------------------------------------------------------------------------
+10. Boost.Describe (C++14, BSL) - not a serializer; the means to describe a
+    type
+----------------------------------------------------------------------------
+BOOST_DESCRIBE_STRUCT(T, (Bases...), (m1, m2)) is written outside the type
+(it must be in the same namespace). BOOST_DESCRIBE_CLASS(T, (B), (pub),
+(prot), (priv)) is written inside. describe_members<T, mod_public> gives a
+list of descriptors, each with a name and a member pointer. There is no
+attribute or extra slot per member, so a tag must come from a SEPARATE trait
+keyed on the type or on the member pointer, e.g.
+template<> struct cbor_tag<&T::m> : value<1> {}. Boost.JSON uses Describe
+for the map form and tuple-likes for the array form.
+Example: BOOST_DESCRIBE_STRUCT(Point, (), (x, y))
+
+----------------------------------------------------------------------------
+11. Boost.PFR (C++17, BSL) - positions without a macro
+----------------------------------------------------------------------------
+For aggregates only: boost::pfr::get<I>(t), for_each_field, structure_tie,
+tuple_size. Names come from boost::pfr::get_name<I,T> (C++20, compiler
+tricks). PFR fits the ARRAY-BY-POSITION form naturally; the map form needs
+the names (C++20). PFR has no annotations at all; a tag must come from a
+separate trait.
+Example: boost::pfr::for_each_field(p, [&](auto& f){ write(f); });
+
+----------------------------------------------------------------------------
+12. zpp_bits (C++20, MIT) - not CBOR, but rich means worth copying
+----------------------------------------------------------------------------
+(1) A TYPE ID, the nearest analogue of a tag on a type. It can be given
+  inside the type:
+    using serialize_id = zpp::bits::id<"v1::person"_sha256_int>;
+  or OUTSIDE, as a function that is declared but never defined, found by ADL
+  through its return type:
+    auto serialize_id(const person&) -> zpp::bits::id<"v1::person"_s>;
+  The ID is written before the object. zpp::bits::known_id<...>(v) wraps a
+  value at the call site.
+(2) Before a type's object (in variants), at the top level.
+(3) Positional by default, with a member count by reflection. The count can
+  also be given:
+    using serialize = zpp::bits::members<2>;
+  or outside:
+    auto serialize(const T&) -> zpp::bits::members<2>;
+  The protobuf mode gives FIELD NUMBERS (the analogue of integer keys):
+    using serialize = zpp::bits::pb_protocol;
+  per member with a WRAPPER TYPE
+    zpp::bits::pb_field<T, 20>
+  or a mapping table
+    zpp::bits::protocol<zpp::bits::pb{zpp::bits::pb_map<1, 20>{}}>.
+(4) known_id on read: a wrong id is an error.
+(5) auto serialize_id(const person&) -> zpp::bits::id<"v1::person"_sha256_int>;
+
+----------------------------------------------------------------------------
+13. struct_pack (yalantinglibs, C++17/20, Apache-2.0) - not CBOR
+----------------------------------------------------------------------------
+Positional; aggregates are reflected. YLT_REFL(T, a, b) works outside (any
+namespace) or inside (private members). A TOP-LEVEL TYPE CHECK: a 32-bit hash
+of the type is written first, and deserialization fails on a mismatch, like
+a required tag at the top level. A per-type extra id, static struct_pack_id
+or a free function struct_pack_id(T*), changes the hash.
+struct_pack::compatible<T, version> is a WRAPPER TYPE on a member that adds
+fields later. struct_pb (same suite) gives protobuf field numbers.
+Example: YLT_REFL(person, id, name);
+
+----------------------------------------------------------------------------
+14. cereal (C++11, BSD) / bitsery (C++11, MIT) - not CBOR
+----------------------------------------------------------------------------
+cereal:
+  - serialize(Archive&) is a member, or a free function from outside
+    (save/load split possible).
+  - CEREAL_NVP(x) or make_nvp("k", x) names a member, which gives the map
+    form in JSON/XML. Unnamed members are "value0..."; make_size_tag(n)
+    gives an array.
+  - CEREAL_CLASS_VERSION(T, v) is a MACRO FROM OUTSIDE that attaches an
+    integer to a type, written once per type and handed to serialize(ar,
+    version). This is the nearest analogue of a type tag, but the user
+    checks it.
+  - CEREAL_REGISTER_TYPE gives a polymorphic registration table at run time.
+bitsery:
+  - Positional only; serialize(S&, T&) as a member or free function.
+  - No names, keys or tags. Polymorphism through
+    ext::PolymorphicContext registration.
+
+============================================================================
+TABLE OF MEANS
+============================================================================
+Column "C++ w/o refl": can C++20 do this with no reflection and no
+attributes, by macros, trait or template specializations, wrapper types or
+ADL declarations?
+  YES   - yes.
+  NAMES - yes, but member names need either a macro or C++20 PFR tricks.
+  n/a   - this is a run-time or reader choice.
+
+MEANS                                     | LIBRARIES THAT HAVE IT                        | C++ w/o refl
+------------------------------------------+-----------------------------------------------+-------------
+A Tag API before an item at run time      | QCBOR AddTag, tinycbor cbor_encode_tag,       | YES
+  (stream)                                | libcbor, cbor-lite, jsoncons *_with_tag       |
+B Tag node / wrapper object at run time   | cppbor SemanticTag, libcbor cbor_build_tag,   | YES
+  (DOM)                                   | nlohmann binary subtype (bstr only),          |
+                                          | jsoncons byte_string ext_tag (bstr only)      |
+C Closed enum of semantic tags on values  | jsoncons semantic_tag                         | YES
+D Built-in type -> fixed tag (chrono,     | Glaze, jsoncons (via traits), QCBOR AddTDate.. | YES
+  complex, typed arrays, bignum)          |                                               |
+E Typed helper "as tag / borrowed"        | QCBOR ENCODE_AS_TAG/AS_BORROWED               | YES
+  choice per call                         |                                               |
+F Trait/serializer specialized from       | jsoncons json_conv_traits/encode_traits,      | YES
+  outside a type                          | Glaze to/from<CBOR,T>, glz::meta, nlohmann    |
+                                          | adl_serializer, reflect-cpp Reflector         |
+G Macro from outside listing members      | JSONCONS_*_TRAITS, NLOHMANN_DEFINE_TYPE_NON_  | YES
+                                          | INTRUSIVE, BOOST_DESCRIBE_STRUCT, YLT_REFL,   |
+                                          | CEREAL_CLASS_VERSION (per-type integer)       |
+H Macro/alias inside the type             | NLOHMANN_..._INTRUSIVE, BOOST_DESCRIBE_CLASS, | YES
+                                          | zpp_bits "using serialize_id/serialize",      |
+                                          | glaze "struct glaze", struct_pack_id          |
+I Declared-only ADL function whose return | zpp_bits serialize_id(const T&)->id<..>,      | YES
+  type carries the setting (outside,      | serialize(const T&)->members<N>               |
+  no specialization in a foreign ns)      |                                               |
+J Wrapper type on a member (newtype)      | rfl::Rename, zpp_bits pb_field<T,N>,          | YES
+                                          | struct_pack::compatible<T,v>,                 |
+                                          | glz::epoch_millis (tag 1)                     |
+K Type id written before the object       | zpp_bits serialize_id/known_id (strict),      | YES
+  (type tag), checked on read             | struct_pack type hash (strict, top level),    |
+                                          | cereal class version (user checks)            |
+L Registration table at run time          | QCBOR v2 InstallTagDecoders, cereal           | n/a (run time)
+  (tag -> decoder)                        | CEREAL_REGISTER_TYPE, bitsery                 |
+                                          | PolymorphicContext                            |
+M Tag requirement on read: required /     | QCBOR TAG_REQUIREMENT_* (+ALLOW_ADDITIONAL),  | YES (template
+  forbidden / optional                    | Glaze chrono (optional, built in)             | parameter)
+N Global policy for unknown tags: error / | nlohmann cbor_tag_handler_t, tinycbor         | n/a (option)
+  ignore / keep                           | CborValidateNoTags/NoUnknownTags, QCBOR v2    |
+                                          | strict vs ALLOW_UNPROCESSED, jsoncons         |
+                                          | (ignores; raw_tag() on cursor)                |
+O Map with text keys from member names    | jsoncons, nlohmann, Glaze, reflect-cpp,       | NAMES
+                                          | cereal (nvp)                                  |
+P Array by position                       | Glaze glz::array / glaze_array_t,             | YES (PFR gives
+                                          | reflect-cpp NoFieldNames / rfl::Tuple,        | positions free)
+                                          | jsoncons tuple / pair, zpp_bits, struct_pack, |
+                                          | bitsery, PFR                                  |
+Q Array/map choice per call (processor /  | reflect-cpp write<rfl::NoFieldNames>,         | YES
+  option) vs per type                     | Glaze opts (JSON only, not CBOR)              |
+R Integer keys / field numbers per member | QCBOR ...InMapN, tinycbor/libcbor/cppbor by   | YES
+                                          | hand, zpp_bits pb_field<T,N> / pb_map<i,N>,   |
+                                          | struct_pb                                     |
+S Per-member name / mode / convert tuple  | JSONCONS_*_NAME_TRAITS (member, "name",       | YES
+  in a macro                              | mode, match, into, from)                      |
+T Automatic member discovery of           | Glaze, reflect-cpp, PFR, zpp_bits,            | partly: count and
+  aggregates (no macro)                   | struct_pack                                   | positions yes (C++17
+                                          |                                               | tricks); names need
+                                          |                                               | C++20 tricks; no
+                                          |                                               | attributes ever
+
+Means that need real reflection or attributes (C++26 annotations, or
+attributes in other languages): a tag or key written on the member's own
+declaration, as in "[[=cbor::tag(1)]] int64_t t;", read by the library with
+no macro, no wrapper and no outside trait. No C++ library above has this.
+Each one moves the setting into one of the following:
+  - a wrapper type (J);
+  - an outside or inside macro (G, H);
+  - a trait specialization (F);
+  - an ADL declaration (I).
+Without reflection, the means that carry a tag per member with the type
+unchanged are:
+  (a) a wrapper type on the member (J);
+  (b) a trait keyed on the member pointer (template<auto MemPtr> struct
+      tag_of), used together with Describe/PFR positions or with a macro list
+      (G, S);
+  (c) a macro tuple per member, as in jsoncons (member, "name", ...) (S).
+Per type, without reflection:
+  - trait specialization (F);
+  - inside alias (H);
+  - declared-only ADL function (I).
