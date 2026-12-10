@@ -1,0 +1,115 @@
+PLAN: CBOR_DEFINE_TYPE(existing type, new name, tag number), and cbor::tagged_item goes (2026-12-10)
+
+THE DECISION (owner, 2026-12-09, words: "Wie CBOR das will / std::string hat ne feste api / Hauptsache wir können
+cose darstellen"):
+CBOR_DEFINE_TYPE(existing type, new name, tag number) makes a new type that has the API of the existing type and
+nothing else: struct new name : existing type { using existing type::existing type; }, and gives it the tag. On
+the wire it is the tag number (RFC 8949 section 3.4) and then the item of the existing type, not a map. Class
+types only; a number does not compile. The measure: COSE (RFC 9052) can be written, e.g. COSE_Sign1 as tag 18 over
+a std::tuple. Earlier (plan one-place-for-tags, line 124): CBOR_DEFINE_TYPE stands in place of cbor::tagged_item,
+which the owner sees as useless in the public API.
+
+FACTS FROM A PROBE (scratchpad define-type/probe.cpp, g++-16 and clang++-23, -std=c++26 -Wall -Wextra -Werror,
+compiled and run):
+F1. struct name : E { using E::E; } over std::array is no aggregate (both compilers: "it has an inherited
+    constructor"), so name{{...}} does not compile.
+F2. An inherited constructor whose first parameter is a reference to the base is excluded when one argument of
+    the base type is given ([over.match.funcs.general]), so name(E{...}) does not compile for std::array, and
+    for a std::vector or std::tuple it picks another constructor or none.
+F3. With a base template between them, every form compiles and runs:
+      template <class E, std::uint64_t N> struct defined : E {
+          using E::E;
+          constexpr defined() = default;
+          constexpr defined(E content) : E(std::move(content)) {}
+      };
+      #define CBOR_DEFINE_TYPE(existing, name, number) \
+          struct name : ::cbor::detail::defined<existing, number> { using ::cbor::detail::defined<existing, number>::defined; }
+    label{"abc"}, label(3, 'x'), label(std::string{...}), label l = std::string{...}, sign1{bytes, map, nullopt,
+    bytes}, sign1{content}, signature{} and signature{std::array{...}} over std::array<std::byte, 4>,
+    names{"a", "b"}; sizeof(signature) == sizeof(std::array<std::byte, 4>).
+F4. The trait finds the base by deduction from derived to base, with no static member and no specialization:
+      template <class E, std::uint64_t N> std::type_identity<defined<E, N>> base_of(const defined<E, N> &);
+      concept defined_type = requires(const T &v) { base_of(v); };
+    It holds for label and sign1 and not for std::string.
+F5. The macro stands in the namespace of the user (the struct is defined there). This differs from
+    CBOR_DEFINE_TYPE_MEMBERS, which stands outside every namespace because it specializes cbor::describe_members.
+F6. The existing type passes the macro as one argument: a type with a comma (std::tuple<a, b>, std::map<k, v>)
+    needs an alias first, as CBOR_DEFINE_TYPE_MEMBERS already says for its type.
+
+PUBLIC FORM TO SHOW THE OWNER BEFORE CODE (step 0):
+    namespace app {
+    using sign1_content = std::tuple<bytes, std::map<std::int64_t, bytes>, std::optional<bytes>, bytes>;
+    CBOR_DEFINE_TYPE(sign1_content, cose_sign1, 18);
+    CBOR_DEFINE_TYPE(std::string, label, 3602);
+    }
+    cose_sign1 message{protected_header, {}, payload, signature};
+    cbor::structs::encode(out, message);   // d2 84 ...
+  Open for the owner: (a) the macro stands in the namespace of the type, unlike CBOR_DEFINE_TYPE_MEMBERS;
+  (b) the base cbor::detail::defined<E, N> shows in compiler messages; (c) the constructor from E (F3) is the one
+  constructor the library writes; (d) which tests of tagged_item over a number stay (see step 5).
+
+STEPS
+1. core.hpp: detail::defined<E, N> (F3) with requires(std::is_class_v<E> && !std::is_final_v<E> &&
+   is_a_tag_for_the_user(N)) and static_asserts with a message each: E is a data item; E is no struct (a struct
+   names its own tag with CBOR_DEFINE_TYPE_MEMBERS, as tagged_item says today); E is no defined type itself? (no:
+   a defined type over a defined type is a tag over a tag and is valid CBOR; it stays allowed). The trait
+   defined_type (F4) and content_of_the_defined_type<T> = E. The macro CBOR_DEFINE_TYPE in core.hpp next to
+   tagged_item, with its doc comment (where it stands, the alias for a comma, class types only, the constructors).
+2. Recognition. A defined type is a range or an aggregate or neither, by its base. Each concept that matches by
+   specialization (is_a_vector, is_a_pair_or_a_tuple, is_a_std_array, is_a_set, map by member types) must not
+   take it, and structure<T> must not take it (std::array base: aggregate is false by F1, but has_a_description
+   is false too; check every concept in core.hpp 247-601 with a static_assert in the test for label, sign1,
+   signature, names). map<T> is matched by member types (key_type, mapped_type): a defined type over std::map
+   has them, so map<T> must exclude defined_type. data_item gets || is_a_defined_data_item<T>.
+3. Read and write, in the places where tagged_item stands today (core.hpp 2145 read, 2197 find_the_error,
+   2409, 2996 append; views_in 653; structs.hpp holds_itself 38, is_selected_by_its_tag 319,
+   tag_number_of_the_alternative 330): each takes defined_type and works on static_cast<E&>(value) /
+   static_cast<const E&>(value). The read of a tag head, the compare of the number and the error places stay
+   those of tagged_item (incorrect_type at the place of the tag head).
+4. schema.hpp: tagged_wrapper, content_of, has_a_fixed_size, is_a_schema_type, the visitors 721, 889, 2209,
+   2329, 2519, read_schema 1836, and the variant 1876 take defined_type in place of is_a_tagged_item.
+5. tagged_item goes. Its uses (33 in include/, 23 files in test/, bench/, interop/) change to CBOR_DEFINE_TYPE.
+   A tagged_item over a number (uint32_t, uint8_t, uint16_t, int32_t, optional<uint16_t>, undefined_t) has no
+   form after the change; such a test either takes a class content (std::string, std::vector<std::byte>, a
+   std::tuple of the number) where the test is about the tag, or goes where it is about the number behind a tag.
+   The list of those tests with the choice for each goes to the owner (point d).
+   does_not_compile/tagged_item_of_a_struct becomes defined_type_of_a_struct; new wrong uses: a number, a final
+   class, a tag number of the standard (1, 258), a std::variant alternative pair of one tag (already covered by
+   the variant message).
+6. path.hpp: at_path through a defined type behaves as through tagged_item today (check what it does now).
+7. Tests (new test/defined_type.cpp): the forms of F3; round trip of label, sign1 (COSE_Sign1 of RFC 9052
+   Appendix C.2.1, bytes from the RFC text, read and written), signature over std::array, names; a defined type
+   as member, element, optional, map value, variant alternative; every cut of each fails at compile time; the
+   wrong tag number; schema round trip of a struct with a defined type member; at_path into the content.
+   The static_asserts of step 2.
+8. Interop: the cases that use tagged_item (types.hpp label 3602) change to CBOR_DEFINE_TYPE, same bytes.
+9. Bench: typical_messages.cpp uses tagged_item<18, ...> for COSE; it changes to CBOR_DEFINE_TYPE. Bench of the
+   rows of typical_messages before and after (old arm 1 commit before, new arm after), because the read now goes
+   through a base cast and a different overload.
+
+NOT IN THE PLAN: a defined type over a scalar (owner: no); a CBOR_DEFINE_TYPE for a class template.
+
+CHANGES AFTER THE REVIEW (second agent, 2026-12-10: approved with changes; probes in review/)
+R1. Also: structs.hpp:499-509 (variant branch .content); schema.hpp:109-123 content_of needs number = N;
+    core.hpp:166-167, 558, 567/629; the comments core.hpp:140 and schema.hpp:1870; interop read.cpp, write.cpp,
+    cases.json 372/1729 (case name "tagged_item" stays), jsoncons/partner.json.
+R2. schema_set (schema.hpp:274) takes a defined type over std::set and std::unordered_set: add && !defined_type<T>.
+    The map and schema_set exclusions land before the new specializations (else views_in 647, holds_itself 28,
+    is_a_schema_type 263 are ambiguous).
+R3. A class derived further (struct user : label { int extra; }) satisfies the trait and would lose extra:
+    static_assert(sizeof(T) == sizeof(defined<E,N>)) in read and append, with a wrong use. Two defined bases: the
+    trait is false; wrong use. The function of the trait gets a name of the library (ADL reaches the user's
+    namespace and std).
+R4. views_in: template <defined_type T> struct views_in<T> : views_in<E>; static_asserts that a defined type over
+    std::string_view and std::span<const std::byte> holds a view; wrong use: decode of such a type from a
+    temporary.
+R5. undefined_t and std::optional<std::uint16_t> are class types: test/undefined.cpp:98 and test/optional.cpp:75-76
+    keep their form. Only the numbers uint8/16/32 and int32 lose theirs (structure.cpp 241, 358; schema_types.hpp
+    729, 735, 750, 783, 948; not_well_formed.cpp 115; schema_variant.cpp 37; schema_places.cpp 53;
+    schema_replace.cpp 33, 154).
+R6. Bench: one commit after step 3 and before step 5, where both forms exist; ROWS='cose_sign1_as_a_tuple'.
+R7. Steps 2 and 3 are one commit. Step 7 before step 5. Step 6: path.hpp skips tag heads (279, 456, 728); a test
+    only.
+R8. More tests: variant of a defined type and a struct; defined types over set, unordered_set, map; tag numbers
+    24, 55799, 64-87; a defined type as key of std::map. For the owner: label == other_label over std::string with
+    another tag compiles and is true (tagged_item compared only the same number).
