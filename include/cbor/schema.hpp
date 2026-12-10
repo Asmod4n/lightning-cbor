@@ -1153,6 +1153,7 @@ inline constexpr unsigned bits_above_the_bit_of_the_negative_major_type =
 
 inline constexpr std::size_t bytes_of_a_vector_of_the_target = std::simd::vec<std::int8_t>::size();
 inline constexpr std::size_t least_bytes_of_a_vector_of_a_byte_shuffle = 16;
+inline constexpr unsigned bits_below_the_sign_bit_of_a_byte = rfc8949::bits_of_a_byte - 1;
 inline constexpr bool the_target_has_vectors_for_a_byte_shuffle =
     bytes_of_a_vector_of_the_target >= least_bytes_of_a_vector_of_a_byte_shuffle &&
     bytes_of_the_widest_vector % bytes_of_a_vector_of_the_target == 0;
@@ -1226,7 +1227,7 @@ CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(vector_of_signed_by
         if constexpr (the_piece_takes_a_byte_of_the_window<E, L, Piece, Window, Table>) {
             V window = vector_of_the_bytes<L>(memory.template subspan<Window * L, L>());
             if constexpr (Table == table_of_a_byte_shuffle::of_the_signs_on_the_wire)
-                window = std::simd::select(window < V(std::int8_t{0}), V(std::int8_t{-1}), V(std::int8_t{0}));
+                window = window >> bits_below_the_sign_bit_of_a_byte;
             piece |= std::simd::permute(window, [](int i) consteval {
                 const std::uint8_t from = source_of_the_byte_at<E, Table>(Piece * L + static_cast<std::size_t>(i));
                 return from != no_byte_of_memory && from / L == Window ? static_cast<int>(from % L) : std::simd::zero_element;
@@ -1281,7 +1282,7 @@ CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::s
 }
 
 template <element_of_a_byte_shuffle E>
-CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<const E> elements) noexcept
+CBOR_FLATTEN std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<const E> elements) noexcept
 {
     if constexpr (the_target_has_vectors_for_a_byte_shuffle)
         return shuffle_the_elements_that_lie_whole<E, bytes_of_a_vector_of_the_target>(room, elements);
@@ -1327,7 +1328,7 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
             V heads(std::int8_t{0});
             take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(heads, wire);
             const V moved = std::bit_cast<V>(std::bit_cast<U>(heads) << bits_above_the_bit_of_the_negative_major_type);
-            piece ^= std::simd::select(moved < V(std::int8_t{0}), V(std::int8_t{-1}), V(std::int8_t{0}));
+            piece ^= moved >> bits_below_the_sign_bit_of_a_byte;
         }
         copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
     };
@@ -1357,7 +1358,7 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
 }
 
 template <bool types_are_checked, element_of_a_byte_shuffle E>
-CBOR_ALWAYS_INLINE inline std::size_t load_the_first_elements(std::span<E> elements, std::span<const std::byte> wire) noexcept
+CBOR_FLATTEN std::size_t load_the_first_elements(std::span<E> elements, std::span<const std::byte> wire) noexcept
 {
     if constexpr (the_target_has_vectors_for_a_byte_shuffle)
         return load_the_elements_that_lie_whole<types_are_checked, E, bytes_of_a_vector_of_the_target>(elements, wire);
