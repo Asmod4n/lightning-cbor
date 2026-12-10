@@ -37,7 +37,9 @@ for name in ${@:-compiler floor verification}; do
       continue
     fi
   fi
-  if podman build --pull=always --no-cache -t "localhost/$name:next" "$context" > "$logs/$name.log" 2>&1; then
+  pull=always
+  grep -q '^FROM localhost/' "$context/Containerfile" && pull=never
+  if podman build --pull=$pull --no-cache -t "localhost/$name:next" "$context" > "$logs/$name.log" 2>&1; then
     podman tag "localhost/$name:next" "localhost/$name:latest"
     podman rmi "localhost/$name:next" > "$logs/$name.rmi.log" 2>&1
     echo "$name: built"
