@@ -1,0 +1,101 @@
+Plan: a std::variant with no tag selects its alternative by the head (cbor::structs and cbor::at_path)
+
+Owner decision (state, 2026-12-10, topic "wire and types"): a std::variant whose alternatives carry no tag selects
+its alternative by the head of the item, with no new API. Major type 0 fills the unsigned integer alternative; with
+none, the signed one if the value fits. Major type 1 fills the signed integer alternative. int64_t{5} writes 0x05 and
+reads back as uint64_t{5}; the owner accepts this. Two alternatives that the head cannot tell apart do not compile.
+A tagged alternative still selects by its tag.
+
+Start: dev 390d58a+ (9e125ff). Code today:
+- include/cbor/structs.hpp:314-436: is_selected_by_its_tag, tag_number_of_the_alternative,
+  is_a_tagged_data_item<std::variant> (every alternative tag-selected), read_the_alternative_that_the_tag_names,
+  read(cursor, variant&), append(sink, const variant&).
+- include/cbor/core.hpp:660-776: takes<T>(const head&) for every kind of item; core.hpp:2412 find_the_error for a
+  variant calls read_the_alternative_that_the_tag_names; core.hpp:2152 its declaration.
+- include/cbor/schema.hpp:1870-1960: cbor::schema has its own form for a variant with no tags (array of two: index
+  as uint8, then the item). It stays as it is: not part of this plan.
+
+Step 1. The predicate of an alternative (structs.hpp, beside is_selected_by_its_tag).
+  takes_the_head<T>(const head&) is takes<T>(head) and, for an integer, std::in_range<T>(argument) of the value
+  that the head gives (major 0: the argument; major 1: -1 - argument, through the check that read uses today).
+  For an alternative selected by its tag: major_type::tag and argument == tag_number_of_the_alternative<T>.
+
+Step 2. The selection (one function, constexpr, no allocation):
+  index_of_the_alternative_that_takes<Ts...>(const head&) -> std::size_t (sizeof...(Ts) for none).
+  Order: for major type 0 the unsigned integer alternatives come first, in the order of the variant, then the
+  others; for every other major type the order of the variant. The first that takes the head is chosen.
+
+Step 3. The check at compile time (static_assert in read and in append, one function):
+  no two alternatives take one head, except one unsigned integer and one signed integer alternative on major
+  type 0. The heads checked: every initial byte 0x00-0xff; for an initial byte with a following argument the
+  arguments 0, 23, 24, 255, 256, 65535, 65536, 2^32-1, 2^32, 2^63-1, 2^63, 2^64-1, every tuple_size of an
+  alternative, and every tag number of an alternative. The message names the rule:
+  "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head".
+  Examples that do not compile: std::string with std::u8string; float with double; uint8_t with uint32_t;
+  two structs with no tag (both take a map); std::vector<int> with std::array<int,3>.
+
+Step 4. read(cursor, variant&): reads the head once with read_head, selects the index, and reads the item of the
+  alternative from the cursor before the head (the head is read a second time by the read of the alternative;
+  a reader that takes a head is not added). A head that no alternative takes is errc::incorrect_type at the place
+  of the head. Where the variant holds the selected alternative, it is filled as it stands (as today).
+  The tag path of today becomes the case where the selected alternative is selected by its tag: the content
+  behind the tag is read as today. The concept is_a_tagged_data_item<std::variant> becomes a data item for every
+  variant whose alternatives are data items and pass step 3.
+
+Step 5. find_the_error for a variant (core.hpp:2412) reports the place of the error as read does: the head when no
+  alternative takes it, else the error inside the alternative.
+
+Step 6. append: unchanged (each alternative writes itself). The static_assert of step 3 stands there too, so a
+  variant that cannot be read back does not compile on write.
+
+Step 7. cbor::at_path: a variant at the end of a path is read as by structs; checked by a test.
+
+Step 8. Tests, new file test/variant_by_head.cpp, plus does_not_compile files:
+  - a variant of each kind with one alternative of each major type 0-7 (uint64_t, int64_t, std::vector<std::byte>,
+    std::string, std::vector<int>, std::map<std::string,int>, a tagged struct, bool, std::nullptr_t, double,
+    cbor::simple_value) round trips, and each alternative is selected from bytes written by hand from RFC 8949
+    Appendix A;
+  - the integer rule: 0, 1, 2^63-1, 2^63, 2^64-1, -1, -2^63; int64_t{5} reads back as uint64_t{5}; with only
+    int64_t, 2^63 is errc::value_out_of_range or incorrect_type (as the read of int64_t gives today);
+  - uint8_t with int8_t: 255 is uint8_t, -128 is int8_t, 256 fails;
+  - a head that no alternative takes fails at the place of the head, inside an array at its offset;
+  - an error inside an alternative reports its own place;
+  - the variant that holds the alternative keeps the memory of a std::string;
+  - mixed: a tagged struct and an int64_t;
+  - std::vector<std::variant<...>> and std::optional<std::variant<...>> and a struct member;
+  - at_path;
+  - does_not_compile: string with u8string, float with double, uint8_t with uint32_t, two untagged structs.
+  CMakeLists.txt: the new test file and the wrong uses with SAYS.
+
+Step 9. Interop: a case "mixed_array" [1, -1, "a", h'01', 1.5, true, null] read into
+  std::vector<std::variant<std::uint64_t, std::int64_t, std::string, std::vector<std::byte>, double, bool,
+  std::nullptr_t>> and written back; differences of partners are listed as today.
+
+Step 10. test/run.sh for the new file and test/variant.cpp, schema_variant.cpp on g++-16 and clang++-23; interop.
+
+Changes after the review (2026-12-10):
+R1. takes<T> gets the kinds it lacks, in core.hpp beside the others: enumeration (takes of its underlying type),
+    tagged_standard_type and extended_time_or_duration and tagged_item (major tag, its number), a struct that names
+    a tag (major tag, its number; the overload for structure without a tag keeps map), std::variant (any
+    alternative takes). takes<optional<TaggedStruct>> is then right too.
+R2. An integer alternative is one of: an unsigned or signed integer type, an enumeration by its underlying type,
+    a 128-bit integer, a bignum, a big integer of a library. "Unsigned first on major 0" orders the alternatives
+    whose values hold no negative number before the others. Step 3 allows at most one unsigned and one signed.
+R3. Error codes: a head whose major type no alternative takes is errc::incorrect_type; a head that an integer
+    alternative takes by its major type but whose value no alternative holds is errc::value_out_of_range, as the
+    read of a plain integer gives.
+R4. The head is read with no step of the cursor: one const member of cursor, head_ahead(head &) -> bool, that
+    reads the head of the bytes it views and keeps its place. read_head calls the same code, so the parse of a
+    head stands once.
+R5. Step 3 probes: arguments 0 and 255, every tuple_size and every tag number of the alternatives, and 258. A test
+    states why these probes are enough, so a new constant in a takes breaks a test and not the check silently.
+R6. A typed array (std::vector<int>) takes every tag, so it does not stand with a tagged alternative; the test of
+    step 8 takes std::vector<std::string> as the array alternative, and a does_not_compile test pins the case.
+R7. A variant is a key of std::map or std::set only if every alternative is a key (core.hpp:521-536 per
+    alternative).
+R8. The wrong-use tests variant_with_an_alternative_with_no_tag, ..._big_integer_of_a_library,
+    ..._integer_of_128_bits and ..._a_set (CMakeLists.txt 186, 226, 269, 276) now compile; each becomes a round
+    trip in test/variant_by_head.cpp, or stays a wrong use where step 3 refuses it.
+
+Not in the plan: cbor::schema; a bench (there is no old arm; the tagged variant keeps its path and is checked by
+test/variant.cpp).
