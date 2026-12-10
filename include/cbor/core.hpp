@@ -523,15 +523,21 @@ concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T>
 
 inline constexpr std::uint64_t tag_of_a_set = 258;
 
-template <class T>
-concept set = is_a_set<T> && !std::floating_point<typename T::key_type> && !std::same_as<typename T::key_type, bool> &&
-              !integer_of_128_bits<typename T::key_type> && !is_the_bignum<typename T::key_type> &&
-              !big_integer_of_a_library<typename T::key_type> && !std::same_as<typename T::key_type, std::byte> &&
-              is_a_data_item<typename T::key_type>::value;
+template <class K>
+inline constexpr bool a_map_takes_the_key =
+    !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K>;
+template <class... Ts> inline constexpr bool a_map_takes_the_key<std::variant<Ts...>> = (a_map_takes_the_key<Ts> && ...);
+
+template <class K>
+inline constexpr bool a_set_takes_the_key = !std::floating_point<K> && !std::same_as<K, bool> && !integer_of_128_bits<K> &&
+                                            !is_the_bignum<K> && !big_integer_of_a_library<K> && !std::same_as<K, std::byte>;
+template <class... Ts> inline constexpr bool a_set_takes_the_key<std::variant<Ts...>> = (a_set_takes_the_key<Ts> && ...);
 
 template <class T>
-concept map = !floating_point<typename T::key_type> && !integer_of_128_bits<typename T::key_type> &&
-              !is_the_bignum<typename T::key_type> && !big_integer_of_a_library<typename T::key_type> &&
+concept set = is_a_set<T> && a_set_takes_the_key<typename T::key_type> && is_a_data_item<typename T::key_type>::value;
+
+template <class T>
+concept map = a_map_takes_the_key<typename T::key_type> &&
               requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
     requires is_a_data_item<typename T::key_type>::value && is_a_data_item<typename T::mapped_type>::value;
@@ -559,6 +565,7 @@ template <class T>
 concept container = array_of_items<T> || tuple_of_items<T> || set<T> || map<T> || structure<T>;
 
 template <class T> inline constexpr bool is_a_tagged_data_item = false;
+template <class T> inline constexpr bool is_a_variant_of_data_items = false;
 
 template <class E>
 concept number_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || floating_point<E>;
@@ -591,7 +598,7 @@ template <class T>
 concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item = scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || enumeration<T> ||
+concept data_item = scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
                     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
                     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
                     span_that_is_written<T>;
@@ -920,6 +927,7 @@ template <byte B> class cursor
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
     constexpr bool starts_with(std::uint8_t first) const noexcept { return !bytes.empty() && to_uint8(bytes.front()) == first; }
+    constexpr bool reads_the_next_head(head &found) const noexcept { return static_cast<bool>(read_head(cursor{bytes}, found)); }
 };
 
 template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexcept
@@ -2149,7 +2157,7 @@ template <byte B, structure T> constexpr cursor<B> read(cursor<B> at, T &value)
 }
 
 template <byte B, class... Ts, class Report>
-constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::variant<Ts...> &value,
+constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
                                                             std::span<const B> encoded, Report &report);
 
 template <data_item T, byte B> constexpr decode_result find_the_error(std::span<const B> encoded);
@@ -2412,7 +2420,7 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     } else if constexpr (is_a_variant<T>) {
         T probe{};
         report_of_the_error report;
-        read_the_alternative_that_the_tag_names(start_at(encoded), probe, encoded, report);
+        read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report);
         return report.found;
     } else {
         return find_the_error_of_an_item_with_no_tag<T>(encoded);

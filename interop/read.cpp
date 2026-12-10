@@ -106,6 +106,7 @@ int main(int, char **argv)
         {"date", gives(std::chrono::year_month_day{year{1980} / month{12} / day{8}})},
         {"self_described", gives(std::string{"x"})},
         {"variant_second", gives(std::variant<tagged_rec, other_rec>{other_rec{2.5}})},
+        {"mixed_array", gives(a_mixed_array)},
         {"map_with_a_key_twice", is_refused_as<std::map<std::string, std::uint32_t>>(cbor::errc::duplicate_key)},
         {"undefined_into_null", is_refused_as<std::nullptr_t>(cbor::errc::incorrect_type)},
         {"float_negative_zero", [](const std::vector<std::byte> &bytes) {

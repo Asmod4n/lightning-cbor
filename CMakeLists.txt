@@ -51,7 +51,7 @@ if(PROJECT_IS_TOP_LEVEL)
         endif()
     endfunction()
 
-    set(test_sources test/unsigned_integer.cpp test/string.cpp test/scalar.cpp test/container.cpp test/path.cpp test/wildcard.cpp test/variant.cpp test/structure.cpp test/schema_numbers_and_texts.cpp test/schema_containers.cpp test/schema_tuples_and_tags.cpp test/schema_places.cpp test/schema_wildcard.cpp test/schema_variant.cpp test/schema_replace.cpp test/standard_tags.cpp test/extended_time.cpp test/preferred.cpp test/allocator_that_stops.cpp test/not_well_formed.cpp test/undefined.cpp test/schema_walk_by_value.cpp test/vector_of_numbers.cpp test/other_containers.cpp test/schema_other_containers.cpp test/schema_times.cpp test/encode_at_compile_time.cpp test/schema_sequences_of_structs.cpp test/tuple_and_pair.cpp test/optional.cpp test/several_paths.cpp test/character_types.cpp test/described_members.cpp test/doc_end.cpp test/simple_value.cpp)
+    set(test_sources test/unsigned_integer.cpp test/string.cpp test/scalar.cpp test/container.cpp test/path.cpp test/wildcard.cpp test/variant.cpp test/structure.cpp test/schema_numbers_and_texts.cpp test/schema_containers.cpp test/schema_tuples_and_tags.cpp test/schema_places.cpp test/schema_wildcard.cpp test/schema_variant.cpp test/schema_replace.cpp test/standard_tags.cpp test/extended_time.cpp test/preferred.cpp test/allocator_that_stops.cpp test/not_well_formed.cpp test/undefined.cpp test/schema_walk_by_value.cpp test/vector_of_numbers.cpp test/other_containers.cpp test/schema_other_containers.cpp test/schema_times.cpp test/encode_at_compile_time.cpp test/schema_sequences_of_structs.cpp test/tuple_and_pair.cpp test/optional.cpp test/several_paths.cpp test/character_types.cpp test/described_members.cpp test/doc_end.cpp test/simple_value.cpp test/variant_by_head.cpp)
     if(WITH_UTF8CHECKS)
         list(APPEND test_sources test/utf8.cpp)
     endif()
@@ -181,10 +181,12 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(optional_of_an_optional SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(optional_of_an_optional_as_a_member SAYS "has no form: a key is absent or present")
     the_wrong_use_does_not_compile(optional_view_into_a_temporary SAYS "deleted function" "deleted operator")
-    the_wrong_use_does_not_compile(variant_with_two_alternatives_of_one_tag
-                                   SAYS "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number")
-    the_wrong_use_does_not_compile(variant_with_an_alternative_with_no_tag
-                                   SAYS "no matching function for call to 'encode")
+    foreach(name variant_with_two_alternatives_of_one_tag variant_with_an_alternative_with_no_tag
+                 variant_with_two_times_of_one_tag variant_with_a_set variant_with_two_texts variant_with_two_floats
+                 variant_with_two_unsigned_integers variant_with_a_typed_array_and_a_tag)
+        the_wrong_use_does_not_compile(${name}
+            SAYS "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head")
+    endforeach()
     # clang++-23 ends with a signal on this wrong use and gives no message, so the test is not made for it.
     if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         the_wrong_use_does_not_compile(variant_that_holds_itself SAYS "incomplete type")
@@ -223,7 +225,8 @@ if(PROJECT_IS_TOP_LEVEL)
                                         "deleted operator")
     if(WITH_GMP)
         the_wrong_use_does_not_compile(big_integer_of_a_library_as_a_key SAYS "no matching function for call to 'read")
-        the_wrong_use_does_not_compile(variant_with_a_big_integer_of_a_library SAYS "no matching function for call to 'read")
+        the_wrong_use_does_not_compile(variant_with_a_big_integer_of_a_library
+            SAYS "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head")
         the_wrong_use_does_not_compile(expression_of_gmp_is_not_written SAYS "no matching function for call to 'encode")
     endif()
     the_wrong_use_does_not_compile(schema_span_as_a_destination SAYS "a std::span of elements is written and is not read")
@@ -240,8 +243,6 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(time_of_minutes SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(time_of_another_clock SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(duration_with_a_narrow_count SAYS "no matching function for call to 'encode")
-    the_wrong_use_does_not_compile(variant_with_two_times_of_one_tag
-                                   SAYS "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number")
     the_wrong_use_does_not_compile(variant_with_a_view_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(schema_member_of_another_type SAYS "no matching function for call to 'decode")
     the_wrong_use_does_not_compile(struct_with_a_view_into_a_temporary SAYS "deleted function" "deleted operator")
@@ -266,14 +267,14 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(set_with_a_floating_key SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(deque_of_bool SAYS "no matching function for call to 'read")
     if(the_compiler_has_an_integer_of_128_bits)
-        the_wrong_use_does_not_compile(variant_with_an_integer_of_128_bits SAYS "no matching function for call to 'read")
+        the_wrong_use_does_not_compile(variant_with_an_integer_of_128_bits
+            SAYS "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head")
         the_wrong_use_does_not_compile(map_with_a_key_of_128_bits SAYS "no matching function for call to 'read")
         the_wrong_use_does_not_compile(bignum_is_not_written SAYS "a cbor::bignum is read and is not written")
         the_wrong_use_does_not_compile(bignum_into_a_temporary SAYS "deleted function" "deleted operator")
         the_wrong_use_does_not_compile(bignum_is_set_by_decode_only SAYS "no matching function for call to" "no matching constructor")
     endif()
     the_wrong_use_does_not_compile(span_as_a_destination SAYS "a std::span of elements is written and is not read")
-    the_wrong_use_does_not_compile(variant_with_a_set SAYS "no matching function for call to 'read")
     the_wrong_use_does_not_compile(path_with_braces_that_are_not_empty
                                    SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(schema_index_argument_into_a_tuple

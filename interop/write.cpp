@@ -54,6 +54,7 @@ write("u8_5", std::uint8_t{5});
     write("date", std::chrono::year_month_day{year{1980} / month{12} / day{8}});
     write("variant_first", std::variant<tagged_rec, other_rec>{tagged_rec{1, "v"}});
     write("variant_second", std::variant<tagged_rec, other_rec>{other_rec{2.5}});
+    write("mixed_array", a_mixed_array);
     write("etime_ms", std::chrono::sys_time<std::chrono::milliseconds>{std::chrono::milliseconds{-1500}});
     write("etime_ns", std::chrono::sys_time<std::chrono::nanoseconds>{std::chrono::nanoseconds{851042397000000007}});
     write("duration_us", std::chrono::microseconds{2500001});

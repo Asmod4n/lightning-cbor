@@ -143,6 +143,9 @@ CBOR_DEFINE_TYPE_MEMBERS(schema_key, 3608);
 
 inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<3602, std::string>;
+using mixed_item = std::variant<std::uint64_t, std::int64_t, std::string, std::vector<std::byte>, double, bool, std::nullptr_t>;
+inline const std::vector<mixed_item> a_mixed_array{std::uint64_t{1}, std::int64_t{-1}, std::string{"a"}, std::vector<std::byte>{std::byte{1}},
+                                                   1.5, true, nullptr};
 using std::chrono::year, std::chrono::month, std::chrono::day;
 
 inline const schema_rec a_schema_rec{7, "a name", {1600, true}, {1, 2, 300}, -9, 1.5, color::blue,

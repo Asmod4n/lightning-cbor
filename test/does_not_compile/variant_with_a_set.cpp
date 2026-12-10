@@ -1,5 +1,5 @@
-// A std::variant chooses its alternative by the tag of the item. A set has tag 258, but an array with no tag
-// is read as a set too, so the tag does not select it, and a set as an alternative must not compile.
+// The head of an item selects the alternative of a std::variant. A set is read from an array with no tag too, so
+// a set and a vector both take an array, and the variant must not compile. A set beside a time must compile.
 #include <cbor/structs.hpp>
 
 #include <chrono>
@@ -10,9 +10,9 @@
 
 struct record {
 #ifdef WRONG_USE
-    std::variant<std::chrono::sys_seconds, std::set<std::string>> choice;
+    std::variant<std::vector<std::string>, std::set<std::string>> choice;
 #else
-    std::variant<std::chrono::sys_seconds, std::chrono::year_month_day> choice;
+    std::variant<std::chrono::sys_seconds, std::set<std::string>> choice;
 #endif
 };
 

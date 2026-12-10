@@ -331,40 +331,135 @@ template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<ta
     static constexpr std::uint64_t value = Number;
 };
 
-template <class... Ts> constexpr bool the_tag_numbers_of_the_alternatives_differ() noexcept
+template <class... Ts>
+inline constexpr bool is_a_variant_of_data_items<std::variant<Ts...>> = (data_item<Ts> && ...);
+
+template <class T> inline constexpr bool holds_no_negative_number = unsigned_integer<T>;
+template <class T> inline constexpr bool holds_a_negative_number = signed_integer<T> || is_the_bignum<T> || big_integer_of_a_library<T>;
+#if defined(__SIZEOF_INT128__)
+template <> inline constexpr bool holds_no_negative_number<unsigned_integer_of_128_bits> = true;
+template <> inline constexpr bool holds_a_negative_number<signed_integer_of_128_bits> = true;
+#endif
+template <enumeration T> inline constexpr bool holds_no_negative_number<T> = holds_no_negative_number<std::underlying_type_t<T>>;
+template <enumeration T> inline constexpr bool holds_a_negative_number<T> = holds_a_negative_number<std::underlying_type_t<T>>;
+template <class T> inline constexpr bool holds_no_negative_number<std::optional<T>> = holds_no_negative_number<T>;
+template <class T> inline constexpr bool holds_a_negative_number<std::optional<T>> = holds_a_negative_number<T>;
+
+// Whether the alternative T takes an item that starts with the head. With the range, an integer takes only the
+// values it holds; with no range, it takes every head of its major types.
+template <class T, bool range_is_checked> constexpr bool the_alternative_takes(const head &found) noexcept
 {
-    return no_two_numbers_are_equal(std::array<std::uint64_t, sizeof...(Ts)>{tag_number_of_the_alternative<Ts>::value...});
+    if constexpr (is_selected_by_its_tag<T>)
+        return found.major == major_type::tag && found.argument == tag_number_of_the_alternative<T>::value;
+    else if constexpr (enumeration<T>)
+        return the_alternative_takes<std::underlying_type_t<T>, range_is_checked>(found);
+    else if constexpr (unsigned_integer<T> || signed_integer<T>)
+        return takes<T>(found) && (!range_is_checked || std::in_range<T>(found.argument));
+    else if constexpr (is_an_optional<T>)
+        return takes<std::nullptr_t>(found) || the_alternative_takes<typename T::value_type, range_is_checked>(found);
+    else if constexpr (is_a_variant<T>)
+        return [&]<class... Us>(std::type_identity<std::variant<Us...>>) {
+            return (the_alternative_takes<Us, range_is_checked>(found) || ...);
+        }(std::type_identity<T>{});
+    else
+        return takes<T>(found);
 }
 
-template <class... Ts>
-inline constexpr bool is_a_tagged_data_item<std::variant<Ts...>> =
-    (is_selected_by_its_tag<Ts> && ...) && (data_item<Ts> && ...);
-
-// Reads the head of the tag once; its number selects the alternative, and the content behind the tag is read
-// into that alternative. An item that is no tag, and a number that no alternative has, are an incorrect type
-// at the place of the tag.
-template <byte B, class... Ts, class Report>
-constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::variant<Ts...> &value,
-                                                            std::span<const B> encoded, Report &report)
+// The index of the alternative that the head selects, or the count of the alternatives where none takes it. An
+// item of major type 0 goes first to an alternative that holds no negative number.
+template <class... Ts> constexpr std::size_t index_of_the_alternative_that_takes(const head &found) noexcept
 {
-    static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
-                  "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
-    const std::size_t place_of_the_tag = encoded.size() - at.remaining();
-    head found{};
-    at = read_head_or_report(std::move(at), found, encoded, report);
-    if (!at) [[unlikely]]
-        return {};
-    constexpr std::size_t no_alternative = sizeof...(Ts);
-    std::size_t selected = no_alternative;
-    if (found.major == major_type::tag) [[likely]] {
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
-            ((found.argument == tag_number_of_the_alternative<Ts>::value ? static_cast<void>(selected = I)
-                                                                          : static_cast<void>(0)),
-             ...);
-        }(std::index_sequence_for<Ts...>{});
+    const std::array<bool, sizeof...(Ts)> takes_it{the_alternative_takes<Ts, true>(found)...};
+    constexpr std::array<bool, sizeof...(Ts)> holds_no_negative{holds_no_negative_number<Ts>...};
+    if (found.major == major_type::unsigned_integer) {
+        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
+            if (takes_it[i] && holds_no_negative[i])
+                return i;
+        }
     }
+    return static_cast<std::size_t>(std::ranges::find(takes_it, true) - takes_it.begin());
+}
+
+template <class T> constexpr void add_the_numbers_that_the_alternative_names(std::vector<std::uint64_t> &numbers)
+{
+    if constexpr (is_selected_by_its_tag<T>)
+        numbers.push_back(tag_number_of_the_alternative<T>::value);
+    else if constexpr (requires { std::tuple_size<T>::value; })
+        numbers.push_back(std::tuple_size_v<T>);
+    else if constexpr (is_an_optional<T>)
+        add_the_numbers_that_the_alternative_names<typename T::value_type>(numbers);
+    else if constexpr (is_a_variant<T>)
+        [&]<class... Us>(std::type_identity<std::variant<Us...>>) {
+            (add_the_numbers_that_the_alternative_names<Us>(numbers), ...);
+        }(std::type_identity<T>{});
+}
+
+inline constexpr std::uint64_t greatest_argument_of_one_byte = 255;
+
+// Whether no head is taken by two alternatives, other than an item of major type 0 that one alternative with no
+// negative number and one with negative numbers take. The heads are every initial byte with an argument of its
+// own, and every initial byte with a following argument with the arguments 0 and 255, the tag of a set and each
+// number that an alternative names.
+template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
+{
+    std::vector<std::uint64_t> arguments{0, greatest_argument_of_one_byte, tag_of_a_set};
+    (add_the_numbers_that_the_alternative_names<Ts>(arguments), ...);
+    constexpr std::array<bool, sizeof...(Ts)> holds_no_negative{holds_no_negative_number<Ts>...};
+    constexpr std::array<bool, sizeof...(Ts)> holds_a_negative{holds_a_negative_number<Ts>...};
+    const auto two_alternatives_take = [&](const head &found) {
+        const std::array<bool, sizeof...(Ts)> takes_it{the_alternative_takes<Ts, true>(found)...};
+        std::size_t takers = 0;
+        std::size_t with_no_negative = 0;
+        std::size_t with_a_negative = 0;
+        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
+            if (!takes_it[i])
+                continue;
+            ++takers;
+            with_no_negative += static_cast<std::size_t>(holds_no_negative[i]);
+            with_a_negative += static_cast<std::size_t>(holds_a_negative[i]);
+        }
+        const bool the_rule_of_major_type_0_selects = found.major == major_type::unsigned_integer && takers == 2 &&
+                                                      with_no_negative == 1 && with_a_negative == 1;
+        return takers > 1 && !the_rule_of_major_type_0_selects;
+    };
+    for (unsigned initial = 0; initial <= greatest_argument_of_one_byte; ++initial) {
+        head found{major_type{static_cast<std::uint8_t>(initial >> rfc8949::bits_of_additional_information)},
+                   static_cast<std::uint8_t>(initial & rfc8949::mask_of_additional_information), 0};
+        if (found.information > rfc8949::greatest_information_with_following_bytes)
+            continue;
+        if (found.information < rfc8949::least_information_with_following_bytes) {
+            found.argument = found.information;
+            if (two_alternatives_take(found))
+                return false;
+            continue;
+        }
+        for (const std::uint64_t argument : arguments) {
+            found.argument = argument;
+            if (two_alternatives_take(found))
+                return false;
+        }
+    }
+    return true;
+}
+
+// Reads the head with no step and selects the alternative that takes it. A tagged alternative reads its content
+// behind the tag; every other alternative reads the whole item. A head that no alternative takes is an
+// incorrect type at its place, or a value out of range where an integer alternative takes its major type.
+template <byte B, class... Ts, class Report>
+constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
+                                                               std::span<const B> encoded, Report &report)
+{
+    static_assert(no_two_alternatives_take_one_head<Ts...>(),
+                  "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head");
+    const std::size_t place_of_the_head = encoded.size() - at.remaining();
+    head found{};
+    if (!at.reads_the_next_head(found)) [[unlikely]]
+        return read_head_or_report(std::move(at), found, encoded, report);
+    constexpr std::size_t no_alternative = sizeof...(Ts);
+    const std::size_t selected = index_of_the_alternative_that_takes<Ts...>(found);
     if (selected == no_alternative) [[unlikely]] {
-        report(errc::incorrect_type, place_of_the_tag);
+        const bool an_alternative_takes_the_major_type = (the_alternative_takes<Ts, false>(found) || ...);
+        report(an_alternative_takes_the_major_type ? errc::value_out_of_range : errc::incorrect_type, place_of_the_head);
         return {};
     }
     // Where the variant already holds the selected alternative, the read fills it as it stands, so a text
@@ -375,11 +470,23 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
             return;
         Alternative *const held = std::get_if<I>(&value);
         Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
-        if constexpr (structure<Alternative>) {
-            at = read_the_map_of_a_structure(std::move(at), alternative, encoded, report);
+        if constexpr (!is_selected_by_its_tag<Alternative>) {
+            at = read(std::move(at), alternative);
+            if constexpr (Report::is_wanted) {
+                if (!at) {
+                    const decode_result inside = find_the_error_inside<Alternative>(encoded, place_of_the_head);
+                    report(inside.ec, inside.offset);
+                }
+            }
+        } else if constexpr (struct_that_names_a_tag<Alternative>) {
+            head tag{};
+            at = read_the_map_of_a_structure(read_head(std::move(at), tag), alternative, encoded, report);
         } else if constexpr (extended_time_or_duration<Alternative>) {
-            at = read_behind_the_tag_of_rfc9581(std::move(at), alternative, encoded, report);
+            head tag{};
+            at = read_behind_the_tag_of_rfc9581(read_head(std::move(at), tag), alternative, encoded, report);
         } else if constexpr (tagged_standard_type<Alternative>) {
+            head tag{};
+            at = read_head(std::move(at), tag);
             const std::size_t place_of_the_content = encoded.size() - at.remaining();
             at = read_behind_the_tag(std::move(at), alternative);
             if constexpr (Report::is_wanted) {
@@ -390,6 +497,8 @@ constexpr cursor<B> read_the_alternative_that_the_tag_names(cursor<B> at, std::v
                 }
             }
         } else {
+            head tag{};
+            at = read_head(std::move(at), tag);
             const std::size_t place_of_the_content = encoded.size() - at.remaining();
             at = read(std::move(at), alternative.content);
             if constexpr (Report::is_wanted) {
@@ -412,16 +521,16 @@ template <byte B, class... Ts>
 constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
 {
     no_report report;
-    return read_the_alternative_that_the_tag_names(std::move(at), value, std::span<const B>{}, report);
+    return read_the_alternative_that_the_head_selects(std::move(at), value, std::span<const B>{}, report);
 }
 
-// Writes the item of the alternative that the variant holds, which starts with its tag.
+// Writes the item of the alternative that the variant holds.
 template <class S, class... Ts>
     requires data_item<std::variant<Ts...>>
 constexpr void append(S &sink, const std::variant<Ts...> &value)
 {
-    static_assert(the_tag_numbers_of_the_alternatives_differ<Ts...>(),
-                  "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
+    static_assert(no_two_alternatives_take_one_head<Ts...>(),
+                  "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head");
     if (value.valueless_by_exception()) [[unlikely]] {
         sink.has_a_variant_with_no_value = true;
         return;
@@ -531,7 +640,10 @@ namespace structs
 /// RFC 9581 (tag 1001), and a `std::chrono::seconds`, `milliseconds`, `microseconds` or `nanoseconds` is its
 /// duration (tag 1002): key 1 holds the whole seconds and one of the keys -3 to -18 the fraction; a fraction
 /// finer than the type, a timescale that is not UTC, and an unsigned key other than 1 and 13 are errors, and
-/// every other negative key and every text key is passed.
+/// every other negative key and every text key is passed. A `std::variant` takes the alternative that the head
+/// of the item selects: its major type, and for a tagged alternative its tag number. An unsigned integer goes to
+/// an alternative that holds no negative number before one that does. A variant in which two alternatives take
+/// the same head does not compile.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode(const R &encoded, T &value)

@@ -1,17 +1,18 @@
-// A std::variant chooses its alternative by the tag of the item. A big integer is a basic integer with no tag
-// for a small value and a bignum with tag 2 or 3 for a large one, so no tag selects it, and it must not compile
-// as an alternative.
+// The head of an item selects the alternative of a std::variant. A big integer of a library and a signed integer
+// both take major type 1, so no head tells them apart, and the variant must not compile. A big integer beside a
+// time must compile.
 #include <cbor/structs.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <variant>
 #include <vector>
 
 struct record {
 #ifdef WRONG_USE
-    std::variant<std::chrono::sys_seconds, mpz_class> choice;
+    std::variant<std::int64_t, mpz_class> choice;
 #else
-    std::variant<std::chrono::sys_seconds, std::chrono::year_month_day> choice;
+    std::variant<std::chrono::sys_seconds, mpz_class> choice;
 #endif
 };
 

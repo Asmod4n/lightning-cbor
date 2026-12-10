@@ -1,5 +1,6 @@
-// The tag selects the alternative of a std::variant in cbor::structs. An alternative that names no tag must not
-// compile; the same struct with a tag must.
+// The head of an item selects the alternative of a std::variant in cbor::structs. Two structs with no tag are
+// both a map on the wire, so no head tells them apart, and the variant must not compile; the same structs with a
+// tag each must.
 #include <cbor/structs.hpp>
 
 #include <cstdint>
@@ -12,8 +13,8 @@ struct first {
 struct second {
     std::int64_t number;
 };
-CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
 #ifndef WRONG_USE
+CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
 CBOR_DEFINE_TYPE_MEMBERS(second, 3202);
 #endif
 
