@@ -141,6 +141,28 @@ CBOR_DEFINE_TYPE(schema_rec_of_spans, 3603);
 CBOR_DEFINE_TYPE(schema_rec_of_times, 3607);
 CBOR_DEFINE_TYPE(schema_key, 3608);
 
+// A struct as the array of its elements, with an optional tag, and an element with the tag of its entry.
+struct elements_rec {
+    std::uint32_t id;
+    std::string name;
+    bool operator==(const elements_rec &) const = default;
+};
+CBOR_DEFINE_TYPE_ELEMENTS(elements_rec, cbor::optional_tag{3609}, id, (name, 3610));
+// An array with no tag whose empty element is null in its place.
+struct detached_rec {
+    std::optional<std::string> payload;
+    std::uint32_t id;
+    bool operator==(const detached_rec &) const = default;
+};
+CBOR_DEFINE_TYPE_ELEMENTS(detached_rec, cbor::untagged, payload, id);
+// A map with no tag: one member with the tag of its entry, and one whose type loses its tag.
+struct entries_rec {
+    std::uint32_t id;
+    tagged_rec inner;
+    bool operator==(const entries_rec &) const = default;
+};
+CBOR_DEFINE_TYPE_MEMBERS(entries_rec, cbor::untagged, (id, 3611), (inner, cbor::untagged));
+
 inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<std::string, 3602>;
 using mixed_item = std::variant<std::uint64_t, std::int64_t, std::string, std::vector<std::byte>, double, bool, std::nullptr_t>;
