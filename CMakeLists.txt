@@ -51,7 +51,7 @@ if(PROJECT_IS_TOP_LEVEL)
         endif()
     endfunction()
 
-    set(test_sources test/unsigned_integer.cpp test/string.cpp test/scalar.cpp test/container.cpp test/path.cpp test/wildcard.cpp test/variant.cpp test/structure.cpp test/schema_numbers_and_texts.cpp test/schema_containers.cpp test/schema_tuples_and_tags.cpp test/schema_places.cpp test/schema_wildcard.cpp test/schema_variant.cpp test/schema_replace.cpp test/standard_tags.cpp test/extended_time.cpp test/preferred.cpp test/allocator_that_stops.cpp test/not_well_formed.cpp test/undefined.cpp test/schema_walk_by_value.cpp test/vector_of_numbers.cpp test/other_containers.cpp test/schema_other_containers.cpp test/schema_times.cpp test/encode_at_compile_time.cpp test/schema_sequences_of_structs.cpp test/tuple_and_pair.cpp test/optional.cpp test/several_paths.cpp test/character_types.cpp test/described_members.cpp test/doc_end.cpp test/simple_value.cpp test/variant_by_head.cpp test/count_and_memory.cpp)
+    set(test_sources test/unsigned_integer.cpp test/string.cpp test/scalar.cpp test/container.cpp test/path.cpp test/wildcard.cpp test/variant.cpp test/structure.cpp test/schema_numbers_and_texts.cpp test/schema_containers.cpp test/schema_tuples_and_tags.cpp test/schema_places.cpp test/schema_wildcard.cpp test/schema_variant.cpp test/schema_replace.cpp test/standard_tags.cpp test/extended_time.cpp test/preferred.cpp test/allocator_that_stops.cpp test/not_well_formed.cpp test/undefined.cpp test/schema_walk_by_value.cpp test/vector_of_numbers.cpp test/other_containers.cpp test/schema_other_containers.cpp test/schema_times.cpp test/encode_at_compile_time.cpp test/schema_sequences_of_structs.cpp test/tuple_and_pair.cpp test/optional.cpp test/several_paths.cpp test/character_types.cpp test/described_members.cpp test/doc_end.cpp test/simple_value.cpp test/variant_by_head.cpp test/count_and_memory.cpp test/define_type.cpp)
     if(WITH_UTF8CHECKS)
         list(APPEND test_sources test/utf8.cpp)
     endif()
@@ -292,6 +292,12 @@ if(PROJECT_IS_TOP_LEVEL)
                                    SAYS "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct")
     the_wrong_use_does_not_compile(struct_with_a_tag_of_a_standard_type
                                    SAYS "cbor: this tag belongs to a type of the standard library")
+    the_wrong_use_does_not_compile(enumeration_with_a_tag_of_a_standard_type
+                                   SAYS "cbor: this tag belongs to a type of the standard library")
+    the_wrong_use_does_not_compile(define_type_of_a_class_that_is_no_aggregate
+                                   SAYS "CBOR_DEFINE_TYPE takes an enumeration or an aggregate")
+    the_wrong_use_does_not_compile(define_type_of_a_range SAYS "CBOR_DEFINE_TYPE takes an enumeration or an aggregate")
+    the_wrong_use_does_not_compile(schema_enumeration_with_a_tag SAYS "cbor::schema takes no enumeration with a tag")
     the_wrong_use_does_not_compile(struct_with_a_base_class
                                    SAYS "cbor: a struct with a base class is not read"
                                         "both it and its base class")

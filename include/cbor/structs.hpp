@@ -346,15 +346,18 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
     }(indices);
 }
 
-// An alternative of a std::variant that its tag selects: a struct that names a tag, a cbor::tagged_item, or a
-// type of the standard library that owns a tag.
+// An alternative of a std::variant that its tag selects: a struct or an enumeration that names a tag, a
+// cbor::tagged_item, or a type of the standard library that owns a tag.
 template <class T>
-inline constexpr bool is_selected_by_its_tag =
-    struct_that_names_a_tag<T> || tagged_standard_type<T> || extended_time_or_duration<T>;
+inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T> || enumeration_that_names_a_tag<T> ||
+                                               tagged_standard_type<T> || extended_time_or_duration<T>;
 template <class T, std::uint64_t Number> inline constexpr bool is_selected_by_its_tag<tagged_item<T, Number>> = true;
 
 template <class T> struct tag_number_of_the_alternative {
     static constexpr std::uint64_t value = tag_number_of_the_struct<T>();
+};
+template <enumeration_that_names_a_tag T> struct tag_number_of_the_alternative<T> {
+    static constexpr std::uint64_t value = tag_number_of_the_enumeration<T>();
 };
 template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_standard_type<T>;
@@ -505,7 +508,7 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
             return;
         Alternative *const held = std::get_if<I>(&value);
         Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
-        if constexpr (!is_selected_by_its_tag<Alternative>) {
+        if constexpr (!is_selected_by_its_tag<Alternative> || enumeration_that_names_a_tag<Alternative>) {
             at = read(std::move(at), alternative);
             if constexpr (Report::is_wanted) {
                 if (!at) {

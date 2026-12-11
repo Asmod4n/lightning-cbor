@@ -553,6 +553,44 @@ concept has_a_description =
 template <class T>
 concept lists_its_members = has_a_description<T> && requires { cbor::describe_members<T>::pointers; };
 
+// The checks of the tag that a description names, for a class and for an enumeration.
+template <has_a_description T> consteval std::uint64_t tag_number_of_the_description() noexcept
+{
+    static_assert(!requires { cbor::describe_members<T>::tag_number; },
+                  "cbor: a cbor::describe_members names its tag in the member tag, and has no member tag_number: "
+                  "static constexpr std::uint64_t tag{number};");
+    constexpr bool names_a_tag_number = requires {
+        requires std::unsigned_integral<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>>;
+        requires !std::same_as<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>, bool>;
+    };
+    static_assert(names_a_tag_number,
+                  "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t tag{number};");
+    if constexpr (names_a_tag_number) {
+        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag),
+                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
+        return cbor::describe_members<T>::tag;
+    } else {
+        return std::uint64_t{};
+    }
+}
+
+// An enumeration that CBOR_DEFINE_TYPE gives a tag: the tag and then the integer of its underlying type.
+template <class T>
+concept enumeration_that_names_a_tag = enumeration<T> && has_a_description<T>;
+
+template <enumeration_that_names_a_tag T> consteval std::uint64_t tag_number_of_the_enumeration() noexcept
+{
+    static_assert(!requires { cbor::describe_members<T>::pointers; } && !requires { cbor::describe_members<T>::names; },
+                  "cbor: an enumeration has no members to list: CBOR_DEFINE_TYPE(type, tag) outside every namespace");
+    return tag_number_of_the_description<T>();
+}
+
+// The types that CBOR_DEFINE_TYPE takes: an enumeration, and an aggregate that is no range and no tuple.
+template <class T>
+concept enumeration_or_aggregate =
+    enumeration<T> || (std::is_class_v<T> && std::is_aggregate_v<T> && !std::ranges::range<T> &&
+                       !requires { std::tuple_size<T>::value; } && !is_a_tagged_item<T> && !undefined<T>);
+
 template <class T>
 concept structure = std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
                     !is_a_tagged_item<T> && !undefined<T>
@@ -1146,6 +1184,8 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
 
 template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
+    if constexpr (enumeration_that_names_a_tag<T>)
+        at = read_the_tag_number(std::move(at), tag_number_of_the_enumeration<T>());
     std::underlying_type_t<T> number{};
     cursor<B> next = read(std::move(at), number);
     if (!next) [[unlikely]]
@@ -2421,6 +2461,9 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return find_the_error_of_a_tagged_item(encoded, std::type_identity<T>{});
+    } else if constexpr (enumeration_that_names_a_tag<T>) {
+        return find_the_error_of_a_tagged_item(encoded, std::type_identity<
+                                               tagged_item<std::underlying_type_t<T>, tag_number_of_the_enumeration<T>()>>{});
     } else if constexpr (enumeration<T>) {
         return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
     } else if constexpr (tagged_standard_type<T>) {
@@ -2520,6 +2563,9 @@ template <class T> consteval std::size_t least_size_on_the_wire() noexcept
         return least_size_of_a_tagged_item(std::type_identity<T>{});
     } else if constexpr (tagged_standard_type<T>) {
         return head_in_shortest_form(major_type::tag, tag_of_the_standard_type<T>).size + rfc8949::size_of_initial_byte;
+    } else if constexpr (enumeration_that_names_a_tag<T>) {
+        return head_in_shortest_form(major_type::tag, tag_number_of_the_enumeration<T>()).size +
+               rfc8949::size_of_initial_byte;
     } else if constexpr (extended_time_or_duration<T>) {
         return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size + rfc8949::size_of_initial_byte;
     } else if constexpr (byte_string_of_fixed_size<T>) {
@@ -2906,6 +2952,8 @@ template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T
 
 template <class S, enumeration T> constexpr void append(S &sink, const T &value)
 {
+    if constexpr (enumeration_that_names_a_tag<T>)
+        sink.put(head_in_shortest_form(major_type::tag, tag_number_of_the_enumeration<T>()).used());
     append(sink, std::to_underlying(value));
 }
 

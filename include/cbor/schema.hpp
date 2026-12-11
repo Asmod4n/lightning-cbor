@@ -61,7 +61,7 @@ concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::mo
 // An enumeration whose underlying type is fixed, so that every value of that type is a value of the
 // enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
-concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> &&
+concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> && !has_a_description<T> &&
                              (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
 
 template <class T> struct type_on_the_wire : std::type_identity<T> {
@@ -227,6 +227,13 @@ inline constexpr bool has_a_fixed_size<T> =
     every_member_has_a_fixed_size<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <class T> inline constexpr bool is_a_schema_type = schema_leaf<T>;
+template <enumeration_that_names_a_tag T> consteval bool refuses_an_enumeration_with_a_tag() noexcept
+{
+    static_assert(false, "cbor: cbor::schema takes no enumeration with a tag");
+    return false;
+}
+template <enumeration_that_names_a_tag T>
+inline constexpr bool is_a_schema_type<T> = refuses_an_enumeration_with_a_tag<T>();
 template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
 template <tagged_standard_type T> inline constexpr bool is_a_schema_type<T> = true;
 template <extended_time_or_duration T> inline constexpr bool is_a_schema_type<T> = true;
