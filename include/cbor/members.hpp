@@ -48,7 +48,7 @@
 /// such a member can read an object that is not alive.
 #define CBOR_DEFINE_TYPE_MEMBERS(type, tag_number_of_the_type, ...)                                                    \
     template <> struct cbor::describe_members<type> {                                                                  \
-        static constexpr ::std::uint64_t tag_number{tag_number_of_the_type};                                           \
+        static constexpr ::std::uint64_t tag{tag_number_of_the_type};                                                  \
         __VA_OPT__(static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
                    static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
                                                                          CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
@@ -133,10 +133,13 @@ template <class T, class... Ps> consteval bool every_pointer_is_the_address_of_a
 
 // The checks that hold for every description, with a list of members and with none.
 template <has_a_description T> struct checked_description_of {
+    static_assert(!requires { cbor::describe_members<T>::tag_number; },
+                  "cbor: a cbor::describe_members names its tag in the member tag, and has no member tag_number: "
+                  "static constexpr std::uint64_t tag{number};");
     static_assert(requires {
-        requires std::unsigned_integral<std::remove_const_t<decltype(cbor::describe_members<T>::tag_number)>>;
-        requires !std::same_as<std::remove_const_t<decltype(cbor::describe_members<T>::tag_number)>, bool>;
-    }, "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t tag_number{number};");
+        requires std::unsigned_integral<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>>;
+        requires !std::same_as<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>, bool>;
+    }, "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t tag{number};");
     static_assert(requires { cbor::describe_members<T>::pointers; } == requires { cbor::describe_members<T>::names; },
                   "cbor: a cbor::describe_members has its pointers and its names together, or neither");
     static_assert(lists_its_members<T> || std::is_aggregate_v<T>,
@@ -285,9 +288,9 @@ template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexce
                   "CBOR_DEFINE_TYPE_MEMBERS(type, number) outside every namespace");
     if constexpr (has_a_description<T>) {
         static_assert(checked_description_of<T>::holds);
-        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag_number),
+        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag),
                       "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return cbor::describe_members<T>::tag_number;
+        return cbor::describe_members<T>::tag;
     } else {
         return std::uint64_t{};
     }

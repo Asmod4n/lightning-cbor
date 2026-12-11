@@ -178,7 +178,7 @@ CBOR_DEFINE_TYPE_MEMBERS(described::only_own, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(described::only_shown, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_tag, 2001);
 template <class T> struct cbor::describe_members<described::aggregate_box<T>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
 };
 CBOR_DEFINE_TYPE_MEMBERS(described::with_the_other_name, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(described::with_a_text_as_id, 2001);
@@ -194,12 +194,12 @@ CBOR_DEFINE_TYPE_MEMBERS(described::with_a_tag_in_its_description, 2001, number)
 CBOR_DEFINE_TYPE_MEMBERS(described::with_a_view, 2001, text);
 CBOR_DEFINE_TYPE_MEMBERS(described::box<std::uint8_t>, 2001, inside);
 template <class T> struct cbor::describe_members<described::crate<T>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
     static constexpr std::tuple pointers{&described::crate<T>::inside};
     static constexpr std::array<std::string_view, 1> names{"inside"};
 };
 template <> struct cbor::describe_members<described::renamed> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
     static constexpr std::tuple pointers{&described::renamed::first};
     static constexpr std::array<std::string_view, 1> names{"erste"};
 };

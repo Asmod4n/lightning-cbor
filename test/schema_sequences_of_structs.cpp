@@ -217,10 +217,10 @@ CBOR_DEFINE_TYPE_MEMBERS(with_a_long_tag, 70000);
 CBOR_DEFINE_TYPE_MEMBERS(of_rare_kinds, 2107);
 CBOR_DEFINE_TYPE_MEMBERS(of_64_bytes_on_the_wire, 2108);
 template <class E> struct cbor::describe_members<in_a_vector<E>> {
-    static constexpr std::uint64_t tag_number{2110};
+    static constexpr std::uint64_t tag{2110};
 };
 template <class E> struct cbor::describe_members<in_a_span<E>> {
-    static constexpr std::uint64_t tag_number{2110};
+    static constexpr std::uint64_t tag{2110};
 };
 namespace
 {

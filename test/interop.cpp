@@ -224,7 +224,7 @@ template <class E> std::uint64_t the_tag_that_the_other_library_reads()
 
 }
 template <class E> struct cbor::describe_members<holds_a_typed_array<E>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
 };
 
 // The tag of each element type, as the table of RFC 8746 section 4 lists it for little endian (one byte has

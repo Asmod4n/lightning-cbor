@@ -57,10 +57,10 @@ template <std::uint64_t Number> struct other {
 
 }
 template <class Text> struct cbor::describe_members<bench_of_structs::tagged_record<Text>> {
-    static constexpr std::uint64_t tag_number{4001};
+    static constexpr std::uint64_t tag{4001};
 };
 template <std::uint64_t Number> struct cbor::describe_members<bench_of_structs::other<Number>> {
-    static constexpr std::uint64_t tag_number{Number};
+    static constexpr std::uint64_t tag{Number};
 };
 
 namespace

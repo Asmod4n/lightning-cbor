@@ -85,7 +85,7 @@ template <class Byte> struct input {
 
 }
 template <class Byte> struct cbor::describe_members<input<Byte>> {
-    static constexpr std::uint64_t tag_number{2002};
+    static constexpr std::uint64_t tag{2002};
 };
 namespace
 {

@@ -148,7 +148,7 @@ struct holds_an_int8 {
 
 }
 template <class T> struct cbor::describe_members<one_member<T>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
 };
 CBOR_DEFINE_TYPE_MEMBERS(nothing, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(with_23, 2001);
@@ -535,7 +535,7 @@ template <class E> constexpr bool the_typed_arrays_come_back()
 
 }
 template <class E> struct cbor::describe_members<holds_typed_arrays<E>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
 };
 namespace
 {

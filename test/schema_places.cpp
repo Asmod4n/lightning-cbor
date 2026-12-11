@@ -58,16 +58,16 @@ template <class Number> using tuple_with_a_number = std::tuple<std::string, Numb
 
 }
 template <class T> struct cbor::describe_members<holds_one<T>> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
 };
 template <class Number> struct cbor::describe_members<fixed_element<Number>> {
-    static constexpr std::uint64_t tag_number{2002};
+    static constexpr std::uint64_t tag{2002};
 };
 template <class Number> struct cbor::describe_members<dynamic_element<Number>> {
-    static constexpr std::uint64_t tag_number{2003};
+    static constexpr std::uint64_t tag{2003};
 };
 template <class Number> struct cbor::describe_members<text_and_fixed_struct<Number>> {
-    static constexpr std::uint64_t tag_number{2004};
+    static constexpr std::uint64_t tag{2004};
 };
 namespace
 {

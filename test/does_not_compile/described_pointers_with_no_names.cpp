@@ -12,7 +12,7 @@ struct record {
     record() {}
 };
 template <> struct cbor::describe_members<record> {
-    static constexpr std::uint64_t tag_number{2001};
+    static constexpr std::uint64_t tag{2001};
     static constexpr std::tuple pointers{&record::own};
 #ifndef WRONG_USE
     static constexpr std::array<std::string_view, 1> names{"own"};
