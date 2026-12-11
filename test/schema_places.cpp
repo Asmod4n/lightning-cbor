@@ -172,7 +172,7 @@ struct numbers_and_structs {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(numbers_and_structs, 2005);
+CBOR_DEFINE_TYPE(numbers_and_structs, 2005);
 
 // The declaration of at_path says that after a success the offset of the result is the place of the member.
 // The item at that place is read again by cbor::structs, which reads any CBOR; a number of a typed array has
@@ -450,7 +450,7 @@ struct two_texts_and_a_number {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(two_texts_and_a_number, 2006);
+CBOR_DEFINE_TYPE(two_texts_and_a_number, 2006);
 
 // The entry of a member in the jump table is a number of four bytes, and the checked mode compares its head.
 // The entry of the second text is found as before: two messages whose first text differs by one byte differ

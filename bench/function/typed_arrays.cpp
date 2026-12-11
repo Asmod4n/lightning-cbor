@@ -26,7 +26,7 @@ struct record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(typed_arrays::record, 2001);
+CBOR_DEFINE_TYPE(typed_arrays::record, 2001);
 
 namespace
 {

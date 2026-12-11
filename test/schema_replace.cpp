@@ -54,10 +54,10 @@ using std::chrono::month;
 using std::chrono::day;
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(engine, 3401);
-CBOR_DEFINE_TYPE_MEMBERS(car, 3402);
-CBOR_DEFINE_TYPE_MEMBERS(named_car, 3404);
-CBOR_DEFINE_TYPE_MEMBERS(other_engine, 3401);
+CBOR_DEFINE_TYPE(engine, 3401);
+CBOR_DEFINE_TYPE(car, 3402);
+CBOR_DEFINE_TYPE(named_car, 3404);
+CBOR_DEFINE_TYPE(other_engine, 3401);
 namespace
 {
 

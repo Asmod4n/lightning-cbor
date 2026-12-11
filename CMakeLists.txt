@@ -297,6 +297,7 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(define_type_of_a_class_that_is_no_aggregate
                                    SAYS "CBOR_DEFINE_TYPE takes an enumeration or an aggregate")
     the_wrong_use_does_not_compile(define_type_of_a_range SAYS "CBOR_DEFINE_TYPE takes an enumeration or an aggregate")
+    the_wrong_use_does_not_compile(define_type_members_with_no_list SAYS "CBOR_DEFINE_TYPE_MEMBERS lists one member or more")
     the_wrong_use_does_not_compile(schema_enumeration_with_a_tag SAYS "cbor::schema takes no enumeration with a tag")
     the_wrong_use_does_not_compile(struct_with_a_base_class
                                    SAYS "cbor: a struct with a base class is not read"

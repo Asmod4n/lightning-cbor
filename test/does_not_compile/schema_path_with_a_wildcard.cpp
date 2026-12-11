@@ -8,7 +8,7 @@
 struct row {
     std::vector<std::uint32_t> numbers;
 };
-CBOR_DEFINE_TYPE_MEMBERS(row, 2001);
+CBOR_DEFINE_TYPE(row, 2001);
 
 std::uint32_t use(const std::vector<std::byte> &encoded)
 {

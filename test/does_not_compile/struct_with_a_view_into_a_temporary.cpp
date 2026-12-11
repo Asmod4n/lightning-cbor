@@ -16,8 +16,8 @@ struct car {
     std::uint32_t doors;
     engine motor;
 };
-CBOR_DEFINE_TYPE_MEMBERS(engine, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(car, 2002);
+CBOR_DEFINE_TYPE(engine, 2001);
+CBOR_DEFINE_TYPE(car, 2002);
 
 std::vector<char> make_bytes();
 

@@ -10,7 +10,7 @@
 struct key_holder {
     std::array<std::byte, 8> key;
 };
-CBOR_DEFINE_TYPE_MEMBERS(key_holder, 2001);
+CBOR_DEFINE_TYPE(key_holder, 2001);
 
 bool use(const std::vector<std::byte> &encoded)
 {

@@ -71,15 +71,15 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 }
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(point, 3301);
-CBOR_DEFINE_TYPE_MEMBERS(named, 3302);
-CBOR_DEFINE_TYPE_MEMBERS(far, std::numeric_limits<std::uint64_t>::max() - 1);
-CBOR_DEFINE_TYPE_MEMBERS(near, 31);
-CBOR_DEFINE_TYPE_MEMBERS(holder, 3304);
-CBOR_DEFINE_TYPE_MEMBERS(with_a_number, 3305);
-CBOR_DEFINE_TYPE_MEMBERS(only_a_point, 3305);
-CBOR_DEFINE_TYPE_MEMBERS(only_a_shape, 3305);
-CBOR_DEFINE_TYPE_MEMBERS(with_two, 3305);
+CBOR_DEFINE_TYPE(point, 3301);
+CBOR_DEFINE_TYPE(named, 3302);
+CBOR_DEFINE_TYPE(far, std::numeric_limits<std::uint64_t>::max() - 1);
+CBOR_DEFINE_TYPE(near, 31);
+CBOR_DEFINE_TYPE(holder, 3304);
+CBOR_DEFINE_TYPE(with_a_number, 3305);
+CBOR_DEFINE_TYPE(only_a_point, 3305);
+CBOR_DEFINE_TYPE(only_a_shape, 3305);
+CBOR_DEFINE_TYPE(with_two, 3305);
 namespace
 {
 

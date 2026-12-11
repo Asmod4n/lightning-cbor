@@ -38,7 +38,7 @@ struct record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(tuple_layouts::record, 2001);
+CBOR_DEFINE_TYPE(tuple_layouts::record, 2001);
 
 namespace
 {

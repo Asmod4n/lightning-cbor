@@ -28,8 +28,8 @@ struct unchecked {
 // One code point of each length that UTF-8 has: one, two, three and four bytes.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(checked, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(unchecked, 2001);
+CBOR_DEFINE_TYPE(checked, 2001);
+CBOR_DEFINE_TYPE(unchecked, 2001);
 namespace
 {
 

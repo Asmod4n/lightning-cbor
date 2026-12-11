@@ -11,8 +11,8 @@ struct row {
 struct table {
     row first;
 };
-CBOR_DEFINE_TYPE_MEMBERS(row, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(table, 2002);
+CBOR_DEFINE_TYPE(row, 2001);
+CBOR_DEFINE_TYPE(table, 2002);
 
 std::uint32_t use(const std::vector<std::byte> &encoded)
 {

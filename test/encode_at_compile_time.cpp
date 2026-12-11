@@ -36,8 +36,8 @@ struct other {
 using label = cbor::tagged_item<std::string_view, 2203>;
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(inner, 2201);
-CBOR_DEFINE_TYPE_MEMBERS(other, 2202);
+CBOR_DEFINE_TYPE(inner, 2201);
+CBOR_DEFINE_TYPE(other, 2202);
 namespace
 {
 

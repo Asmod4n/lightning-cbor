@@ -8,7 +8,7 @@
 struct record {
     std::chrono::milliseconds lap;
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

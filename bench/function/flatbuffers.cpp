@@ -52,7 +52,7 @@ struct record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 namespace
 {
 
@@ -278,7 +278,7 @@ struct records_in_one_message {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(records_in_one_message, 2003);
+CBOR_DEFINE_TYPE(records_in_one_message, 2003);
 namespace
 {
 

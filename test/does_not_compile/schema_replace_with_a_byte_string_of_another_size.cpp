@@ -9,7 +9,7 @@
 struct key_holder {
     std::array<std::byte, 8> key;
 };
-CBOR_DEFINE_TYPE_MEMBERS(key_holder, 3401);
+CBOR_DEFINE_TYPE(key_holder, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

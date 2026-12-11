@@ -94,10 +94,10 @@ struct ParkingLot {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(carsales::Wheel, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(carsales::Engine, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(carsales::Car, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(carsales::ParkingLot, 2004);
+CBOR_DEFINE_TYPE(carsales::Wheel, 2001);
+CBOR_DEFINE_TYPE(carsales::Engine, 2002);
+CBOR_DEFINE_TYPE(carsales::Car, 2003);
+CBOR_DEFINE_TYPE(carsales::ParkingLot, 2004);
 
 namespace
 {

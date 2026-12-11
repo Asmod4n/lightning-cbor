@@ -14,8 +14,8 @@ struct second {
     std::int64_t number;
 };
 #ifndef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
-CBOR_DEFINE_TYPE_MEMBERS(second, 3202);
+CBOR_DEFINE_TYPE(first, 3201);
+CBOR_DEFINE_TYPE(second, 3202);
 #endif
 
 void use(std::vector<std::byte> &encoded)

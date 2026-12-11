@@ -12,7 +12,7 @@ struct point {
     std::int64_t x;
     std::int64_t y;
 };
-CBOR_DEFINE_TYPE_MEMBERS(point, 3301);
+CBOR_DEFINE_TYPE(point, 3301);
 
 #ifdef WRONG_USE
 using choice = std::variant<std::vector<std::int32_t>, point>;

@@ -36,7 +36,7 @@ template <class T> bool the_value_comes_back(const T &value)
 }
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(wide, 3701);
+CBOR_DEFINE_TYPE(wide, 3701);
 namespace
 {
 

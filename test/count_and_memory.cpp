@@ -75,9 +75,9 @@ const std::size_t count_of_the_claim = 10000;
 std::vector<std::byte> claim_of_many_records() { return encoded(std::vector<std::string>(count_of_the_claim)); }
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(three_texts, 3901);
-CBOR_DEFINE_TYPE_MEMBERS(list_of_texts, 3902);
-CBOR_DEFINE_TYPE_MEMBERS(list_of_three_texts, 3902);
+CBOR_DEFINE_TYPE(three_texts, 3901);
+CBOR_DEFINE_TYPE(list_of_texts, 3902);
+CBOR_DEFINE_TYPE(list_of_three_texts, 3902);
 
 TEST_CASE("a count of structs in cbor::schema that the bytes left do not hold reserves no structs")
 {

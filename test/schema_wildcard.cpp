@@ -42,10 +42,10 @@ struct one_number {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(wheel, 3001);
-CBOR_DEFINE_TYPE_MEMBERS(car, 3002);
-CBOR_DEFINE_TYPE_MEMBERS(lot, 3003);
-CBOR_DEFINE_TYPE_MEMBERS(one_number, 3004);
+CBOR_DEFINE_TYPE(wheel, 3001);
+CBOR_DEFINE_TYPE(car, 3002);
+CBOR_DEFINE_TYPE(lot, 3003);
+CBOR_DEFINE_TYPE(one_number, 3004);
 namespace
 {
 
@@ -101,8 +101,8 @@ struct rows {
 // struct is small, so that the compiler follows every cut within its limit of steps.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(row, 3005);
-CBOR_DEFINE_TYPE_MEMBERS(rows, 3006);
+CBOR_DEFINE_TYPE(row, 3005);
+CBOR_DEFINE_TYPE(rows, 3006);
 namespace
 {
 

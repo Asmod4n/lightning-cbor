@@ -13,8 +13,8 @@ struct car {
     std::vector<engine> many;
     std::array<engine, 2> two;
 };
-CBOR_DEFINE_TYPE_MEMBERS(engine, 3401);
-CBOR_DEFINE_TYPE_MEMBERS(car, 3402);
+CBOR_DEFINE_TYPE(engine, 3401);
+CBOR_DEFINE_TYPE(car, 3402);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

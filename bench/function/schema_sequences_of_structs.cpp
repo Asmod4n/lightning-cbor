@@ -64,10 +64,10 @@ template <class E> struct in_a_vector {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::of_fixed_size, 2005);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::record, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::place, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences_of_structs::of_every_kind, 2004);
+CBOR_DEFINE_TYPE(schema_sequences_of_structs::of_fixed_size, 2005);
+CBOR_DEFINE_TYPE(schema_sequences_of_structs::record, 2001);
+CBOR_DEFINE_TYPE(schema_sequences_of_structs::place, 2002);
+CBOR_DEFINE_TYPE(schema_sequences_of_structs::of_every_kind, 2004);
 template <class E> struct cbor::describe_members<schema_sequences_of_structs::in_a_vector<E>> {
     static constexpr std::uint64_t tag{2003};
 };

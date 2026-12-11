@@ -43,10 +43,10 @@ struct texts {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::point, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::numbers, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::points, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(schema_sequences::texts, 2004);
+CBOR_DEFINE_TYPE(schema_sequences::point, 2001);
+CBOR_DEFINE_TYPE(schema_sequences::numbers, 2002);
+CBOR_DEFINE_TYPE(schema_sequences::points, 2003);
+CBOR_DEFINE_TYPE(schema_sequences::texts, 2004);
 
 namespace
 {

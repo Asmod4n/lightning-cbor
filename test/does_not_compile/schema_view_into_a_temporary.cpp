@@ -16,7 +16,7 @@ struct car {
     std::uint32_t doors;
     std::vector<text> names;
 };
-CBOR_DEFINE_TYPE_MEMBERS(car, 2001);
+CBOR_DEFINE_TYPE(car, 2001);
 
 std::vector<char> make_bytes();
 

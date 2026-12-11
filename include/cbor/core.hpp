@@ -71,8 +71,8 @@
 namespace cbor
 {
 
-/// The tag number of a struct or a class, and for a class that is no aggregate the members that go to the wire.
-/// `CBOR_DEFINE_TYPE_MEMBERS` writes a specialisation. By hand: `template <> struct cbor::describe_members<person>
+/// The tag number of a struct, a class or an enumeration, and for a class that is no aggregate the members that
+/// go to the wire. `CBOR_DEFINE_TYPE` and `CBOR_DEFINE_TYPE_MEMBERS` write a specialisation. By hand: `template <> struct cbor::describe_members<person>
 /// { static constexpr std::uint64_t tag{1500}; static constexpr std::tuple pointers{&person::id,
 /// &person::name}; static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. An aggregate needs
 /// the tag number only, and the library finds its members. A partial specialisation describes every instance of

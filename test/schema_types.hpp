@@ -55,8 +55,8 @@ struct outer {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(inner, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(outer, 2001);
+CBOR_DEFINE_TYPE(inner, 2001);
+CBOR_DEFINE_TYPE(outer, 2001);
 namespace
 {
 
@@ -150,14 +150,14 @@ struct holds_an_int8 {
 template <class T> struct cbor::describe_members<one_member<T>> {
     static constexpr std::uint64_t tag{2001};
 };
-CBOR_DEFINE_TYPE_MEMBERS(nothing, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(with_23, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(with_24, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(around_the_border, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_uint32, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_float, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_uint8, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_an_int8, 2001);
+CBOR_DEFINE_TYPE(nothing, 2001);
+CBOR_DEFINE_TYPE(with_23, 2001);
+CBOR_DEFINE_TYPE(with_24, 2001);
+CBOR_DEFINE_TYPE(around_the_border, 2001);
+CBOR_DEFINE_TYPE(holds_a_uint32, 2001);
+CBOR_DEFINE_TYPE(holds_a_float, 2001);
+CBOR_DEFINE_TYPE(holds_a_uint8, 2001);
+CBOR_DEFINE_TYPE(holds_an_int8, 2001);
 namespace
 {
 
@@ -192,10 +192,10 @@ struct lot {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(wheel, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(engine, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(car, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(lot, 2001);
+CBOR_DEFINE_TYPE(wheel, 2001);
+CBOR_DEFINE_TYPE(engine, 2001);
+CBOR_DEFINE_TYPE(car, 2001);
+CBOR_DEFINE_TYPE(lot, 2001);
 namespace
 {
 
@@ -265,11 +265,11 @@ struct holds_a_struct_with_a_text {
 // because the compiler makes a std::string_view only from chars.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(two_texts, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_numbers, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_texts, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_wheels, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_struct_with_a_text, 2001);
+CBOR_DEFINE_TYPE(two_texts, 2001);
+CBOR_DEFINE_TYPE(holds_numbers, 2001);
+CBOR_DEFINE_TYPE(holds_texts, 2001);
+CBOR_DEFINE_TYPE(holds_wheels, 2001);
+CBOR_DEFINE_TYPE(holds_a_struct_with_a_text, 2001);
 namespace
 {
 
@@ -316,9 +316,9 @@ struct holds_a_view {
 // The count of bytes of an item of four more bytes: the head of a text, of an array, and an entry of a table.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_bytes, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_text, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_view, 2001);
+CBOR_DEFINE_TYPE(holds_bytes, 2001);
+CBOR_DEFINE_TYPE(holds_a_text, 2001);
+CBOR_DEFINE_TYPE(holds_a_view, 2001);
 namespace
 {
 
@@ -428,25 +428,25 @@ struct holds_stamped_keys {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(point, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_fixed_arrays, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_byte_strings, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_view_of_bytes, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_nested_containers, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_two_texts_in_an_array, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_texts_in_a_vector, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_copied_bytes, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_byte_strings_of_fixed_size, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_eight_bytes, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_key_of_nine_bytes, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_containers, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_deque, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_list, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_an_array, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_keys_in_a_vector, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_view_of_keys, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(stamped_key, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(holds_stamped_keys, 2001);
+CBOR_DEFINE_TYPE(point, 2001);
+CBOR_DEFINE_TYPE(holds_fixed_arrays, 2001);
+CBOR_DEFINE_TYPE(holds_byte_strings, 2001);
+CBOR_DEFINE_TYPE(holds_a_view_of_bytes, 2001);
+CBOR_DEFINE_TYPE(holds_nested_containers, 2001);
+CBOR_DEFINE_TYPE(holds_two_texts_in_an_array, 2001);
+CBOR_DEFINE_TYPE(holds_texts_in_a_vector, 2001);
+CBOR_DEFINE_TYPE(holds_copied_bytes, 2001);
+CBOR_DEFINE_TYPE(holds_byte_strings_of_fixed_size, 2001);
+CBOR_DEFINE_TYPE(holds_a_key_of_eight_bytes, 2001);
+CBOR_DEFINE_TYPE(holds_a_key_of_nine_bytes, 2001);
+CBOR_DEFINE_TYPE(holds_keys_in_containers, 2001);
+CBOR_DEFINE_TYPE(holds_keys_in_a_deque, 2001);
+CBOR_DEFINE_TYPE(holds_keys_in_a_list, 2001);
+CBOR_DEFINE_TYPE(holds_keys_in_an_array, 2001);
+CBOR_DEFINE_TYPE(holds_keys_in_a_vector, 2001);
+CBOR_DEFINE_TYPE(holds_a_view_of_keys, 2001);
+CBOR_DEFINE_TYPE(stamped_key, 2002);
+CBOR_DEFINE_TYPE(holds_stamped_keys, 2001);
 namespace
 {
 
@@ -509,8 +509,8 @@ struct holds_the_same_integers {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_enumerations, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_the_same_integers, 2001);
+CBOR_DEFINE_TYPE(holds_enumerations, 2001);
+CBOR_DEFINE_TYPE(holds_the_same_integers, 2001);
 namespace
 {
 
@@ -565,9 +565,9 @@ struct holds_doubles {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_floats, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_bytes_of_the_same_place, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_doubles, 2001);
+CBOR_DEFINE_TYPE(holds_floats, 2001);
+CBOR_DEFINE_TYPE(holds_bytes_of_the_same_place, 2001);
+CBOR_DEFINE_TYPE(holds_doubles, 2001);
 namespace
 {
 
@@ -584,7 +584,7 @@ struct holds_optionals {
 // value is no optional, and finds nothing behind an optional that is empty.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_optionals, 2001);
+CBOR_DEFINE_TYPE(holds_optionals, 2001);
 namespace
 {
 
@@ -634,11 +634,11 @@ struct holds_a_dynamic_map {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_variants, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_variant_of_two, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_maps, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_fixed_map, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_dynamic_map, 2001);
+CBOR_DEFINE_TYPE(holds_variants, 2001);
+CBOR_DEFINE_TYPE(holds_a_variant_of_two, 2001);
+CBOR_DEFINE_TYPE(holds_maps, 2001);
+CBOR_DEFINE_TYPE(holds_a_fixed_map, 2001);
+CBOR_DEFINE_TYPE(holds_a_dynamic_map, 2001);
 namespace
 {
 
@@ -659,9 +659,9 @@ struct holds_a_tuple_of_three {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_tuples, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_pair, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_tuple_of_three, 2001);
+CBOR_DEFINE_TYPE(holds_tuples, 2001);
+CBOR_DEFINE_TYPE(holds_a_pair, 2001);
+CBOR_DEFINE_TYPE(holds_a_tuple_of_three, 2001);
 namespace
 {
 
@@ -703,7 +703,7 @@ struct holds_a_tuple_with_every_kind {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_tuple_with_every_kind, 2001);
+CBOR_DEFINE_TYPE(holds_a_tuple_with_every_kind, 2001);
 namespace
 {
 
@@ -755,15 +755,15 @@ struct holds_a_date_and_a_text {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(tagged_point, 1703);
-CBOR_DEFINE_TYPE_MEMBERS(tagged_with_a_text, 70000);
-CBOR_DEFINE_TYPE_MEMBERS(holds_tagged_structs, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_tagged_items, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_another_tagged_item, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_time_and_a_date, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_date, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_an_int32, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_date_and_a_text, 2001);
+CBOR_DEFINE_TYPE(tagged_point, 1703);
+CBOR_DEFINE_TYPE(tagged_with_a_text, 70000);
+CBOR_DEFINE_TYPE(holds_tagged_structs, 2001);
+CBOR_DEFINE_TYPE(holds_tagged_items, 2001);
+CBOR_DEFINE_TYPE(holds_another_tagged_item, 2001);
+CBOR_DEFINE_TYPE(holds_a_time_and_a_date, 2001);
+CBOR_DEFINE_TYPE(holds_a_date, 2001);
+CBOR_DEFINE_TYPE(holds_an_int32, 2001);
+CBOR_DEFINE_TYPE(holds_a_date_and_a_text, 2001);
 namespace
 {
 
@@ -812,7 +812,7 @@ struct holds_containers_for_an_index {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_containers_for_an_index, 2001);
+CBOR_DEFINE_TYPE(holds_containers_for_an_index, 2001);
 namespace
 {
 
@@ -904,11 +904,11 @@ struct holds_a_set_of_colors {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_sets, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_numbers, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_texts, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_an_array_of_items, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_set_of_colors, 2001);
+CBOR_DEFINE_TYPE(holds_sets, 2001);
+CBOR_DEFINE_TYPE(holds_a_set_of_numbers, 2001);
+CBOR_DEFINE_TYPE(holds_a_set_of_texts, 2001);
+CBOR_DEFINE_TYPE(holds_an_array_of_items, 2001);
+CBOR_DEFINE_TYPE(holds_a_set_of_colors, 2001);
 #if defined(__STDCPP_FLOAT16_T__)
 namespace
 {
@@ -922,7 +922,7 @@ struct holds_half_precision {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_half_precision, 2001);
+CBOR_DEFINE_TYPE(holds_half_precision, 2001);
 #endif
 namespace their
 {
@@ -933,7 +933,7 @@ struct size {
     constexpr bool operator==(const size &) const = default;
 };
 }
-CBOR_DEFINE_TYPE_MEMBERS(their::size, 1703);
+CBOR_DEFINE_TYPE(their::size, 1703);
 namespace
 {
 
@@ -950,7 +950,7 @@ struct window {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(size_with_a_member_tag, 1703);
-CBOR_DEFINE_TYPE_MEMBERS(window, 70001);
+CBOR_DEFINE_TYPE(size_with_a_member_tag, 1703);
+CBOR_DEFINE_TYPE(window, 70001);
 
 #endif

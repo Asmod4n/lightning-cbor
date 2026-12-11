@@ -71,12 +71,12 @@ template <class T> constexpr T least = std::numeric_limits<T>::min();
 template <class T> constexpr T greatest = std::numeric_limits<T>::max();
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(reading, 3101);
-CBOR_DEFINE_TYPE_MEMBERS(small, 3103);
-CBOR_DEFINE_TYPE_MEMBERS(named, 3104);
-CBOR_DEFINE_TYPE_MEMBERS(of_eight_words, 3105);
-CBOR_DEFINE_TYPE_MEMBERS(holds_the_others, 3106);
-CBOR_DEFINE_TYPE_MEMBERS(holds_readings, 3102);
+CBOR_DEFINE_TYPE(reading, 3101);
+CBOR_DEFINE_TYPE(small, 3103);
+CBOR_DEFINE_TYPE(named, 3104);
+CBOR_DEFINE_TYPE(of_eight_words, 3105);
+CBOR_DEFINE_TYPE(holds_the_others, 3106);
+CBOR_DEFINE_TYPE(holds_readings, 3102);
 namespace
 {
 

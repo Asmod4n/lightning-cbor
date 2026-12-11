@@ -211,7 +211,7 @@ struct point {
     constexpr bool operator==(const point &) const = default;
 };
 }
-CBOR_DEFINE_TYPE_MEMBERS(their::point, 1703);
+CBOR_DEFINE_TYPE(their::point, 1703);
 
 namespace
 {
@@ -242,9 +242,9 @@ using a_tagged_number = cbor::tagged_item<std::uint16_t, 40000>;
 using a_tag_around_a_tag = cbor::tagged_item<cbor::tagged_item<std::string, 40000>, 40001>;
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(point_with_a_member_tag, 1703);
-CBOR_DEFINE_TYPE_MEMBERS(point_with_another_tag, 1704);
-CBOR_DEFINE_TYPE_MEMBERS(shape, 70000);
+CBOR_DEFINE_TYPE(point_with_a_member_tag, 1703);
+CBOR_DEFINE_TYPE(point_with_another_tag, 1704);
+CBOR_DEFINE_TYPE(shape, 70000);
 
 // Two structs with the same members and the same tag number give the same bytes, whatever namespace holds
 // them. The bytes are the tag and then the map that the same struct with no tag gives:
@@ -484,8 +484,8 @@ struct holds_a_map_of_structs {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(inner_with_a_tag, 1706);
-CBOR_DEFINE_TYPE_MEMBERS(outer_with_a_tag, 1707);
+CBOR_DEFINE_TYPE(inner_with_a_tag, 1706);
+CBOR_DEFINE_TYPE(outer_with_a_tag, 1707);
 namespace
 {
 

@@ -8,7 +8,7 @@
 struct named {
     std::string_view name;
 };
-CBOR_DEFINE_TYPE_MEMBERS(named, 3801);
+CBOR_DEFINE_TYPE(named, 3801);
 
 const std::vector<std::byte> bytes_of_a_message();
 

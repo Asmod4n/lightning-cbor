@@ -65,8 +65,8 @@ template <class T> void it_comes_back_in_both_modes_and_every_cut_fails(const T 
 template <class T> struct cbor::describe_members<holds<T>> {
     static constexpr std::uint64_t tag{2101};
 };
-CBOR_DEFINE_TYPE_MEMBERS(holds_nothing, 2101);
-CBOR_DEFINE_TYPE_MEMBERS(times, 2102);
+CBOR_DEFINE_TYPE(holds_nothing, 2101);
+CBOR_DEFINE_TYPE(times, 2102);
 namespace
 {
 

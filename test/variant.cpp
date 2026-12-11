@@ -42,12 +42,12 @@ struct snail {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(dog, 3101);
-CBOR_DEFINE_TYPE_MEMBERS(cat, 3102);
-CBOR_DEFINE_TYPE_MEMBERS(fish, std::numeric_limits<std::uint64_t>::max() - 1);
-CBOR_DEFINE_TYPE_MEMBERS(bird, 70000);
+CBOR_DEFINE_TYPE(dog, 3101);
+CBOR_DEFINE_TYPE(cat, 3102);
+CBOR_DEFINE_TYPE(fish, std::numeric_limits<std::uint64_t>::max() - 1);
+CBOR_DEFINE_TYPE(bird, 70000);
 
-CBOR_DEFINE_TYPE_MEMBERS(snail, 31);
+CBOR_DEFINE_TYPE(snail, 31);
 
 namespace
 {

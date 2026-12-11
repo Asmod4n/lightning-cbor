@@ -132,14 +132,14 @@ struct known_rec {
     std::string_view body;
     std::uint16_t info;
 };
-CBOR_DEFINE_TYPE_MEMBERS(tagged_rec, 3601);
-CBOR_DEFINE_TYPE_MEMBERS(other_rec, 3604);
-CBOR_DEFINE_TYPE_MEMBERS(fixed_part, 3605);
-CBOR_DEFINE_TYPE_MEMBERS(schema_rec, 3603);
-CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_a_deque_and_a_list, 3603);
-CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_spans, 3603);
-CBOR_DEFINE_TYPE_MEMBERS(schema_rec_of_times, 3607);
-CBOR_DEFINE_TYPE_MEMBERS(schema_key, 3608);
+CBOR_DEFINE_TYPE(tagged_rec, 3601);
+CBOR_DEFINE_TYPE(other_rec, 3604);
+CBOR_DEFINE_TYPE(fixed_part, 3605);
+CBOR_DEFINE_TYPE(schema_rec, 3603);
+CBOR_DEFINE_TYPE(schema_rec_of_a_deque_and_a_list, 3603);
+CBOR_DEFINE_TYPE(schema_rec_of_spans, 3603);
+CBOR_DEFINE_TYPE(schema_rec_of_times, 3607);
+CBOR_DEFINE_TYPE(schema_key, 3608);
 
 inline constexpr known_rec a_known_rec{"hello world", 16};
 using label = cbor::tagged_item<std::string, 3602>;

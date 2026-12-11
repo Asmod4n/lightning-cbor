@@ -104,7 +104,7 @@ struct reading {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(reading, 2001);
+CBOR_DEFINE_TYPE(reading, 2001);
 
 // The end of an item is where the next item of a CBOR sequence starts (RFC 8742, section 2). Each example of
 // RFC 8949 Appendix A that the library reads is one whole item, so the end is its size, and bytes behind it

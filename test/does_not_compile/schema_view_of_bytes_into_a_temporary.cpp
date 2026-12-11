@@ -14,7 +14,7 @@ struct record {
     std::uint32_t id;
     bytes key;
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 
 std::vector<std::byte> make_bytes();
 

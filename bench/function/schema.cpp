@@ -32,7 +32,7 @@ struct record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 namespace
 {
 

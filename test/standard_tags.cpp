@@ -55,7 +55,7 @@ template <class T> constexpr bool the_value_comes_back(const T &value)
 // The compiler runs the write and the read of each new type, so neither reads or writes outside of its bytes.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(stay, 3501);
+CBOR_DEFINE_TYPE(stay, 3501);
 namespace
 {
 

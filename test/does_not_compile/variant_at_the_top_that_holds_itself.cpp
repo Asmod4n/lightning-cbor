@@ -11,7 +11,7 @@ struct leaf {
     std::int64_t number;
 };
 struct node;
-CBOR_DEFINE_TYPE_MEMBERS(leaf, 3201);
+CBOR_DEFINE_TYPE(leaf, 3201);
 
 #ifdef WRONG_USE
 using child = std::variant<leaf, node>;
@@ -21,7 +21,7 @@ using child = std::variant<leaf>;
 struct node {
     std::vector<child> children;
 };
-CBOR_DEFINE_TYPE_MEMBERS(node, 3202);
+CBOR_DEFINE_TYPE(node, 3202);
 
 cbor::decode_result use(const std::vector<std::byte> &encoded, child &value)
 {

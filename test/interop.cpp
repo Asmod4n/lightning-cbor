@@ -94,17 +94,17 @@ struct holds_tags {
 // gives the content of each tagged item.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(inner, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(outer, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(named, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(wheel, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(car, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(lot, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_more_types, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_optional_variant_and_map, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_pair_and_a_tuple, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(tagged_point, 1703);
-CBOR_DEFINE_TYPE_MEMBERS(holds_tags, 2001);
+CBOR_DEFINE_TYPE(inner, 2001);
+CBOR_DEFINE_TYPE(outer, 2001);
+CBOR_DEFINE_TYPE(named, 2001);
+CBOR_DEFINE_TYPE(wheel, 2001);
+CBOR_DEFINE_TYPE(car, 2001);
+CBOR_DEFINE_TYPE(lot, 2001);
+CBOR_DEFINE_TYPE(holds_more_types, 2001);
+CBOR_DEFINE_TYPE(holds_optional_variant_and_map, 2001);
+CBOR_DEFINE_TYPE(holds_a_pair_and_a_tuple, 2001);
+CBOR_DEFINE_TYPE(tagged_point, 1703);
+CBOR_DEFINE_TYPE(holds_tags, 2001);
 namespace
 {
 

@@ -1,5 +1,5 @@
 // With no list of members the library finds the members itself, which it can do for an aggregate only. A class
-// with a constructor is no aggregate, so its description must list its members.
+// with a constructor is no aggregate, so a description written by hand must list its members.
 #include <cbor/structs.hpp>
 
 #include <cstdint>
@@ -11,7 +11,9 @@ struct record {
     record() {}
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+template <> struct cbor::describe_members<record> {
+    static constexpr std::uint64_t tag{2001};
+};
 
 void use(std::vector<std::byte> &encoded)
 {

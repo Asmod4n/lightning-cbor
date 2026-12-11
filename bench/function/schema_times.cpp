@@ -25,7 +25,7 @@ struct record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(schema_times::record, 2001);
+CBOR_DEFINE_TYPE(schema_times::record, 2001);
 
 namespace
 {

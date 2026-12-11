@@ -74,8 +74,8 @@ struct raw_record {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(raw_record, 2002);
+CBOR_DEFINE_TYPE(record, 2001);
+CBOR_DEFINE_TYPE(raw_record, 2002);
 namespace
 {
 
@@ -271,7 +271,7 @@ struct image_of_a_row {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(image_of_a_row, 2003);
+CBOR_DEFINE_TYPE(image_of_a_row, 2003);
 namespace
 {
 
@@ -368,7 +368,7 @@ struct columns {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(columns, 2004);
+CBOR_DEFINE_TYPE(columns, 2004);
 namespace
 {
 
@@ -872,7 +872,7 @@ struct input {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(input, 2005);
+CBOR_DEFINE_TYPE(input, 2005);
 namespace
 {
 

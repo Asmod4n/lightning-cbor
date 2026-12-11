@@ -14,7 +14,7 @@ struct named {
     std::string name;
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(named, 3201);
+CBOR_DEFINE_TYPE(named, 3201);
 
 std::vector<char> make_bytes();
 

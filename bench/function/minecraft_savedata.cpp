@@ -125,12 +125,12 @@ struct Players {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Item, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Abilities, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Entity, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::RecipeBook, 2004);
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Player, 2005);
-CBOR_DEFINE_TYPE_MEMBERS(minecraft_savedata::Players, 2006);
+CBOR_DEFINE_TYPE(minecraft_savedata::Item, 2001);
+CBOR_DEFINE_TYPE(minecraft_savedata::Abilities, 2002);
+CBOR_DEFINE_TYPE(minecraft_savedata::Entity, 2003);
+CBOR_DEFINE_TYPE(minecraft_savedata::RecipeBook, 2004);
+CBOR_DEFINE_TYPE(minecraft_savedata::Player, 2005);
+CBOR_DEFINE_TYPE(minecraft_savedata::Players, 2006);
 
 namespace
 {

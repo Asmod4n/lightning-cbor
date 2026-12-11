@@ -27,10 +27,10 @@ struct in_a_variant {
 struct in_a_map {
     std::map<std::uint8_t, text> names;
 };
-CBOR_DEFINE_TYPE_MEMBERS(in_an_array, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_an_optional, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(in_a_variant, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(in_a_map, 2004);
+CBOR_DEFINE_TYPE(in_an_array, 2001);
+CBOR_DEFINE_TYPE(in_an_optional, 2002);
+CBOR_DEFINE_TYPE(in_a_variant, 2003);
+CBOR_DEFINE_TYPE(in_a_map, 2004);
 
 std::vector<char> make_bytes();
 

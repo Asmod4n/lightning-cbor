@@ -12,7 +12,7 @@ struct record {
     std::uint32_t letter;
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 
 bool use(const std::vector<std::byte> &encoded, record &value)
 {

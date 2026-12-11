@@ -501,7 +501,7 @@ struct with_a_deep_item {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(inner_of_a_tagged, 2201);
+CBOR_DEFINE_TYPE(inner_of_a_tagged, 2201);
 namespace
 {
 

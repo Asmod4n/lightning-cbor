@@ -8,7 +8,7 @@ struct record {
     std::uint32_t id;
 };
 #ifndef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(record, 1703);
+CBOR_DEFINE_TYPE(record, 1703);
 #endif
 
 bool use(const std::vector<std::byte> &encoded, record &value)

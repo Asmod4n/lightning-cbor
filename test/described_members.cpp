@@ -170,23 +170,23 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 }
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(described::person_as_an_aggregate, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::point_with_the_tag_inside, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::reading_as_an_aggregate, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::readings, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(described::only_own, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::only_shown, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_tag, 2001);
+CBOR_DEFINE_TYPE(described::person_as_an_aggregate, 2001);
+CBOR_DEFINE_TYPE(described::point_with_the_tag_inside, 2001);
+CBOR_DEFINE_TYPE(described::reading_as_an_aggregate, 2001);
+CBOR_DEFINE_TYPE(described::readings, 2002);
+CBOR_DEFINE_TYPE(described::only_own, 2001);
+CBOR_DEFINE_TYPE(described::only_shown, 2001);
+CBOR_DEFINE_TYPE(described::aggregate_with_a_tag, 2001);
 template <class T> struct cbor::describe_members<described::aggregate_box<T>> {
     static constexpr std::uint64_t tag{2001};
 };
-CBOR_DEFINE_TYPE_MEMBERS(described::with_the_other_name, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_text_as_id, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(described::with_a_text, 2001);
+CBOR_DEFINE_TYPE(described::with_the_other_name, 2001);
+CBOR_DEFINE_TYPE(described::with_a_text_as_id, 2001);
+CBOR_DEFINE_TYPE(described::with_a_text, 2001);
 
 CBOR_DEFINE_TYPE_MEMBERS(described::person, 2001, id, name, town);
 CBOR_DEFINE_TYPE_MEMBERS(described::described_in_another_order, 2001, town, name, id);
-CBOR_DEFINE_TYPE_MEMBERS(described::tagged_point, 2001);
+CBOR_DEFINE_TYPE(described::tagged_point, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(described::reading, 2001, second, first);
 CBOR_DEFINE_TYPE_MEMBERS(described::with_a_base, 2001, own);
 CBOR_DEFINE_TYPE_MEMBERS(described::aggregate_with_a_description, 2001, shown);

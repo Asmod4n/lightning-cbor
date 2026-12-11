@@ -70,11 +70,11 @@ template <class T> constexpr bool it_comes_back_in_cbor_structs_and_every_cut_fa
 }
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(call, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_a_tuple, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_a_vector, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_an_optional, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_a_variant, 2001);
+CBOR_DEFINE_TYPE(call, 2001);
+CBOR_DEFINE_TYPE(in_a_tuple, 2001);
+CBOR_DEFINE_TYPE(in_a_vector, 2001);
+CBOR_DEFINE_TYPE(in_an_optional, 2001);
+CBOR_DEFINE_TYPE(in_a_variant, 2001);
 namespace
 {
 

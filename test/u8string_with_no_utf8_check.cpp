@@ -14,7 +14,7 @@ struct record {
     std::u8string name;
     constexpr bool operator==(const record &) const = default;
 };
-CBOR_DEFINE_TYPE_MEMBERS(record, 2001);
+CBOR_DEFINE_TYPE(record, 2001);
 
 constexpr bool a_text_that_is_not_utf8_comes_back()
 {

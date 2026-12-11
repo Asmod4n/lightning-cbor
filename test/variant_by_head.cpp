@@ -29,7 +29,7 @@ struct size {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(point, 3301);
+CBOR_DEFINE_TYPE(point, 3301);
 
 namespace
 {

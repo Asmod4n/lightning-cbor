@@ -9,7 +9,7 @@
 struct row {
     std::array<std::uint16_t, 3> numbers;
 };
-CBOR_DEFINE_TYPE_MEMBERS(row, 3401);
+CBOR_DEFINE_TYPE(row, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

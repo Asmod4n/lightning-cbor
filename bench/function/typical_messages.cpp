@@ -58,7 +58,7 @@ struct schema_signature {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(typical_messages::schema_signature, 3610);
+CBOR_DEFINE_TYPE(typical_messages::schema_signature, 3610);
 
 namespace
 {

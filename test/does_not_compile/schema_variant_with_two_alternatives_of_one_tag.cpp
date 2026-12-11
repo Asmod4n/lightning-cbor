@@ -15,13 +15,13 @@ struct second {
 struct holder {
     std::variant<first, second> either;
 };
-CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
+CBOR_DEFINE_TYPE(first, 3201);
 #ifdef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(second, 3201);
+CBOR_DEFINE_TYPE(second, 3201);
 #else
-CBOR_DEFINE_TYPE_MEMBERS(second, 3202);
+CBOR_DEFINE_TYPE(second, 3202);
 #endif
-CBOR_DEFINE_TYPE_MEMBERS(holder, 3203);
+CBOR_DEFINE_TYPE(holder, 3203);
 
 cbor::decode_result use(const std::vector<std::byte> &encoded, holder &value)
 {

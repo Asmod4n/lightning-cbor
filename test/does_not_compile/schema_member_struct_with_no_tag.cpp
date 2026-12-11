@@ -11,9 +11,9 @@ struct outer {
     inner one;
 };
 #ifndef WRONG_USE
-CBOR_DEFINE_TYPE_MEMBERS(inner, 1704);
+CBOR_DEFINE_TYPE(inner, 1704);
 #endif
-CBOR_DEFINE_TYPE_MEMBERS(outer, 1703);
+CBOR_DEFINE_TYPE(outer, 1703);
 
 bool use(const std::vector<std::byte> &encoded, outer &value)
 {

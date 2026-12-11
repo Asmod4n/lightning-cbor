@@ -15,7 +15,7 @@ struct call {
     std::nullptr_t not_given;
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(call, 2001);
+CBOR_DEFINE_TYPE(call, 2001);
 
 std::size_t use()
 {

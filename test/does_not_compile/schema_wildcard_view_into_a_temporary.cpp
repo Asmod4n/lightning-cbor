@@ -9,7 +9,7 @@
 struct row {
     std::vector<std::string> names;
 };
-CBOR_DEFINE_TYPE_MEMBERS(row, 2001);
+CBOR_DEFINE_TYPE(row, 2001);
 
 std::vector<std::byte> make_bytes();
 

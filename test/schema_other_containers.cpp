@@ -61,11 +61,11 @@ struct in_spans {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(point, 2001);
-CBOR_DEFINE_TYPE_MEMBERS(in_vectors, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(in_deques_and_lists, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(in_lists_and_deques, 2002);
-CBOR_DEFINE_TYPE_MEMBERS(in_spans, 2002);
+CBOR_DEFINE_TYPE(point, 2001);
+CBOR_DEFINE_TYPE(in_vectors, 2002);
+CBOR_DEFINE_TYPE(in_deques_and_lists, 2002);
+CBOR_DEFINE_TYPE(in_lists_and_deques, 2002);
+CBOR_DEFINE_TYPE(in_spans, 2002);
 namespace
 {
 
@@ -132,14 +132,14 @@ struct tuple_behind_deques_and_lists {
 };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(holds_a_list_that_cannot_grow, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(holds_three_vectors, 2003);
-CBOR_DEFINE_TYPE_MEMBERS(of_floats, 2005);
-CBOR_DEFINE_TYPE_MEMBERS(of_doubles_in_a_deque, 2005);
-CBOR_DEFINE_TYPE_MEMBERS(copied, 2006);
-CBOR_DEFINE_TYPE_MEMBERS(viewed, 2006);
-CBOR_DEFINE_TYPE_MEMBERS(tuple_behind_vectors, 2004);
-CBOR_DEFINE_TYPE_MEMBERS(tuple_behind_deques_and_lists, 2004);
+CBOR_DEFINE_TYPE(holds_a_list_that_cannot_grow, 2003);
+CBOR_DEFINE_TYPE(holds_three_vectors, 2003);
+CBOR_DEFINE_TYPE(of_floats, 2005);
+CBOR_DEFINE_TYPE(of_doubles_in_a_deque, 2005);
+CBOR_DEFINE_TYPE(copied, 2006);
+CBOR_DEFINE_TYPE(viewed, 2006);
+CBOR_DEFINE_TYPE(tuple_behind_vectors, 2004);
+CBOR_DEFINE_TYPE(tuple_behind_deques_and_lists, 2004);
 
 // The owner decided that the wire form does not depend on the C++ container. So a struct with a std::deque, a
 // std::list or a std::span gives the bytes of the same struct with a std::vector, and each reads what the other

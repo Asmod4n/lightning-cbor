@@ -14,7 +14,7 @@ struct node {
     std::vector<std::string_view> children;
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(node, 2001);
+CBOR_DEFINE_TYPE(node, 2001);
 
 #ifdef WRONG_USE
 cbor::decode_result use(node &value)

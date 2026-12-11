@@ -10,7 +10,7 @@ struct named {
     std::string name;
     std::uint32_t number;
 };
-CBOR_DEFINE_TYPE_MEMBERS(named, 3401);
+CBOR_DEFINE_TYPE(named, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

@@ -9,7 +9,7 @@
 struct signed_message {
     std::array<std::byte, 64> signature;
 };
-CBOR_DEFINE_TYPE_MEMBERS(signed_message, 2001);
+CBOR_DEFINE_TYPE(signed_message, 2001);
 
 bool use(const std::vector<std::byte> &encoded)
 {

@@ -50,19 +50,26 @@
                       "cbor: CBOR_DEFINE_TYPE takes an enumeration or an aggregate that is no range and no tuple; "    \
                       "a class that is no aggregate lists its members with CBOR_DEFINE_TYPE_MEMBERS");                 \
         static constexpr ::std::uint64_t tag{tag_number_of_the_type};                                                  \
+        static_assert(::cbor::detail::is_a_tag_for_the_user(tag),                                                      \
+                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");         \
     }
 
 /// Writes the cbor::describe_members of `type`: its tag number, and the listed members, each under its own name.
-/// `CBOR_DEFINE_TYPE_MEMBERS(point, 1500);` tags an aggregate, and the library finds its members.
 /// `CBOR_DEFINE_TYPE_MEMBERS(person, 1501, id, name);` tags any class and names the members that go to the wire.
-/// It stands outside every namespace, in the header of the class, before the first use of the class with the
-/// library. Each name is a public non-static data member of the class itself. The list takes up to 342 names. A
-/// type whose name holds a comma needs an alias. One use describes one instance of a class template. The macro
-/// must not name a member of an anonymous union: a compiler with no reflection cannot refuse it, and reading
-/// such a member can read an object that is not alive.
+/// The list holds one name or more; a type with no list takes `CBOR_DEFINE_TYPE`. It stands outside every
+/// namespace, in the header of the class, before the first use of the class with the library. Each name is a
+/// public non-static data member of the class itself. The list takes up to 342 names. A type whose name holds a
+/// comma needs an alias. One use describes one instance of a class template. The macro must not name a member of
+/// an anonymous union: a compiler with no reflection cannot refuse it, and reading such a member can read an
+/// object that is not alive.
 #define CBOR_DEFINE_TYPE_MEMBERS(type, tag_number_of_the_type, ...)                                                    \
     template <> struct cbor::describe_members<type> {                                                                  \
+        static_assert(false __VA_OPT__(|| true),                                                                       \
+                      "cbor: CBOR_DEFINE_TYPE_MEMBERS lists one member or more; a type with no list takes "            \
+                      "CBOR_DEFINE_TYPE(type, tag)");                                                                  \
         static constexpr ::std::uint64_t tag{tag_number_of_the_type};                                                  \
+        static_assert(::cbor::detail::is_a_tag_for_the_user(tag),                                                      \
+                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");         \
         __VA_OPT__(static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
                    static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
                                                                          CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
@@ -147,6 +154,7 @@ template <class T, class... Ps> consteval bool every_pointer_is_the_address_of_a
 
 // The checks that hold for every description, with a list of members and with none.
 template <has_a_description T> struct checked_description_of {
+    static constexpr std::uint64_t tag_number = tag_number_of_the_description<T>();
     static_assert(requires { cbor::describe_members<T>::pointers; } == requires { cbor::describe_members<T>::names; },
                   "cbor: a cbor::describe_members has its pointers and its names together, or neither");
     static_assert(lists_its_members<T> || std::is_aggregate_v<T>,
@@ -292,10 +300,10 @@ template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexce
 {
     static_assert(has_a_description<T>,
                   "cbor: a struct or a class with no tag is not processed: name its tag number with "
-                  "CBOR_DEFINE_TYPE_MEMBERS(type, number) outside every namespace");
+                  "CBOR_DEFINE_TYPE(type, number) outside every namespace");
     if constexpr (has_a_description<T>) {
         static_assert(checked_description_of<T>::holds);
-        return tag_number_of_the_description<T>();
+        return checked_description_of<T>::tag_number;
     } else {
         return std::uint64_t{};
     }

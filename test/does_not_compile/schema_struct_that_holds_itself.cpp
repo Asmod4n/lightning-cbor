@@ -13,7 +13,7 @@ struct node {
     std::vector<std::string> children;
 #endif
 };
-CBOR_DEFINE_TYPE_MEMBERS(node, 2001);
+CBOR_DEFINE_TYPE(node, 2001);
 
 bool use(const std::vector<std::byte> &encoded, node &value)
 {

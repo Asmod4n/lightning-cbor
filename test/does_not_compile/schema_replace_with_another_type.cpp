@@ -8,7 +8,7 @@
 struct engine {
     std::uint32_t cc;
 };
-CBOR_DEFINE_TYPE_MEMBERS(engine, 3401);
+CBOR_DEFINE_TYPE(engine, 3401);
 
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {

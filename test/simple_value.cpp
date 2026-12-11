@@ -66,7 +66,7 @@ template <class T>
 concept cbor_schema_encodes = requires(std::vector<std::byte> &bytes, const T &value) { cbor::schema::encode(bytes, value); };
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(note, 2001);
+CBOR_DEFINE_TYPE(note, 2001);
 
 // The constructor must take exactly the numbers that Table 4 leaves unassigned; any other number would let the
 // type hold false, true, null, undefined or a reserved number under another name.

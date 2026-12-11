@@ -207,15 +207,15 @@ template <class T> std::vector<std::byte> encoded(const T &value)
 // few, and enough for many whole vectors.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(place, 2101);
-CBOR_DEFINE_TYPE_MEMBERS(of_every_kind, 2102);
-CBOR_DEFINE_TYPE_MEMBERS(wider_in_memory, 2103);
-CBOR_DEFINE_TYPE_MEMBERS(wider_on_the_wire, 2104);
-CBOR_DEFINE_TYPE_MEMBERS(with_a_date, 2105);
-CBOR_DEFINE_TYPE_MEMBERS(with_default_values, 2106);
-CBOR_DEFINE_TYPE_MEMBERS(with_a_long_tag, 70000);
-CBOR_DEFINE_TYPE_MEMBERS(of_rare_kinds, 2107);
-CBOR_DEFINE_TYPE_MEMBERS(of_64_bytes_on_the_wire, 2108);
+CBOR_DEFINE_TYPE(place, 2101);
+CBOR_DEFINE_TYPE(of_every_kind, 2102);
+CBOR_DEFINE_TYPE(wider_in_memory, 2103);
+CBOR_DEFINE_TYPE(wider_on_the_wire, 2104);
+CBOR_DEFINE_TYPE(with_a_date, 2105);
+CBOR_DEFINE_TYPE(with_default_values, 2106);
+CBOR_DEFINE_TYPE(with_a_long_tag, 70000);
+CBOR_DEFINE_TYPE(of_rare_kinds, 2107);
+CBOR_DEFINE_TYPE(of_64_bytes_on_the_wire, 2108);
 template <class E> struct cbor::describe_members<in_a_vector<E>> {
     static constexpr std::uint64_t tag{2110};
 };

@@ -44,7 +44,7 @@ struct report {
 // destination several times.
 
 }
-CBOR_DEFINE_TYPE_MEMBERS(report, 2001);
+CBOR_DEFINE_TYPE(report, 2001);
 namespace
 {
 
