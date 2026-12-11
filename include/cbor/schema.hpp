@@ -306,8 +306,15 @@ constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 {
     return (is_a_schema_type<type_of_member<I, T>> && ...);
 }
+template <class T> consteval bool refuses_a_member_with_a_tag_of_its_entry() noexcept
+{
+    constexpr bool has_one = a_member_has_a_tag_of_its_entry<T>(std::make_index_sequence<count_of_members<T>>{});
+    static_assert(!has_one, "cbor: cbor::schema takes no member with a tag of its entry");
+    return !has_one;
+}
 template <record T>
 inline constexpr bool is_a_schema_type<T> =
+    refuses_a_member_with_a_tag_of_its_entry<T>() &&
     every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <class T>

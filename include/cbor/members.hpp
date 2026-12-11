@@ -18,6 +18,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -34,9 +35,41 @@
 #define CBOR_FOR_EACH_HELPER(macro, type, first, ...)                                                                  \
     macro(type, first) __VA_OPT__(CBOR_FOR_EACH_AGAIN CBOR_PARENS(macro, type, __VA_ARGS__))
 #define CBOR_FOR_EACH_AGAIN() CBOR_FOR_EACH_HELPER
-#define CBOR_ONE_MORE_MEMBER(type, member) +1
-#define CBOR_POINTER_TO_THE_MEMBER(type, member) &type::member,
-#define CBOR_NAME_OF_THE_MEMBER(type, member) ::std::string_view{#member},
+#define CBOR_JOIN_OF(first, second) first##second
+#define CBOR_JOIN(first, second) CBOR_JOIN_OF(first, second)
+#define CBOR_STRING_OF(...) #__VA_ARGS__
+#define CBOR_STRING(...) CBOR_STRING_OF(__VA_ARGS__)
+#define CBOR_SECOND_OF(first, second, ...) second
+#define CBOR_SECOND(...) CBOR_SECOND_OF(__VA_ARGS__)
+#define CBOR_PROBE_OF_AN_ENTRY(...) ~, 1
+#define CBOR_HAS_A_TAG(entry) CBOR_SECOND(CBOR_PROBE_OF_AN_ENTRY entry, 0, ~)
+#define CBOR_MEMBER_PART(member, ...) member
+#define CBOR_TAG_PARTS(member, ...) __VA_ARGS__
+#define CBOR_NAME_OF_THE_ENTRY_0(entry) entry
+#define CBOR_NAME_OF_THE_ENTRY_1(entry) CBOR_MEMBER_PART entry
+#define CBOR_NAME_OF_THE_ENTRY(entry) CBOR_JOIN(CBOR_NAME_OF_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry)
+#define CBOR_TAG_OF_THE_ENTRY_0(entry) ::std::optional<::cbor::detail::tag_of_the_type>{}
+#define CBOR_TAG_OF_THE_ENTRY_1(entry) ::cbor::detail::tag_of_an_entry(CBOR_TAG_PARTS entry)
+#define CBOR_CHECK_THE_ENTRY_0(entry)
+#define CBOR_CHECK_THE_ENTRY_1(entry)                                                                                  \
+    static_assert(::cbor::detail::count_of_the_tag_parts(CBOR_TAG_PARTS entry) == 1,                                   \
+                  "cbor: an entry with a tag is (member, tag): one member and one tag in parentheses");                \
+    static_assert(::cbor::detail::is_a_tag_of_an_entry(CBOR_TAG_PARTS entry),                                          \
+                  "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "       \
+                  "negative");
+#define CBOR_ONE_MORE_MEMBER(type, entry) +1
+#define CBOR_POINTER_TO_THE_MEMBER(type, entry) &type::CBOR_NAME_OF_THE_ENTRY(entry),
+#define CBOR_NAME_OF_THE_MEMBER(type, entry) ::std::string_view{CBOR_STRING(CBOR_NAME_OF_THE_ENTRY(entry))},
+#define CBOR_TAG_OF_THE_MEMBER(type, entry) CBOR_JOIN(CBOR_TAG_OF_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry),
+#define CBOR_CHECK_THE_ENTRY(type, entry) CBOR_JOIN(CBOR_CHECK_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry)
+#define CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, ...)                                                                  \
+    static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type,       \
+                                                                                     __VA_ARGS__)>                     \
+        names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};                                              \
+    static constexpr ::std::array<::std::optional<::cbor::detail::tag_of_the_type>,                                    \
+                                  ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>             \
+        tags{CBOR_FOR_EACH(CBOR_TAG_OF_THE_MEMBER, type, __VA_ARGS__)};                                                \
+    CBOR_FOR_EACH(CBOR_CHECK_THE_ENTRY, type, __VA_ARGS__)
 
 /// Writes the cbor::describe_members of `type`: its tag alone. `CBOR_DEFINE_TYPE(colour, 1502);` gives an
 /// enumeration a tag: on the wire the tag and then the integer of its underlying type (RFC 8949, section 3.4).
@@ -62,6 +95,9 @@
 /// Writes the cbor::describe_members of `type`: its tag, and the listed members, each under its own name.
 /// `CBOR_DEFINE_TYPE_MEMBERS(person, 1501, id, name);` tags any class and names the members that go to the wire.
 /// The tag is a number, a `cbor::optional_tag{number}` or `cbor::untagged`, for a map with no tag.
+/// An entry `(member, tag)` in the list gives the member a tag: a number or a `cbor::optional_tag{number}` stands
+/// outside the tag of the member's type, and `cbor::untagged` takes away the tag of a struct, an enumeration or a
+/// `cbor::tagged_item`. An empty `std::optional` member has no key, and so no tag. cbor::schema takes no entry.
 /// The list holds one name or more; a type with no list takes `CBOR_DEFINE_TYPE`. It stands outside every
 /// namespace, in the header of the class, before the first use of the class with the library. Each name is a
 /// public non-static data member of the class itself. The list takes up to 342 names. A type whose name holds a
@@ -78,16 +114,15 @@
                       "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
                       "negative");                                                                                     \
         __VA_OPT__(static constexpr ::std::tuple pointers{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
-                   static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
-                                                                         CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
-                       names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};)                              \
+                   CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, __VA_ARGS__))                                              \
     }
 
 /// Writes the cbor::describe_members of `type`: its tag, and the listed members as the elements of an array, in
 /// the listed order (RFC 8949, section 3.1). `CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1, cbor::optional_tag{18},
 /// protected_header, unprotected_header, payload, signature);` writes a struct as COSE_Sign1 (RFC 9052, section
-/// 4.2). Every element stands in its place: an empty `std::optional` is null. A read takes an array of exactly as
-/// many items. The tag and the list follow the rules of `CBOR_DEFINE_TYPE_MEMBERS`.
+/// 4.2). Every element stands in its place: an empty `std::optional` is null, with no tag of its entry. A read
+/// takes an array of exactly as many items. The tag, the list and its entries follow the rules of
+/// `CBOR_DEFINE_TYPE_MEMBERS`.
 #define CBOR_DEFINE_TYPE_ELEMENTS(type, tag_argument, ...)                                                             \
     template <> struct cbor::describe_members<type> {                                                                  \
         static_assert(false __VA_OPT__(|| true),                                                                       \
@@ -98,13 +133,30 @@
                       "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
                       "negative");                                                                                     \
         __VA_OPT__(static constexpr ::std::tuple elements{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
-                   static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
-                                                                         CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
-                       names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};)                              \
+                   CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, __VA_ARGS__))                                              \
     }
 
 namespace cbor::detail
 {
+
+template <class... A> consteval std::size_t count_of_the_tag_parts(const A &...) noexcept
+{
+    return sizeof...(A);
+}
+
+template <class... A> consteval bool is_a_tag_of_an_entry(const A &...argument) noexcept
+{
+    return sizeof...(A) != 1 || (is_a_tag_argument(argument) && ...);
+}
+
+template <class... A> consteval std::optional<tag_of_the_type> tag_of_an_entry(const A &...argument) noexcept
+{
+    if constexpr (sizeof...(A) == 1 && (kind_of_tag_argument<A> && ...)) {
+        if ((is_a_tag_argument(argument) && ...))
+            return tag_of(argument...);
+    }
+    return std::nullopt;
+}
 
 template <class P> struct class_and_type_of_a_member {
 };
@@ -192,6 +244,14 @@ template <has_a_description T> struct checked_description_of {
     static constexpr bool holds = true;
 };
 
+template <lists_its_members T> consteval bool has_one_tag_of_an_entry_for_each_pointer(std::size_t count) noexcept
+{
+    if constexpr (requires { cbor::describe_members<T>::tags; })
+        return count == std::size(cbor::describe_members<T>::tags);
+    else
+        return true;
+}
+
 template <lists_its_members T> consteval const auto &pointers_of_the_description() noexcept
 {
     if constexpr (lists_its_elements<T>)
@@ -205,6 +265,8 @@ template <lists_its_members T> struct description_of {
     static constexpr const auto &names = cbor::describe_members<T>::names;
     static constexpr std::size_t count = std::tuple_size_v<std::remove_cvref_t<decltype(pointers)>>;
     static_assert(count == std::size(names), "cbor: a cbor::describe_members has one name for each pointer");
+    static_assert(has_one_tag_of_an_entry_for_each_pointer<T>(count),
+                  "cbor: a cbor::describe_members has one tag of an entry for each pointer");
     static_assert(every_pointer_is_a_data_member_of_the_class_itself<T>(pointers),
                   "cbor: a cbor::describe_members names a non-static data member of the class itself: no member "
                   "of a base class, no static member and no member function");
@@ -284,6 +346,20 @@ struct member_type<I, std::pair<First, Second>> : std::tuple_element<I, std::pai
 template <std::size_t I, class... Ts> struct member_type<I, std::tuple<Ts...>> : std::tuple_element<I, std::tuple<Ts...>> {
 };
 template <std::size_t I, class T> using type_of_member = typename member_type<I, T>::type;
+
+// The tag that the entry (member, tag) gives member I, or none where the member stands with no entry.
+template <class T, std::size_t I> consteval std::optional<tag_of_the_type> tag_of_the_entry() noexcept
+{
+    if constexpr (lists_its_members<T> && requires { cbor::describe_members<T>::tags; })
+        return std::get<I>(cbor::describe_members<T>::tags);
+    else
+        return std::nullopt;
+}
+
+template <class T, std::size_t... I> consteval bool a_member_has_a_tag_of_its_entry(std::index_sequence<I...>) noexcept
+{
+    return (tag_of_the_entry<T, I>().has_value() || ...);
+}
 
 template <std::size_t I, class T> constexpr auto &member(T &value) noexcept
 {

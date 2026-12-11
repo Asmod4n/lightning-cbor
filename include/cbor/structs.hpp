@@ -147,13 +147,139 @@ constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encod
     }
 }
 
+template <class T> consteval tag_of_the_type tag_of_the_alternative() noexcept;
+
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
+
+template <class S, structure T> constexpr void append_the_content_of_a_structure(S &sink, const T &value);
+
+template <class M> struct item_of_the_member : std::type_identity<M> {
+};
+template <class M> struct item_of_the_member<std::optional<M>> : std::type_identity<M> {
+};
+
+// The tag that the entry gives member I. cbor::untagged takes away the tag of the member's type, so that type
+// has one: a struct, an enumeration or a cbor::tagged_item.
+template <structure T, std::size_t I> consteval std::optional<tag_of_the_type> checked_tag_of_the_entry() noexcept
+{
+    constexpr std::optional<tag_of_the_type> entry = tag_of_the_entry<T, I>();
+    if constexpr (entry.has_value() && entry->requirement == tag_requirement::not_a_tag)
+        static_assert(tag_of_the_alternative<typename item_of_the_member<type_of_member<I, T>>::type>().requirement !=
+                          tag_requirement::not_a_tag,
+                      "cbor: (member, cbor::untagged) takes away the tag of the member's type, and this type has none: "
+                      "only a struct, an enumeration or a cbor::tagged_item has a tag to take away");
+    return entry;
+}
+
+template <byte B, class Report>
+[[gnu::cold]] constexpr void report_the_error_of_the_tag(std::span<const B> encoded, std::size_t place_of_the_tag,
+                                                         Report &report)
+{
+    if constexpr (Report::is_wanted) {
+        const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_tag));
+        if (of_the_head.ec != errc{})
+            report(of_the_head.ec, place_of_the_tag + of_the_head.offset);
+        else
+            report(errc::incorrect_type, place_of_the_tag);
+    }
+}
+
+template <tag_of_the_type Entry, byte B, class M, class Report>
+constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &place, std::span<const B> encoded,
+                                                            Report &report)
+{
+    if constexpr (Entry.requirement == tag_requirement::not_a_tag) {
+        if constexpr (structure<M>) {
+            return read_the_content_of_a_structure(std::move(at), place, encoded, report);
+        } else if constexpr (enumeration<M>) {
+            std::underlying_type_t<M> number{};
+            at = read_member(std::move(at), number, encoded, report);
+            if (at)
+                place = static_cast<M>(number);
+            return at;
+        } else {
+            return read_member(std::move(at), place.content, encoded, report);
+        }
+    } else {
+        const std::size_t place_of_the_tag = encoded.size() - at.remaining();
+        at = read_the_tag(std::move(at), Entry);
+        if (!at) [[unlikely]] {
+            report_the_error_of_the_tag(encoded, place_of_the_tag, report);
+            return {};
+        }
+        return read_member(std::move(at), place, encoded, report);
+    }
+}
+
+// The read of member I: its item, behind the tag of its entry where it has one. An empty std::optional is null
+// with no tag.
+template <std::size_t I, structure T, byte B, class Report>
+constexpr cursor<B> read_the_member(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    constexpr std::optional<tag_of_the_type> entry = checked_tag_of_the_entry<T, I>();
+    auto &place = member<I>(value);
+    if constexpr (!entry.has_value()) {
+        return read_member(std::move(at), place, encoded, report);
+    } else if constexpr (is_an_optional<std::remove_cvref_t<decltype(place)>>) {
+        if (at.starts_with(initial_byte_of_null))
+            return read_member(std::move(at), place, encoded, report);
+        return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), place.emplace(), encoded, report);
+    } else {
+        return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), place, encoded, report);
+    }
+}
+
+template <tag_of_the_type Entry, class S, class M> constexpr void append_the_item_with_the_tag_of_its_entry(S &sink, const M &item)
+{
+    if constexpr (Entry.requirement == tag_requirement::not_a_tag) {
+        if constexpr (structure<M>)
+            append_the_content_of_a_structure(sink, item);
+        else if constexpr (enumeration<M>)
+            append(sink, std::to_underlying(item));
+        else
+            append(sink, item.content);
+    } else {
+        append_the_tag(sink, Entry);
+        append(sink, item);
+    }
+}
+
+// The write of the item of member I, behind the tag of its entry where it has one. An empty std::optional is null
+// with no tag.
+template <std::size_t I, structure T, class S, class M> constexpr void append_the_item_of_the_member(S &sink, const M &item)
+{
+    constexpr std::optional<tag_of_the_type> entry = checked_tag_of_the_entry<T, I>();
+    if constexpr (!entry.has_value()) {
+        append(sink, item);
+    } else if constexpr (is_an_optional<M>) {
+        if (item)
+            append_the_item_with_the_tag_of_its_entry<*entry>(sink, *item);
+        else
+            append(sink, nullptr);
+    } else {
+        append_the_item_with_the_tag_of_its_entry<*entry>(sink, item);
+    }
+}
+
+template <structure T, std::size_t I> consteval std::size_t least_size_of_the_item_of_the_member() noexcept
+{
+    using M = type_of_member<I, T>;
+    constexpr std::optional<tag_of_the_type> entry = checked_tag_of_the_entry<T, I>();
+    if constexpr (!entry.has_value() || is_an_optional<M>)
+        return least_size_on_the_wire<M>();
+    else if constexpr (entry->requirement == tag_requirement::not_a_tag)
+        return least_size_on_the_wire<M>() - least_size_of_the_tag(tag_of_the_alternative<M>());
+    else
+        return least_size_of_the_tag(*entry) + least_size_on_the_wire<M>();
+}
+
 template <structure T, byte B, class Report, std::size_t... I>
 constexpr cursor<B> read_the_member_at(std::size_t which, cursor<B> at, T &value, std::span<const B> encoded,
                                        Report &report, std::index_sequence<I...>)
 {
     cursor<B> next;
-    static_cast<void>(
-        ((which == I ? (next = read_member(std::move(at), member<I>(value), encoded, report), true) : false) || ...));
+    static_cast<void>(((which == I ? (next = read_the_member<I>(std::move(at), value, encoded, report), true) : false) || ...));
     return next;
 }
 
@@ -164,7 +290,7 @@ template <structure T, std::size_t I> consteval std::size_t least_size_of_the_me
     } else {
         constexpr std::size_t length_of_the_key = names_of_members<T>()[I].size();
         return head_in_shortest_form(major_type::text_string, length_of_the_key).size + length_of_the_key +
-               least_size_on_the_wire<type_of_member<I, T>>();
+               least_size_of_the_item_of_the_member<T, I>();
     }
 }
 
@@ -180,7 +306,7 @@ template <structure T, std::size_t... I> consteval std::size_t count_of_the_memb
 
 template <structure T, std::size_t... I> consteval std::size_t least_size_of_the_elements_of_a_structure(std::index_sequence<I...>) noexcept
 {
-    return (std::size_t{} + ... + least_size_on_the_wire<type_of_member<I, T>>());
+    return (std::size_t{} + ... + least_size_of_the_item_of_the_member<T, I>());
 }
 
 template <class T>
@@ -236,7 +362,7 @@ constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::s
         return {};
     }
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        static_cast<void>(((at = read_member(std::move(at), member<I>(value), encoded, report), static_cast<bool>(at)) && ...));
+        static_cast<void>(((at = read_the_member<I>(std::move(at), value, encoded, report), static_cast<bool>(at)) && ...));
     }(std::make_index_sequence<count_of_members<T>>{});
     return at;
 }
@@ -259,13 +385,7 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
         const std::size_t place_of_the_tag = encoded.size() - at.remaining();
         at = read_the_tag(std::move(at), tag_of_the_struct<T>());
         if (!at) [[unlikely]] {
-            if constexpr (Report::is_wanted) {
-                const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_tag));
-                if (of_the_head.ec != errc{})
-                    report(of_the_head.ec, place_of_the_tag + of_the_head.offset);
-                else
-                    report(errc::incorrect_type, place_of_the_tag);
-            }
+            report_the_error_of_the_tag(encoded, place_of_the_tag, report);
             return {};
         }
     }
@@ -350,11 +470,11 @@ template <class S, structure T, std::size_t I> constexpr void append_the_member(
                       "cbor: a member that is a std::optional of a std::optional has no form: a key is absent or present");
         if (one) {
             sink.put(key_on_the_wire<T, I>);
-            append(sink, *one);
+            append_the_item_of_the_member<I, T>(sink, *one);
         }
     } else {
         sink.put(key_on_the_wire<T, I>);
-        append(sink, one);
+        append_the_item_of_the_member<I, T>(sink, one);
     }
 }
 
@@ -374,13 +494,19 @@ constexpr std::uint64_t count_of_the_members_that_are_written(const T &value, st
 
 template <class S, structure T> constexpr void append(S &sink, const T &value)
 {
+    append_the_tag(sink, tag_of_the_struct<T>());
+    append_the_content_of_a_structure(sink, value);
+}
+
+// The write of a struct from the head of its map or its array on: behind its tag, where it names one.
+template <class S, structure T> constexpr void append_the_content_of_a_structure(S &sink, const T &value)
+{
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
-    append_the_tag(sink, tag_of_the_struct<T>());
     if constexpr (lists_its_elements<T>) {
         sink.put(head_in_shortest_form(major_type::array, count).used());
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (append(sink, member<I>(value)), ...);
+            (append_the_item_of_the_member<I, T>(sink, member<I>(value)), ...);
         }(indices);
     } else {
         sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
