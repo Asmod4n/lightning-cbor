@@ -1,5 +1,6 @@
-// cbor::at_path: one value of a data item, named by a JSONPath query that selects one place (RFC 9535).
-// This version reads the name segments and the index segments of a query; it refuses every other selector.
+// cbor::at_path: the values of a data item that a JSONPath query names (RFC 9535). It reads name and index
+// selectors into one value, several paths into several values, and wildcard and slice selectors into a call
+// for each item; it refuses every other selector.
 // https://www.rfc-editor.org/rfc/rfc9535
 #ifndef CBOR_PATH_HPP
 #define CBOR_PATH_HPP
