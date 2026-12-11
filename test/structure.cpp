@@ -747,7 +747,7 @@ TEST_CASE("encode into a span of each size that is too small writes nothing behi
     std::vector<std::byte> exact(whole.size());
     auto written = cbor::structs::encode(std::span{exact}, value);
     CHECK(written);
-    CHECK(written.size == whole.size());
+    CHECK(written.offset == whole.size());
     CHECK(exact == whole);
 }
 

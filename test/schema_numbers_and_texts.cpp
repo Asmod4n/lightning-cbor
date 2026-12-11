@@ -106,6 +106,27 @@ TEST_CASE("decode reads the item at the start and says where it ends")
 }
 
 // A NaN keeps its sign and its payload, because the read and the write take its bits.
+// The result of an encode into a std::vector says where the item ends, as std::to_chars and std::format_to do.
+// A struct of fixed size and a struct of dynamic size have each their own encode, so both are checked, and the
+// vector holds an item before the second call.
+TEST_CASE("encode into a vector gives the end of the item in the vector")
+{
+    std::vector<std::byte> only_fixed;
+    cbor::schema::encode(only_fixed, nothing{});
+    const tagged_with_a_text dynamic{"a name", 3};
+    std::vector<std::byte> only_dynamic;
+    cbor::schema::encode(only_dynamic, dynamic);
+
+    std::vector<std::byte> grown;
+    const cbor::encode_result after_fixed = cbor::schema::encode(grown, nothing{});
+    CHECK(after_fixed);
+    CHECK(after_fixed.offset == only_fixed.size());
+    const cbor::encode_result after_dynamic = cbor::schema::encode(grown, dynamic);
+    CHECK(after_dynamic);
+    CHECK(after_dynamic.offset == only_fixed.size() + only_dynamic.size());
+    CHECK(after_dynamic.offset == grown.size());
+}
+
 TEST_CASE("a NaN keeps its bits")
 {
     const std::uint64_t nan_with_a_payload =
@@ -385,7 +406,7 @@ TEST_CASE("encode of a struct of dynamic size into a span of each size that is t
     std::vector<std::byte> exact(whole.size());
     auto written = cbor::schema::encode(std::span{exact}, value);
     CHECK(written);
-    CHECK(written.size == whole.size());
+    CHECK(written.offset == whole.size());
     CHECK(exact == whole);
 }
 

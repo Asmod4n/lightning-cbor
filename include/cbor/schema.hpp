@@ -3139,7 +3139,7 @@ namespace schema
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
 /// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar.
 template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value)
+[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     detail::fixed_sink<B> sink{destination};
     sink.put(detail::encoded(value));
@@ -3150,8 +3150,9 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 
 /// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
 /// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held before.
+/// It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
-constexpr void encode(std::vector<B, A> &destination, const T &value)
+constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     if constexpr (std::same_as<B, std::byte>) {
         constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -3163,6 +3164,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
         detail::growing_sink<B, A> sink{destination};
         sink.put(detail::encoded(value));
     }
+    return {destination.size(), errc{}};
 }
 
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
@@ -3173,7 +3175,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 /// which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
 /// `std::vector` of the same elements is; a `std::span` of elements is written and is not read.
 template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value)
+[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::fixed_sink<B> sink{destination};
@@ -3190,9 +3192,9 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 /// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
 /// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
 /// for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that holds no value;
-/// `destination` then holds what it held before.
+/// `destination` then holds what it held before. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
-constexpr void encode(std::vector<B, A> &destination, const T &value)
+constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
@@ -3203,6 +3205,7 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
     if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
     guard.is_kept = true;
+    return {destination.size(), errc{}};
 }
 
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that

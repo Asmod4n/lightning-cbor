@@ -31,10 +31,12 @@ struct [[nodiscard]] decode_result {
     explicit operator bool() const && = delete;
 };
 
-/// What an encode into a fixed destination gives back. It is tested as a named object.
-struct [[nodiscard]] encode_result {
-    /// The count of bytes that were written.
-    std::size_t size;
+/// What an encode gives back. It is tested as a named object. An encode into a fixed destination is
+/// `[[nodiscard]]`, because only that encode gives an error as a value.
+struct encode_result {
+    /// After a success, the place in the destination where the written data item ends: after an encode into a
+    /// `std::vector`, the size of the vector. After an error, zero.
+    std::size_t offset;
     cbor::errc ec;
     constexpr explicit operator bool() const & noexcept { return ec == cbor::errc{}; }
     explicit operator bool() const && = delete;

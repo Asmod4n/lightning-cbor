@@ -933,7 +933,7 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 /// character, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value.
 template <byte B, std::size_t N, detail::data_item T>
-constexpr encode_result encode(std::span<B, N> destination, const T &value)
+[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
 {
     detail::fixed_sink<B> sink{destination};
     detail::append(sink, value);
@@ -954,8 +954,9 @@ constexpr encode_result encode(std::span<B, N> destination, const T &value)
 /// `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
 /// character, for a `std::chrono::year_month_day` that is no date of the
 /// calendar and for a `std::variant` that holds no value. After any exception, also one of the allocator,
-/// `destination` holds what it held before.
-template <byte B, class A, detail::data_item T> constexpr void encode(std::vector<B, A> &destination, const T &value)
+/// `destination` holds what it held before. It returns the size of `destination` after the item.
+template <byte B, class A, detail::data_item T>
+constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
     detail::blocked_sink<B, A> sink{destination};
@@ -968,6 +969,7 @@ template <byte B, class A, detail::data_item T> constexpr void encode(std::vecto
     if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
     guard.is_kept = true;
+    return {destination.size(), errc{}};
 }
 
 }

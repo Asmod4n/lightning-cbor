@@ -22,7 +22,7 @@ template <class T> constexpr bool the_value_comes_back(T value)
     auto written = cbor::structs::encode(std::span{encoded}, value);
     T decoded{};
     auto read = cbor::structs::decode(encoded, decoded);
-    return written && read && decoded == value && read.offset == written.size;
+    return written && read && decoded == value && read.offset == written.offset;
 }
 
 // Every cut of an encoded integer is read at compile time: each one must give unexpected_end and read no
@@ -33,7 +33,7 @@ template <class T> constexpr bool every_cut_is_an_unexpected_end(T value)
     auto written = cbor::structs::encode(std::span{encoded}, value);
     if (!written)
         return false;
-    for (std::size_t kept = 0; kept < written.size; ++kept) {
+    for (std::size_t kept = 0; kept < written.offset; ++kept) {
         T decoded = value;
         auto read = cbor::structs::decode(std::span{encoded}.first(kept), decoded);
         if (read || read.ec != cbor::errc::unexpected_end || read.offset != kept || decoded != T{})
@@ -137,14 +137,35 @@ TEST_CASE("encode writes the same bytes into a span and into a vector")
     std::array<std::byte, 1 + sizeof(value)> fixed{};
     auto written = cbor::structs::encode(std::span{fixed}, value);
     CHECK(written);
-    CHECK(written.size == fixed.size());
+    CHECK(written.offset == fixed.size());
     CHECK(std::ranges::equal(grown, fixed));
 
     std::array<std::byte, sizeof(value)> too_small{};
     auto refused = cbor::structs::encode(std::span{too_small}, value);
     CHECK_FALSE(refused);
     CHECK(refused.ec == cbor::errc::output_too_small);
-    CHECK(refused.size == 0);
+    CHECK(refused.offset == 0);
+}
+
+// The result of an encode into a std::vector says where the item ends, as std::to_chars and std::format_to do.
+// The vector here holds an item before the call, so the end is not the count of the appended bytes.
+TEST_CASE("encode into a vector gives the end of the item in the vector")
+{
+    const std::uint32_t first = 1000000;
+    const std::uint8_t second = 7;
+    std::vector<std::byte> only_first;
+    cbor::structs::encode(only_first, first);
+    std::vector<std::byte> only_second;
+    cbor::structs::encode(only_second, second);
+
+    std::vector<std::byte> grown;
+    const cbor::encode_result after_first = cbor::structs::encode(grown, first);
+    CHECK(after_first);
+    CHECK(after_first.offset == only_first.size());
+    const cbor::encode_result after_second = cbor::structs::encode(grown, second);
+    CHECK(after_second);
+    CHECK(after_second.offset == only_first.size() + only_second.size());
+    CHECK(after_second.offset == grown.size());
 }
 
 // Bytes are accepted as char, unsigned char and std::byte.

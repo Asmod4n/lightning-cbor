@@ -289,7 +289,7 @@ TEST_CASE_TEMPLATE("encode into a span writes no byte behind the item", E, of_ev
         const auto result = cbor::schema::encode(std::span{room}.first(expected.size()), written);
         CAPTURE(count);
         CHECK(result);
-        CHECK(result.size == expected.size());
+        CHECK(result.offset == expected.size());
         CHECK(std::ranges::equal(std::span{room}.first(expected.size()), expected));
         CHECK(std::ranges::all_of(std::span{room}.last(bytes_behind), [&](std::byte b) { return b == untouched; }));
     }
