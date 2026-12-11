@@ -280,11 +280,11 @@ TEST_CASE("at_path reads into a described class and reads a member of it")
 {
     const std::vector<std::byte> out = encoded(group{"team", {person{1, "a", 0}}, person{3, "c", 0}});
     person lead;
-    const auto whole = cbor::at_path<"$.lead">(out, lead);
+    const auto whole = cbor::structs::at_path<"$.lead">(out, lead);
     CHECK(whole.ec == cbor::errc{});
     CHECK(lead.name == "c");
     std::string name;
-    const auto one = cbor::at_path<"$.people[0].name">(out, name);
+    const auto one = cbor::structs::at_path<"$.people[0].name">(out, name);
     CHECK(one.ec == cbor::errc{});
     CHECK(name == "a");
 }

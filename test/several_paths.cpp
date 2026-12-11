@@ -76,7 +76,7 @@ struct fields {
 
 cbor::decode_result read_with_several_paths(const std::vector<std::byte> &bytes, fields &to)
 {
-    return cbor::at_path<"$.text", "$.user.screen_name", "$.user.followers", "$.tags[1]", "$.mentions[1].name",
+    return cbor::structs::at_path<"$.text", "$.user.screen_name", "$.user.followers", "$.tags[1]", "$.mentions[1].name",
                          "$.user.counts.b", "$.by_number[1]", "$.by_number[-3]", "$.place.name", "$.tags[9]",
                          "$.mentions[-1].name">(
         bytes, to.text, to.screen_name, to.followers, to.second_tag, to.second_mention, to.count, to.by_one, to.by_minus_three,
@@ -88,27 +88,27 @@ cbor::decode_result read_with_several_paths(const std::vector<std::byte> &bytes,
 cbor::decode_result read_with_single_paths(const std::vector<std::byte> &bytes, fields &to)
 {
     cbor::decode_result first{};
-    cbor::decode_result one = first = cbor::at_path<"$.text">(bytes, to.text);
+    cbor::decode_result one = first = cbor::structs::at_path<"$.text">(bytes, to.text);
     if (one)
-        one = cbor::at_path<"$.user.screen_name">(bytes, to.screen_name);
+        one = cbor::structs::at_path<"$.user.screen_name">(bytes, to.screen_name);
     if (one)
-        one = cbor::at_path<"$.user.followers">(bytes, to.followers);
+        one = cbor::structs::at_path<"$.user.followers">(bytes, to.followers);
     if (one)
-        one = cbor::at_path<"$.tags[1]">(bytes, to.second_tag);
+        one = cbor::structs::at_path<"$.tags[1]">(bytes, to.second_tag);
     if (one)
-        one = cbor::at_path<"$.mentions[1].name">(bytes, to.second_mention);
+        one = cbor::structs::at_path<"$.mentions[1].name">(bytes, to.second_mention);
     if (one)
-        one = cbor::at_path<"$.user.counts.b">(bytes, to.count);
+        one = cbor::structs::at_path<"$.user.counts.b">(bytes, to.count);
     if (one)
-        one = cbor::at_path<"$.by_number[1]">(bytes, to.by_one);
+        one = cbor::structs::at_path<"$.by_number[1]">(bytes, to.by_one);
     if (one)
-        one = cbor::at_path<"$.by_number[-3]">(bytes, to.by_minus_three);
+        one = cbor::structs::at_path<"$.by_number[-3]">(bytes, to.by_minus_three);
     if (one)
-        one = cbor::at_path<"$.place.name">(bytes, to.place);
+        one = cbor::structs::at_path<"$.place.name">(bytes, to.place);
     if (one)
-        one = cbor::at_path<"$.tags[9]">(bytes, to.tenth_tag);
+        one = cbor::structs::at_path<"$.tags[9]">(bytes, to.tenth_tag);
     if (one)
-        one = cbor::at_path<"$.mentions[-1].name">(bytes, to.last_tag);
+        one = cbor::structs::at_path<"$.mentions[-1].name">(bytes, to.last_tag);
     if (!one) {
         to = fields{};
         return one;
@@ -168,9 +168,9 @@ TEST_CASE("a path that is not there is an error for a value that is no optional"
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::string text = "set before the call";
     std::string nothing = "set before the call";
-    const auto result = cbor::at_path<"$.text", "$.user.nothing">(bytes, text, nothing);
+    const auto result = cbor::structs::at_path<"$.text", "$.user.nothing">(bytes, text, nothing);
     std::string alone;
-    const auto single = cbor::at_path<"$.user.nothing">(bytes, alone);
+    const auto single = cbor::structs::at_path<"$.user.nothing">(bytes, alone);
     CHECK_FALSE(result);
     CHECK(result.ec == cbor::errc::path_not_found);
     CHECK(result.offset == single.offset);
@@ -184,12 +184,12 @@ TEST_CASE("a path that is not there leaves a std::optional empty, with one path 
 {
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::optional<std::string> alone{"set before the call"};
-    const auto single = cbor::at_path<"$.user.nothing">(bytes, alone);
+    const auto single = cbor::structs::at_path<"$.user.nothing">(bytes, alone);
     CHECK(single);
     CHECK_FALSE(alone.has_value());
     std::optional<std::string> first{"set before the call"};
     std::string text;
-    const auto several = cbor::at_path<"$.user.nothing", "$.text">(bytes, first, text);
+    const auto several = cbor::structs::at_path<"$.user.nothing", "$.text">(bytes, first, text);
     CHECK(several);
     CHECK_FALSE(first.has_value());
     CHECK(text == "a short text");
@@ -204,9 +204,9 @@ TEST_CASE("an item of another kind on the way is an error for every value")
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::optional<std::string> under_a_number{"set before the call"};
     std::string text;
-    const auto result = cbor::at_path<"$.text", "$.id.name">(bytes, text, under_a_number);
+    const auto result = cbor::structs::at_path<"$.text", "$.id.name">(bytes, text, under_a_number);
     std::optional<std::string> alone;
-    const auto single = cbor::at_path<"$.id.name">(bytes, alone);
+    const auto single = cbor::structs::at_path<"$.id.name">(bytes, alone);
     CHECK_FALSE(result);
     CHECK(result.ec == single.ec);
     CHECK(result.ec == cbor::errc::incorrect_type);
@@ -214,7 +214,7 @@ TEST_CASE("an item of another kind on the way is an error for every value")
     CHECK(text.empty());
     // A name under an array is "not there" for the one path form, and so for several.
     std::optional<std::string> under_an_array{"set before the call"};
-    const auto absent = cbor::at_path<"$.text", "$.tags.name">(bytes, text, under_an_array);
+    const auto absent = cbor::structs::at_path<"$.text", "$.tags.name">(bytes, text, under_an_array);
     CHECK(absent);
     CHECK_FALSE(under_an_array.has_value());
 }
@@ -226,8 +226,8 @@ TEST_CASE("bytes behind the last item of several paths are not read")
     std::vector<std::byte> bytes = encoded(a_tweet());
     std::string text;
     std::uint64_t id = 0;
-    const auto of_the_id = cbor::at_path<"$.id">(bytes, id);
-    const auto of_the_text = cbor::at_path<"$.text">(bytes, text);
+    const auto of_the_id = cbor::structs::at_path<"$.id">(bytes, id);
+    const auto of_the_text = cbor::structs::at_path<"$.text">(bytes, text);
     REQUIRE(of_the_id);
     REQUIRE(of_the_text);
     const std::size_t end_of_the_id = of_the_id.offset + encoded(a_tweet().id).size();
@@ -235,13 +235,13 @@ TEST_CASE("bytes behind the last item of several paths are not read")
     bytes.resize(std::max(end_of_the_id, end_of_the_text));
     text.clear();
     id = 0;
-    const auto cut = cbor::at_path<"$.text", "$.id">(bytes, text, id);
+    const auto cut = cbor::structs::at_path<"$.text", "$.id">(bytes, text, id);
     CHECK(cut);
     CHECK(text == a_tweet().text);
     CHECK(id == a_tweet().id);
     // One key more is asked for, and it stood behind the cut: the message ends before it.
     std::string created_at;
-    const auto more = cbor::at_path<"$.text", "$.id", "$.created_at">(bytes, text, id, created_at);
+    const auto more = cbor::structs::at_path<"$.text", "$.id", "$.created_at">(bytes, text, id, created_at);
     CHECK_FALSE(more);
     CHECK(more.ec == cbor::errc::unexpected_end);
 }
@@ -252,7 +252,7 @@ TEST_CASE("the values of several paths point into the message where they are vie
     std::string_view text;
     std::uint32_t followers = 0;
     std::optional<std::string_view> name;
-    REQUIRE(cbor::at_path<"$.text", "$.user.followers", "$.user.name">(bytes, text, followers, name));
+    REQUIRE(cbor::structs::at_path<"$.text", "$.user.followers", "$.user.name">(bytes, text, followers, name));
     CHECK(text == "a short text");
     CHECK(followers == 262);
     REQUIRE(name.has_value());
@@ -260,7 +260,7 @@ TEST_CASE("the values of several paths point into the message where they are vie
     // The same read from a view of the bytes.
     std::string_view again;
     std::uint64_t id = 0;
-    REQUIRE(cbor::at_path<"$.id", "$.text">(std::span<const std::byte>{bytes}, id, again));
+    REQUIRE(cbor::structs::at_path<"$.id", "$.text">(std::span<const std::byte>{bytes}, id, again));
     CHECK(again == text);
 }
 
@@ -270,7 +270,7 @@ TEST_CASE("a name in brackets and a name after a dot select the same key")
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::string by_dots;
     std::string by_brackets;
-    REQUIRE(cbor::at_path<"$.user.name", "$['user']['screen_name']">(bytes, by_dots, by_brackets));
+    REQUIRE(cbor::structs::at_path<"$.user.name", "$['user']['screen_name']">(bytes, by_dots, by_brackets));
     CHECK(by_dots == "AYUMI");
     CHECK(by_brackets == "ayuu0123");
 }
@@ -287,7 +287,7 @@ TEST_CASE("several paths are read at compile time")
         std::vector<std::uint16_t> a;
         std::vector<std::uint16_t> b;
         std::optional<std::vector<std::uint16_t>> c;
-        const auto result = cbor::at_path<"$.b", "$.a", "$.c">(out, b, a, c);
+        const auto result = cbor::structs::at_path<"$.b", "$.a", "$.c">(out, b, a, c);
         return result && a.size() == 2 && b.size() == 1 && b.front() == 300 && !c.has_value();
     }();
     CHECK(is_read);
@@ -299,7 +299,7 @@ TEST_CASE("two of several paths that name one element of an array both get it")
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::string from_the_start;
     std::string from_the_end;
-    REQUIRE(cbor::at_path<"$.tags[2]", "$.tags[-1]">(bytes, from_the_start, from_the_end));
+    REQUIRE(cbor::structs::at_path<"$.tags[2]", "$.tags[-1]">(bytes, from_the_start, from_the_end));
     CHECK(from_the_start == "zzz");
     CHECK(from_the_end == "zzz");
 }
@@ -309,13 +309,13 @@ TEST_CASE("the forms with one path still take their calls")
 {
     const std::vector<std::byte> bytes = encoded(a_tweet());
     std::string tag;
-    REQUIRE(cbor::at_path<"$.tags[{}]">(bytes, tag, 2));
+    REQUIRE(cbor::structs::at_path<"$.tags[{}]">(bytes, tag, 2));
     CHECK(tag == "zzz");
     std::size_t count = 0;
-    REQUIRE(cbor::at_path<"$.tags[*]">(bytes, [&](const std::string &) { ++count; }));
+    REQUIRE(cbor::structs::at_path<"$.tags[*]">(bytes, [&](const std::string &) { ++count; }));
     CHECK(count == 3);
     std::string last;
-    REQUIRE(cbor::at_path<"$.tags[-1]">(bytes, last));
+    REQUIRE(cbor::structs::at_path<"$.tags[-1]">(bytes, last));
     CHECK(last == "zzz");
 }
 
@@ -374,7 +374,7 @@ TEST_CASE("a function gets the fields of every selected item")
 {
     const std::vector<std::byte> bytes = encoded(a_feed());
     std::vector<seen> calls;
-    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
+    const auto result = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
         bytes, [&](const std::string &text, std::string_view screen_name, const std::optional<std::string> &lang, std::uint32_t likes) {
             calls.push_back({text, std::string{screen_name}, lang, likes});
         });
@@ -382,7 +382,7 @@ TEST_CASE("a function gets the fields of every selected item")
     CHECK(calls == what_the_posts_hold(a_feed()));
     // The place of the result is the place of the array, as with one path and a wildcard.
     std::size_t count = 0;
-    const auto with_one_path = cbor::at_path<"$.statuses[*].text">(bytes, [&](const std::string &) { ++count; });
+    const auto with_one_path = cbor::structs::at_path<"$.statuses[*].text">(bytes, [&](const std::string &) { ++count; });
     REQUIRE(with_one_path);
     CHECK(result.offset == with_one_path.offset);
 }
@@ -393,10 +393,10 @@ TEST_CASE("a selected item that lacks a field ends the call with path_not_found"
 {
     const std::vector<std::byte> bytes = encoded(a_feed());
     std::vector<std::string> calls;
-    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.lang">(
+    const auto result = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.lang">(
         bytes, [&](const std::string &text, const std::string &) { calls.push_back(text); });
     std::string alone;
-    const auto single = cbor::at_path<"$.statuses[1].lang">(bytes, alone);
+    const auto single = cbor::structs::at_path<"$.statuses[1].lang">(bytes, alone);
     CHECK_FALSE(result);
     CHECK(result.ec == cbor::errc::path_not_found);
     CHECK(result.ec == single.ec);
@@ -408,10 +408,10 @@ TEST_CASE("an item of another kind in a selected item ends the call at its place
 {
     const std::vector<std::byte> bytes = encoded(a_feed());
     std::size_t calls = 0;
-    const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.likes">(
+    const auto result = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.likes">(
         bytes, [&](const std::string &, const std::string &) { ++calls; });
     std::string alone;
-    const auto single = cbor::at_path<"$.statuses[0].likes">(bytes, alone);
+    const auto single = cbor::structs::at_path<"$.statuses[0].likes">(bytes, alone);
     CHECK_FALSE(result);
     CHECK(result.ec == cbor::errc::incorrect_type);
     CHECK(result.offset == single.offset);
@@ -422,13 +422,13 @@ TEST_CASE("a slice and an index from an argument select the items whose fields a
 {
     const std::vector<std::byte> bytes = encoded(a_feed());
     std::vector<std::string> calls;
-    REQUIRE(cbor::at_path<"$.statuses[1:3]", "$.text", "$.likes">(
+    REQUIRE(cbor::structs::at_path<"$.statuses[1:3]", "$.text", "$.likes">(
         bytes, [&](const std::string &text, std::uint32_t) { calls.push_back(text); }));
     CHECK(calls == std::vector<std::string>{"second", "third"});
 
     const std::vector<std::byte> two_feeds = encoded(std::vector<feed>{feed{{}, 0}, a_feed()});
     calls.clear();
-    REQUIRE(cbor::at_path<"$[{}].statuses[*]", "$.text", "$.likes">(
+    REQUIRE(cbor::structs::at_path<"$[{}].statuses[*]", "$.text", "$.likes">(
         two_feeds, [&](const std::string &text, std::uint32_t) { calls.push_back(text); }, 1));
     CHECK(calls == std::vector<std::string>{"first", "second", "third", "fourth"});
 }
@@ -447,7 +447,7 @@ TEST_CASE("the fields of each call are the ones that the single paths give, for 
             else
                 changed.resize(at);
             std::vector<seen> calls;
-            const auto result = cbor::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
+            const auto result = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.screen_name", "$.lang", "$.likes">(
                 changed, [&](const std::string &text, const std::string &screen_name, const std::optional<std::string> &lang,
                              std::uint32_t likes) { calls.push_back({text, screen_name, lang, likes}); });
             CAPTURE(at);
@@ -456,10 +456,10 @@ TEST_CASE("the fields of each call are the ones that the single paths give, for 
                 CHECK_FALSE(result);
             for (std::size_t i = 0; i < calls.size(); ++i) {
                 seen alone;
-                const auto text = cbor::at_path<"$.statuses[{}].text">(changed, alone.text, i);
-                const auto name = cbor::at_path<"$.statuses[{}].user.screen_name">(changed, alone.screen_name, i);
-                const auto lang = cbor::at_path<"$.statuses[{}].lang">(changed, alone.lang, i);
-                const auto likes = cbor::at_path<"$.statuses[{}].likes">(changed, alone.likes, i);
+                const auto text = cbor::structs::at_path<"$.statuses[{}].text">(changed, alone.text, i);
+                const auto name = cbor::structs::at_path<"$.statuses[{}].user.screen_name">(changed, alone.screen_name, i);
+                const auto lang = cbor::structs::at_path<"$.statuses[{}].lang">(changed, alone.lang, i);
+                const auto likes = cbor::structs::at_path<"$.statuses[{}].likes">(changed, alone.likes, i);
                 CAPTURE(i);
                 // A path alone walks only to its item; the call for a post also needs the bytes of the whole
                 // post, so each single read of a post that got its call succeeds.
@@ -477,7 +477,7 @@ TEST_CASE("the parameters of the function point into the message where they are 
 {
     const std::vector<std::byte> bytes = encoded(a_feed());
     std::string all;
-    REQUIRE(cbor::at_path<"$.statuses[*]", "$.text", "$.user.name">(
+    REQUIRE(cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(
         bytes, [&](std::string_view text, std::string_view name) { all.append(text).append(name); }));
     CHECK(all == "firstAnnsecondBobthirdCyfourthDi");
 }
@@ -519,13 +519,13 @@ TEST_CASE("several paths pass a deep item and enter an item behind a tag")
     std::string first;
     std::string last;
     std::string inside;
-    const auto result = cbor::at_path<"$.last", "$.tagged.name", "$.first">(bytes, last, inside, first);
+    const auto result = cbor::structs::at_path<"$.last", "$.tagged.name", "$.first">(bytes, last, inside, first);
     REQUIRE(result);
     CHECK(first == "first");
     CHECK(last == "last");
     CHECK(inside == "inside the tag");
     std::string alone;
-    REQUIRE(cbor::at_path<"$.tagged.name">(bytes, alone));
+    REQUIRE(cbor::structs::at_path<"$.tagged.name">(bytes, alone));
     CHECK(alone == inside);
 }
 
@@ -537,7 +537,7 @@ TEST_CASE("several paths tell a text key from an integer key and pass a key that
     const std::vector<std::byte> with_array_keys = encoded(std::map<key, std::string>{{{1, 2}, "under an array"}});
     std::optional<std::string> by_name{"set before the call"};
     std::optional<std::string> by_index{"set before the call"};
-    REQUIRE(cbor::at_path<"$.a", "$[1]">(with_array_keys, by_name, by_index));
+    REQUIRE(cbor::structs::at_path<"$.a", "$[1]">(with_array_keys, by_name, by_index));
     CHECK_FALSE(by_name.has_value());
     CHECK_FALSE(by_index.has_value());
 
@@ -550,7 +550,7 @@ TEST_CASE("several paths tell a text key from an integer key and pass a key that
     std::string under_the_integer;
     std::string under_minus_one;
     std::optional<std::string> integer_in_the_texts{"set before the call"};
-    REQUIRE(cbor::at_path<"$.texts['1']", "$.numbers[1]", "$.numbers[-1]", "$.texts[1]">(bytes, under_the_text, under_the_integer,
+    REQUIRE(cbor::structs::at_path<"$.texts['1']", "$.numbers[1]", "$.numbers[-1]", "$.texts[1]">(bytes, under_the_text, under_the_integer,
                                                                                     under_minus_one, integer_in_the_texts));
     CHECK(under_the_text == "the text one");
     CHECK(under_the_integer == "the integer one");
@@ -567,11 +567,11 @@ TEST_CASE("several paths into an empty map and an empty array")
     const std::vector<std::byte> bytes = encoded(empties{});
     std::optional<std::string> name{"set before the call"};
     std::optional<std::string> element{"set before the call"};
-    REQUIRE(cbor::at_path<"$.names.a", "$.list[0]">(bytes, name, element));
+    REQUIRE(cbor::structs::at_path<"$.names.a", "$.list[0]">(bytes, name, element));
     CHECK_FALSE(name.has_value());
     CHECK_FALSE(element.has_value());
     std::string required;
-    const auto refused = cbor::at_path<"$.names.a", "$.list[0]">(bytes, name, required);
+    const auto refused = cbor::structs::at_path<"$.names.a", "$.list[0]">(bytes, name, required);
     CHECK_FALSE(refused);
     CHECK(refused.ec == cbor::errc::path_not_found);
 }
@@ -585,7 +585,7 @@ TEST_CASE("sixteen paths in one call")
         written.emplace(std::string(1, static_cast<char>('a' + i)), i * 3);
     const std::vector<std::byte> bytes = encoded(written);
     std::array<std::uint32_t, 16> read{};
-    REQUIRE(cbor::at_path<"$.a", "$.b", "$.c", "$.d", "$.e", "$.f", "$.g", "$.h", "$.i", "$.j", "$.k", "$.l", "$.m", "$.n", "$.o", "$.p">(
+    REQUIRE(cbor::structs::at_path<"$.a", "$.b", "$.c", "$.d", "$.e", "$.f", "$.g", "$.h", "$.i", "$.j", "$.k", "$.l", "$.m", "$.n", "$.o", "$.p">(
         bytes, read[0], read[1], read[2], read[3], read[4], read[5], read[6], read[7], read[8], read[9], read[10], read[11], read[12],
         read[13], read[14], read[15]));
     for (std::uint32_t i = 0; i < 16; ++i)
@@ -598,7 +598,7 @@ TEST_CASE("the fields of each selected item are read past a deep item")
     const std::vector<std::byte> bytes =
         encoded(std::vector<with_a_deep_item>{a_document_with_a_deep_item(), a_document_with_a_deep_item()});
     std::string all;
-    REQUIRE(cbor::at_path<"$[*]", "$.first", "$.last", "$.tagged.name">(
+    REQUIRE(cbor::structs::at_path<"$[*]", "$.first", "$.last", "$.tagged.name">(
         bytes, [&](const std::string &first, const std::string &last, const std::string &inside) {
             all.append(first).append(last).append(inside);
         }));

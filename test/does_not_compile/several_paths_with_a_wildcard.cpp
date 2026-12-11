@@ -8,9 +8,9 @@
 bool use(const std::vector<std::byte> &bytes, std::uint64_t &id, std::string &text)
 {
 #ifdef WRONG_USE
-    auto r = cbor::at_path<"$.id", "$.tags[*]">(bytes, id, text);
+    auto r = cbor::structs::at_path<"$.id", "$.tags[*]">(bytes, id, text);
 #else
-    auto r = cbor::at_path<"$.id", "$.tags[0]">(bytes, id, text);
+    auto r = cbor::structs::at_path<"$.id", "$.tags[0]">(bytes, id, text);
 #endif
     return static_cast<bool>(r);
 }

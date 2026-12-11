@@ -7,9 +7,9 @@
 bool use(const std::vector<std::byte> &bytes, std::string &first, std::string &second)
 {
 #ifdef WRONG_USE
-    auto r = cbor::at_path<"$.user.name", "$['user']['name']">(bytes, first, second);
+    auto r = cbor::structs::at_path<"$.user.name", "$['user']['name']">(bytes, first, second);
 #else
-    auto r = cbor::at_path<"$.user.name", "$['user']['screen_name']">(bytes, first, second);
+    auto r = cbor::structs::at_path<"$.user.name", "$['user']['screen_name']">(bytes, first, second);
 #endif
     return static_cast<bool>(r);
 }

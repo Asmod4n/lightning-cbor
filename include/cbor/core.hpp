@@ -124,7 +124,7 @@ constexpr bool is_an_unassigned_simple_value(std::uint8_t number) noexcept
 /// numbers 20 to 23 are false, true, null and undefined, which `bool`, `std::nullptr_t` and `cbor::undefined_t`
 /// take; 24 to 31 are reserved. The constructor throws `std::invalid_argument` for a number from 20 to 31, so a
 /// constant of such a number does not compile; it takes a `std::uint8_t` and no other type. A new
-/// `cbor::simple_value` holds 0. `cbor::structs` and `cbor::at_path` read and write it; `cbor::schema` does not
+/// `cbor::simple_value` holds 0. `cbor::structs` and `cbor::structs::at_path` read and write it; `cbor::schema` does not
 /// take it, because its size depends on its number.
 class simple_value {
 public:

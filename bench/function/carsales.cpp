@@ -9,7 +9,7 @@
 //   schema_one_member_unverified: cbor::schema::unverified_at_path, which checks only the bounds.
 //   flatbuffers_one_member_verified: the accessors of FlatBuffers after its Verifier accepted the message.
 //   flatbuffers_one_member: the accessors with no Verifier, which make no bounds check.
-//   structs_one_member: cbor::at_path over the message of cbor::structs, a map with a name for each member.
+//   structs_one_member: cbor::structs::at_path over the message of cbor::structs, a map with a name for each member.
 // Rows that read every member of every car into the same native struct, whose texts and arrays keep their
 // memory from one read to the next:
 //   schema_every_member and schema_every_member_unverified: cbor::schema::decode and unverified_decode.
@@ -20,10 +20,10 @@
 //     the whole lot and a loop. ARM_INDEX: cbor::schema::at_path with an index argument, once for each car.
 //     ARM_SELECTOR: one call of cbor::schema::at_path with the wildcard selector and a function.
 //   structs_one_member_of_every_car, every car of the message of cbor::structs. No macro: cbor::structs::decode
-//     and a loop. ARM_SELECTOR: one call of cbor::at_path with the wildcard selector and a function.
+//     and a loop. ARM_SELECTOR: one call of cbor::structs::at_path with the wildcard selector and a function.
 //   structs_one_member_of_ten_cars, the cars 0, 100, ... 900 of the message of cbor::structs. No macro:
-//     cbor::at_path with an index argument, once for each of the ten cars, each from the first byte.
-//     ARM_SELECTOR: one call of cbor::at_path with the array slice selector 0:1000:100 and a function.
+//     cbor::structs::at_path with an index argument, once for each of the ten cars, each from the first byte.
+//     ARM_SELECTOR: one call of cbor::structs::at_path with the array slice selector 0:1000:100 and a function.
 // Before the measurement, each arm must give back the lot that the JSON holds, or the bench ends.
 // g++ reports a possible null pointer in a function of the FlatBuffers header where that function is inlined
 // into this file, and the bench builds with that warning as an error.
@@ -315,7 +315,7 @@ void flatbuffers_one_member(benchmark::State &state)
 void structs_one_member(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, structs_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::at_path<"$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::structs::at_path<"$.cars[500].engine.cc">(from, cc);
         return static_cast<bool>(r);
     });
 }
@@ -387,7 +387,7 @@ void structs_one_member_of_every_car(benchmark::State &state)
 #if defined(ARM_SELECTOR)
                                         [](std::span<const std::byte> from, std::uint64_t &sum) {
                                             sum = 0;
-                                            auto r = cbor::at_path<"$.cars[*].engine.cc">(
+                                            auto r = cbor::structs::at_path<"$.cars[*].engine.cc">(
                                                 from, [&sum](std::uint32_t cc) { sum += cc; });
                                             return static_cast<bool>(r);
                                         });
@@ -410,7 +410,7 @@ void structs_one_member_of_ten_cars(benchmark::State &state)
 #if defined(ARM_SELECTOR)
                                         [](std::span<const std::byte> from, std::uint64_t &sum) {
                                             sum = 0;
-                                            auto r = cbor::at_path<"$.cars[0:1000:100].engine.cc">(
+                                            auto r = cbor::structs::at_path<"$.cars[0:1000:100].engine.cc">(
                                                 from, [&sum](std::uint32_t cc) { sum += cc; });
                                             return static_cast<bool>(r);
                                         });
@@ -420,7 +420,7 @@ void structs_one_member_of_ten_cars(benchmark::State &state)
                                             const std::size_t count = the_lot().cars.size();
                                             for (std::size_t i = 0; i < count; i += distance_of_the_ten_cars) {
                                                 std::uint32_t cc = 0;
-                                                auto r = cbor::at_path<"$.cars[{}].engine.cc">(from, cc, i);
+                                                auto r = cbor::structs::at_path<"$.cars[{}].engine.cc">(from, cc, i);
                                                 if (!r) [[unlikely]]
                                                     return false;
                                                 sum += cc;

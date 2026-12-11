@@ -111,7 +111,7 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         CHECK(trusted_by_path == with_the_bytes_of(wrong));
 
         std::u8string by_path = u8"kept";
-        auto d = cbor::at_path<"$.name">(as_a_map, by_path);
+        auto d = cbor::structs::at_path<"$.name">(as_a_map, by_path);
         auto e = cbor::schema::at_path<checked, "$.name">(as_a_schema, by_path);
         CHECK_FALSE(d);
         CHECK_FALSE(e);

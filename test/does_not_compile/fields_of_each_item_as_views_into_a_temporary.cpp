@@ -17,7 +17,7 @@ std::vector<char> make_bytes();
 
 bool use(std::uint64_t &sum)
 {
-    auto r = cbor::at_path<"$.statuses[*]", "$.text", "$.likes">(
+    auto r = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.likes">(
         make_bytes(), [&](text_parameter text, std::uint32_t likes) { sum += text.size() + likes; });
     return static_cast<bool>(r);
 }

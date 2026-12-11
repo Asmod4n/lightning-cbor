@@ -1,4 +1,4 @@
-// cbor::at_path: the values of a data item that a JSONPath query names (RFC 9535). It reads name and index
+// cbor::structs::at_path: the values of a data item that a JSONPath query names (RFC 9535). It reads name and index
 // selectors into one value, several paths into several values, and wildcard and slice selectors into a call
 // for each item; it refuses every other selector.
 // https://www.rfc-editor.org/rfc/rfc9535
@@ -541,7 +541,7 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
 
 }
 
-/// A JSONPath query as a template argument: `cbor::at_path<"$.cars[500].engine.cc">`. A query that this
+/// A JSONPath query as a template argument: `cbor::structs::at_path<"$.cars[500].engine.cc">`. A query that this
 /// version does not read does not compile.
 template <std::size_t N> struct path_expression {
     char text[N]{};
@@ -951,6 +951,9 @@ constexpr decode_result call_for_the_fields_of_each_item(std::span<const path_ar
 
 }
 
+namespace structs
+{
+
 /// Reads the one item that `path` names in the first data item of `encoded` into `value`. A name selects a
 /// text key of a map, the first that matches. An index selects an element of an array, from the end when it
 /// is negative, and an integer key of a map. A pair of braces in the place of an index, as in
@@ -998,7 +1001,7 @@ constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value, Ind
 }
 
 /// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the
-/// bytes: `cbor::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as many values as
+/// bytes: `cbor::structs::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as many values as
 /// paths, and each value is filled from its path. The result is the one that `at_path` gives for each path and
 /// its value in the order of the paths: the first error ends the call, and every value then holds `T{}`. A
 /// value that is a `std::optional` becomes empty where the item of its path is not there; for any other value
@@ -1046,7 +1049,7 @@ constexpr decode_result at_path(R encoded, Ts &...values)
 }
 
 /// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of the
-/// bytes: `cbor::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds a wildcard
+/// bytes: `cbor::structs::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds a wildcard
 /// selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in brackets, each
 /// part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each` takes one
 /// parameter, whose type says as what each item is read; the reference that it gets is valid during the call
@@ -1103,7 +1106,7 @@ constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
 }
 
 /// Calls `each` once for every item that `path` selects, with the items that the further paths name inside that
-/// item: `cbor::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view text,
+/// item: `cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view text,
 /// std::string_view name) { ... })`. `path` holds a wildcard or a slice, as in the form with one path and a
 /// function. `each` takes one parameter for each further path, in their order; the type of a parameter says
 /// as what its item is read, and it is a value or a reference to const. One pass over a selected item fills
@@ -1163,6 +1166,8 @@ constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
     return detail::call_for_the_fields_of_each_item<path, second, more...>(
         std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
+}
+
 }
 
 }

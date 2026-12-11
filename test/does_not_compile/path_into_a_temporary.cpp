@@ -11,6 +11,6 @@ std::size_t use()
 #else
     std::string text;
 #endif
-    auto r = cbor::at_path<"$.name">(make_bytes(), text);
+    auto r = cbor::structs::at_path<"$.name">(make_bytes(), text);
     return r ? text.size() : 0;
 }

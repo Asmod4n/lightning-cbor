@@ -255,10 +255,10 @@ TEST_CASE("an enumeration, a time and a date stand where a data item stands")
 
     const std::vector<std::byte> bytes = encoded(std::vector<visit>{other, one});
     year_month_day on{};
-    REQUIRE(cbor::at_path<"$[1].on">(bytes, on));
+    REQUIRE(cbor::structs::at_path<"$[1].on">(bytes, on));
     CHECK(on == one.on);
     small kind{};
-    REQUIRE(cbor::at_path<"$[1].kind">(bytes, kind));
+    REQUIRE(cbor::structs::at_path<"$[1].kind">(bytes, kind));
     CHECK(kind == small::last);
 }
 

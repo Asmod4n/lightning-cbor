@@ -1,14 +1,14 @@
 // The bench of plain CBOR for a few fields out of a large document: twitter.json of the release v9.1.0 of Glaze
 // (tests/mock_json_test/json, 100 tweets, 430433 bytes) as CBOR, written by cbor2 from that file with
 // cbor2.dumps(json.load(file)); the run finds it at /others/twitter/twitter.cbor (376327 bytes).
-// seven_fields_by_several_paths: one call of cbor::at_path with seven paths: the text and the handle of the
+// seven_fields_by_several_paths: one call of cbor::structs::at_path with seven paths: the text and the handle of the
 //   first tweet, the time of the 51st, the id and the name of the last, and two numbers of the search metadata,
 //   which stand behind every tweet.
 // seven_fields_by_single_paths: the same seven fields by seven calls with one path each.
 // every_tweet_as_a_struct: cbor::structs::decode into a struct that names only the time, the text, and the name
 //   and the handle of the author of each tweet.
-// every_tweet_by_a_wildcard: cbor::at_path<"$.statuses[*]"> with a function object that takes such a struct.
-// every_tweet_by_a_wildcard_and_four_paths: cbor::at_path<"$.statuses[*]", ...> with the four fields as four
+// every_tweet_by_a_wildcard: cbor::structs::at_path<"$.statuses[*]"> with a function object that takes such a struct.
+// every_tweet_by_a_wildcard_and_four_paths: cbor::structs::at_path<"$.statuses[*]", ...> with the four fields as four
 //   further paths and a function object with four parameters.
 // Every row fills views and copies no text. Each row reads as many copies of the document as fill COLD_BYTES,
 // each copy in a block of its own.
@@ -91,7 +91,7 @@ void seven_fields_by_several_paths(benchmark::State &state)
     seven_fields read;
     for (auto _ : state) {
         for (const std::vector<char> &copy : all) {
-            const auto result = cbor::at_path<"$.statuses[0].text", "$.statuses[0].user.screen_name", "$.statuses[50].created_at",
+            const auto result = cbor::structs::at_path<"$.statuses[0].text", "$.statuses[0].user.screen_name", "$.statuses[50].created_at",
                                               "$.statuses[99].id", "$.statuses[99].user.name", "$.search_metadata.count",
                                               "$.search_metadata.max_id">(copy, read.first_text, read.first_handle, read.time_of_the_51st,
                                                                           read.last_id, read.last_name, read.count, read.max_id);
@@ -110,13 +110,13 @@ void seven_fields_by_single_paths(benchmark::State &state)
     seven_fields read;
     for (auto _ : state) {
         for (const std::vector<char> &copy : all) {
-            const auto a = cbor::at_path<"$.statuses[0].text">(copy, read.first_text);
-            const auto b = cbor::at_path<"$.statuses[0].user.screen_name">(copy, read.first_handle);
-            const auto c = cbor::at_path<"$.statuses[50].created_at">(copy, read.time_of_the_51st);
-            const auto d = cbor::at_path<"$.statuses[99].id">(copy, read.last_id);
-            const auto e = cbor::at_path<"$.statuses[99].user.name">(copy, read.last_name);
-            const auto f = cbor::at_path<"$.search_metadata.count">(copy, read.count);
-            const auto g = cbor::at_path<"$.search_metadata.max_id">(copy, read.max_id);
+            const auto a = cbor::structs::at_path<"$.statuses[0].text">(copy, read.first_text);
+            const auto b = cbor::structs::at_path<"$.statuses[0].user.screen_name">(copy, read.first_handle);
+            const auto c = cbor::structs::at_path<"$.statuses[50].created_at">(copy, read.time_of_the_51st);
+            const auto d = cbor::structs::at_path<"$.statuses[99].id">(copy, read.last_id);
+            const auto e = cbor::structs::at_path<"$.statuses[99].user.name">(copy, read.last_name);
+            const auto f = cbor::structs::at_path<"$.search_metadata.count">(copy, read.count);
+            const auto g = cbor::structs::at_path<"$.search_metadata.max_id">(copy, read.max_id);
             if (!(a && b && c && d && e && f && g)) [[unlikely]]
                 throw std::logic_error("bench: the document was refused");
             benchmark::DoNotOptimize(read);
@@ -149,7 +149,7 @@ void every_tweet_by_a_wildcard(benchmark::State &state)
     for (auto _ : state) {
         for (const std::vector<char> &copy : all) {
             tweets = 0;
-            const auto result = cbor::at_path<"$.statuses[*]">(copy, [&](const tweet &one) {
+            const auto result = cbor::structs::at_path<"$.statuses[*]">(copy, [&](const tweet &one) {
                 ++tweets;
                 bytes_of_text += one.text.size() + one.created_at.size() + one.user.name.size() + one.user.screen_name.size();
             });
@@ -170,7 +170,7 @@ void every_tweet_by_a_wildcard_and_four_paths(benchmark::State &state)
     for (auto _ : state) {
         for (const std::vector<char> &copy : all) {
             tweets = 0;
-            const auto result = cbor::at_path<"$.statuses[*]", "$.created_at", "$.text", "$.user.name", "$.user.screen_name">(
+            const auto result = cbor::structs::at_path<"$.statuses[*]", "$.created_at", "$.text", "$.user.name", "$.user.screen_name">(
                 copy, [&](std::string_view created_at, std::string_view text, std::string_view name, std::string_view screen_name) {
                     ++tweets;
                     bytes_of_text += text.size() + created_at.size() + name.size() + screen_name.size();

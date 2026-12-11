@@ -5,9 +5,9 @@
 bool use(const std::vector<std::byte> &encoded, std::uint32_t &value)
 {
 #ifdef WRONG_USE
-    auto r = cbor::at_path<"$.engine.">(encoded, value);
+    auto r = cbor::structs::at_path<"$.engine.">(encoded, value);
 #else
-    auto r = cbor::at_path<"$.engine.cc">(encoded, value);
+    auto r = cbor::structs::at_path<"$.engine.cc">(encoded, value);
 #endif
     return !r;
 }

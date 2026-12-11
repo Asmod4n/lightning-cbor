@@ -194,13 +194,13 @@ TEST_CASE("a path reads an element of a tuple and a tuple at its end")
 {
     const std::vector<std::byte> written = encoded(nested{7, {"inside", {false, -300}}, "after"});
     std::string last;
-    REQUIRE(cbor::at_path<"$[2]">(written, last));
+    REQUIRE(cbor::structs::at_path<"$[2]">(written, last));
     CHECK(last == "after");
     std::tuple<bool, std::int16_t> inner;
-    REQUIRE(cbor::at_path<"$[1][1]">(written, inner));
+    REQUIRE(cbor::structs::at_path<"$[1][1]">(written, inner));
     CHECK(inner == std::tuple<bool, std::int16_t>{false, -300});
     std::tuple<bool, bool> of_another_kind;
-    const auto refused = cbor::at_path<"$[1][1]">(written, of_another_kind);
+    const auto refused = cbor::structs::at_path<"$[1][1]">(written, of_another_kind);
     CHECK_FALSE(refused);
     CHECK(refused.ec == cbor::errc::incorrect_type);
 }

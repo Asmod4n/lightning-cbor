@@ -108,10 +108,10 @@ void put(std::vector<std::byte> &message, const cose_sign1_as_a_tuple &value) { 
 
 bool take(const std::vector<std::byte> &message, cose_sign1 &value)
 {
-    const auto first = cbor::at_path<"$[0]">(message, value.protected_header);
-    const auto second = cbor::at_path<"$[1]">(message, value.unprotected_header);
-    const auto third = cbor::at_path<"$[2]">(message, value.payload);
-    const auto fourth = cbor::at_path<"$[3]">(message, value.signature);
+    const auto first = cbor::structs::at_path<"$[0]">(message, value.protected_header);
+    const auto second = cbor::structs::at_path<"$[1]">(message, value.unprotected_header);
+    const auto third = cbor::structs::at_path<"$[2]">(message, value.payload);
+    const auto fourth = cbor::structs::at_path<"$[3]">(message, value.signature);
     return first && second && third && fourth;
 }
 bool take(const std::vector<std::byte> &message, cose_sign1_as_a_tuple &value)

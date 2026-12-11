@@ -26,5 +26,5 @@ CBOR_DEFINE_TYPE(node, 3202);
 
 cbor::decode_result use(const std::vector<std::byte> &encoded, child &value)
 {
-    return cbor::at_path<"$.children[0]">(encoded, value);
+    return cbor::structs::at_path<"$.children[0]">(encoded, value);
 }

@@ -9,9 +9,9 @@ std::uint64_t use(const std::vector<std::byte> &encoded)
 {
     std::uint64_t sum = 0;
 #ifdef WRONG_USE
-    auto r = cbor::at_path<"$.cars[0].cc">(encoded, [&](std::uint32_t cc) { sum += cc; });
+    auto r = cbor::structs::at_path<"$.cars[0].cc">(encoded, [&](std::uint32_t cc) { sum += cc; });
 #else
-    auto r = cbor::at_path<"$.cars[*].cc">(encoded, [&](std::uint32_t cc) { sum += cc; });
+    auto r = cbor::structs::at_path<"$.cars[*].cc">(encoded, [&](std::uint32_t cc) { sum += cc; });
 #endif
     return r ? sum : 0;
 }

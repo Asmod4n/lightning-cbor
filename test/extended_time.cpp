@@ -268,7 +268,7 @@ TEST_CASE("an extended time and a duration stand where a data item stands")
 
     const std::vector<std::byte> bytes = encoded(std::vector<sample>{sample{}, one});
     nanoseconds took{};
-    REQUIRE(cbor::at_path<"$[1].took">(bytes, took));
+    REQUIRE(cbor::structs::at_path<"$[1].took">(bytes, took));
     CHECK(took == one.took);
 }
 

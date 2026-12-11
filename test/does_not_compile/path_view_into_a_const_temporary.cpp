@@ -11,8 +11,8 @@ cbor::decode_result use(std::string_view &view, const std::vector<std::byte> &th
 {
 #ifdef WRONG_USE
     static_cast<void>(that_lives_on);
-    return cbor::at_path<"$[0]">(bytes_of_a_message(), view);
+    return cbor::structs::at_path<"$[0]">(bytes_of_a_message(), view);
 #else
-    return cbor::at_path<"$[0]">(that_lives_on, view);
+    return cbor::structs::at_path<"$[0]">(that_lives_on, view);
 #endif
 }

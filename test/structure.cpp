@@ -186,18 +186,18 @@ TEST_CASE("a path reads a struct and reaches a member of a written struct")
 {
     const example &row = the_example("[\"a\", {\"b\": \"c\"}]");
     b_is_a_text inner{};
-    auto whole = cbor::at_path<"$[1]">(row.encoded, inner);
+    auto whole = cbor::structs::at_path<"$[1]">(row.encoded, inner);
     CHECK(whole);
     CHECK(inner.b == "c");
 
     std::vector<std::byte> encoded;
     cbor::structs::encode(encoded, car{"a car", {1600, "petrol", true}, std::nullopt, {"red", "fast"}});
     std::uint32_t cc = 0;
-    auto member = cbor::at_path<"$.motor.cc">(encoded, cc);
+    auto member = cbor::structs::at_path<"$.motor.cc">(encoded, cc);
     CHECK(member);
     CHECK(cc == 1600);
     engine motor{};
-    auto nested = cbor::at_path<"$.motor">(encoded, motor);
+    auto nested = cbor::structs::at_path<"$.motor">(encoded, motor);
     CHECK(nested);
     CHECK(motor == engine{1600, "petrol", true});
 }
@@ -388,15 +388,15 @@ TEST_CASE("a path reaches a member behind the tag of a struct")
     std::vector<std::byte> encoded;
     cbor::structs::encode(encoded, value);
     std::int32_t y = 0;
-    auto member = cbor::at_path<"$.corners[1].y">(encoded, y);
+    auto member = cbor::structs::at_path<"$.corners[1].y">(encoded, y);
     CHECK(member);
     CHECK(y == 6);
     their::point corner{};
-    auto whole = cbor::at_path<"$.corners[0]">(encoded, corner);
+    auto whole = cbor::structs::at_path<"$.corners[0]">(encoded, corner);
     CHECK(whole);
     CHECK(corner == their::point{3, 4});
     point_with_another_tag of_another_type{9, 9};
-    auto wrong = cbor::at_path<"$.origin">(encoded, of_another_type);
+    auto wrong = cbor::structs::at_path<"$.origin">(encoded, of_another_type);
     CHECK_FALSE(wrong);
     CHECK(wrong.ec == cbor::errc::incorrect_type);
 }
@@ -688,7 +688,7 @@ TEST_CASE("a struct passes a key of every type that is no text, and every cut of
     CHECK(value.b == "c");
 
     std::string_view by_path;
-    auto found = cbor::at_path<"$.b">(encoded, by_path);
+    auto found = cbor::structs::at_path<"$.b">(encoded, by_path);
     CHECK(found);
     CHECK(by_path == "c");
 
@@ -701,7 +701,7 @@ TEST_CASE("a struct passes a key of every type that is no text, and every cut of
         CHECK(failed.offset == kept);
         CHECK(cut.b.empty());
         std::string_view cut_by_path = "kept";
-        auto not_found = cbor::at_path<"$.b">(the_cut_bytes, cut_by_path);
+        auto not_found = cbor::structs::at_path<"$.b">(the_cut_bytes, cut_by_path);
         CHECK_FALSE(not_found);
         CHECK(not_found.ec == cbor::errc::unexpected_end);
         CHECK(cut_by_path.empty());

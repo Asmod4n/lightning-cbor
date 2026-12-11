@@ -138,16 +138,16 @@ TEST_CASE("a variant nests in a struct, a vector, a map and an optional")
     CHECK(again == with_no_guest);
     // A path reads a variant as its value: the walk to the member does not pass the tag that selects.
     pet first;
-    auto by_path = cbor::at_path<"$.first">(bytes, first);
+    auto by_path = cbor::structs::at_path<"$.first">(bytes, first);
     REQUIRE(by_path);
     CHECK(first == pet{dog{"rex", 4}});
     pet second_of_the_others;
-    auto by_index = cbor::at_path<"$.others[1]">(bytes, second_of_the_others);
+    auto by_index = cbor::structs::at_path<"$.others[1]">(bytes, second_of_the_others);
     REQUIRE(by_index);
     CHECK(second_of_the_others == pet{snail{2}});
     // A path goes through the tag into a member of the alternative, as it goes through the tag of a struct.
     std::string_view name;
-    auto into_the_alternative = cbor::at_path<"$.first.name">(bytes, name);
+    auto into_the_alternative = cbor::structs::at_path<"$.first.name">(bytes, name);
     REQUIRE(into_the_alternative);
     CHECK(name == "rex");
 }

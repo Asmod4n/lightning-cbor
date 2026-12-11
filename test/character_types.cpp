@@ -184,7 +184,7 @@ TEST_CASE("at_path reads a character")
 {
     const std::vector<std::byte> out = encoded(letter_of{U'é'});
     char32_t letter{};
-    const auto result = cbor::at_path<"$.letter">(out, letter);
+    const auto result = cbor::structs::at_path<"$.letter">(out, letter);
     CHECK(result.ec == cbor::errc{});
     CHECK(letter == U'é');
 }

@@ -9,10 +9,10 @@
 bool use(const std::vector<std::byte> &bytes, std::uint64_t &sum)
 {
 #ifdef WRONG_USE
-    auto r = cbor::at_path<"$.statuses[*]", "$.text", "$.tags[*]">(
+    auto r = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.tags[*]">(
         bytes, [&](const std::string &text, const std::string &tag) { sum += text.size() + tag.size(); });
 #else
-    auto r = cbor::at_path<"$.statuses[*]", "$.text", "$.tags[0]">(
+    auto r = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.tags[0]">(
         bytes, [&](const std::string &text, const std::string &tag) { sum += text.size() + tag.size(); });
 #endif
     return static_cast<bool>(r);

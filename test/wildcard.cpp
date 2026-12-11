@@ -38,7 +38,7 @@ template <cbor::path_expression path> struct selected {
     cbor::decode_result result{0, cbor::errc{}};
     template <class R> explicit selected(const R &encoded)
     {
-        result = cbor::at_path<path>(encoded, [this](const std::string &text) { values.push_back(text); });
+        result = cbor::structs::at_path<path>(encoded, [this](const std::string &text) { values.push_back(text); });
     }
 };
 
@@ -52,7 +52,7 @@ constexpr bool a_walk_gives_each_element_and_a_prefix_at_every_cut()
     const texts firsts{"a", "the item", "last"};
     for (std::size_t kept = 0; kept <= encoded.size(); ++kept) {
         texts got;
-        auto r = cbor::at_path<"$[*][0]">(std::span{encoded}.first(kept), [&](const std::string &text) { got.push_back(text); });
+        auto r = cbor::structs::at_path<"$[*][0]">(std::span{encoded}.first(kept), [&](const std::string &text) { got.push_back(text); });
         if (kept == encoded.size() ? !r || got != firsts : r || r.ec != cbor::errc::unexpected_end)
             return false;
         if (got.size() > firsts.size() || !std::ranges::equal(got, std::span{firsts}.first(got.size())))
@@ -94,18 +94,18 @@ TEST_CASE("the wildcard gives the elements of an array of the example of RFC 953
     append_the_item(encoded, std::int64_t{5});
     append_the_item(encoded, std::int64_t{3});
     std::vector<std::int64_t> got;
-    auto r = cbor::at_path<"$.a[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
+    auto r = cbor::structs::at_path<"$.a[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
     REQUIRE(r);
     CHECK(got == std::vector<std::int64_t>{5, 3});
     got.clear();
-    auto with_a_dot = cbor::at_path<"$.a.*">(encoded, [&](std::int64_t number) { got.push_back(number); });
+    auto with_a_dot = cbor::structs::at_path<"$.a.*">(encoded, [&](std::int64_t number) { got.push_back(number); });
     REQUIRE(with_a_dot);
     CHECK(got == std::vector<std::int64_t>{5, 3});
     got.clear();
-    auto on_the_root = cbor::at_path<"$[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
+    auto on_the_root = cbor::structs::at_path<"$[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
     CHECK(on_the_root.ec == cbor::errc::incorrect_type);
     CHECK(on_the_root.offset == 0);
-    auto on_a_member = cbor::at_path<"$.o[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
+    auto on_a_member = cbor::structs::at_path<"$.o[*]">(encoded, [&](std::int64_t number) { got.push_back(number); });
     CHECK(on_a_member.ec == cbor::errc::incorrect_type);
     CHECK(got.empty());
 }
@@ -149,11 +149,11 @@ TEST_CASE("a walk nests selectors, takes an index of the call and gives a view")
     CHECK(selected<"$[*][1:]">{encoded}.values == texts{"b", "d", "e"});
     CHECK(selected<"$[::2][0]">{encoded}.values == texts{"a", "c"});
     texts of_the_last_row;
-    auto r = cbor::at_path<"$[{}][*]">(encoded, [&](const std::string &text) { of_the_last_row.push_back(text); }, -1);
+    auto r = cbor::structs::at_path<"$[{}][*]">(encoded, [&](const std::string &text) { of_the_last_row.push_back(text); }, -1);
     REQUIRE(r);
     CHECK(of_the_last_row == texts{"c", "d", "e"});
     std::vector<std::string_view> views;
-    auto viewed = cbor::at_path<"$[2][*]">(encoded, [&](std::string_view text) { views.push_back(text); });
+    auto viewed = cbor::structs::at_path<"$[2][*]">(encoded, [&](std::string_view text) { views.push_back(text); });
     REQUIRE(viewed);
     REQUIRE(views.size() == 3);
     CHECK(views.front() == "c");
@@ -161,7 +161,7 @@ TEST_CASE("a walk nests selectors, takes an index of the call and gives a view")
     CHECK(static_cast<const void *>(views.front().data()) > static_cast<const void *>(all.data()));
     CHECK(static_cast<const void *>(views.back().data()) <= static_cast<const void *>(&all.back()));
     std::vector<texts> whole_rows;
-    auto of_rows = cbor::at_path<"$[*]">(encoded, [&](const texts &row) { whole_rows.push_back(row); });
+    auto of_rows = cbor::structs::at_path<"$[*]">(encoded, [&](const texts &row) { whole_rows.push_back(row); });
     REQUIRE(of_rows);
     // The one object of the leaf is filled again for each item: a shorter row after a longer one holds
     // nothing of the row before it.
@@ -208,13 +208,13 @@ TEST_CASE("an item of another kind ends the walk with its place, after the calls
     append_the_item(message, std::vector<texts>{{"no text"}});
     append_the_item(message, texts{"d"});
     counts_the_texts counter;
-    auto r = cbor::at_path<"$[*][0]">(message, counter);
+    auto r = cbor::structs::at_path<"$[*][0]">(message, counter);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(r.offset == place_of_the_wrong_element + 1);
     CHECK(counter.calls == 2);
     // A name on an element that is an array is an error too.
     counts_the_texts by_name;
-    auto named = cbor::at_path<"$[*].a">(message, by_name);
+    auto named = cbor::structs::at_path<"$[*].a">(message, by_name);
     CHECK_FALSE(named);
     CHECK(by_name.calls == 0);
 }
@@ -282,6 +282,6 @@ TEST_CASE("an exception of the function leaves the walk")
         if (++calls == 2)
             throw std::runtime_error("from the function");
     };
-    CHECK_THROWS_AS(static_cast<void>(cbor::at_path<"$[*]">(encoded, throws_at_the_second)), std::runtime_error);
+    CHECK_THROWS_AS(static_cast<void>(cbor::structs::at_path<"$[*]">(encoded, throws_at_the_second)), std::runtime_error);
     CHECK(calls == 2);
 }

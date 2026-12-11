@@ -204,7 +204,7 @@ TEST_CASE("a variant with tags and with no tags nests as every data item")
     REQUIRE(cbor::structs::decode(bytes, read));
     CHECK(read == written);
     mixed second;
-    REQUIRE(cbor::at_path<"$.others[1]">(bytes, second));
+    REQUIRE(cbor::structs::at_path<"$.others[1]">(bytes, second));
     CHECK(second == mixed{std::string{"s"}});
 }
 

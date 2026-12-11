@@ -167,9 +167,9 @@ TEST_CASE("a path reads undefined in cbor::structs, and refuses it for another t
     std::vector<std::byte> of_structs;
     cbor::structs::encode(of_structs, value);
     cbor::undefined_t found;
-    auto a = cbor::at_path<"$.not_given">(of_structs, found);
+    auto a = cbor::structs::at_path<"$.not_given">(of_structs, found);
     CHECK(a);
     std::nullptr_t nothing{};
-    auto c = cbor::at_path<"$.not_given">(of_structs, nothing);
+    auto c = cbor::structs::at_path<"$.not_given">(of_structs, nothing);
     CHECK(c.ec == cbor::errc::incorrect_type);
 }

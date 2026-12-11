@@ -422,20 +422,20 @@ TEST_CASE("an index at each border of its array is read, and one behind each bor
              {0, "first"}, {2, "third"}, {-1, "third"}, {-3, "first"}}) {
         CAPTURE(index);
         std::string text;
-        auto r = cbor::at_path<"$[{}]">(texts, text, index);
+        auto r = cbor::structs::at_path<"$[{}]">(texts, text, index);
         CHECK(r);
         CHECK(text == expected);
     }
     for (const std::int64_t outside : {std::int64_t{3}, std::int64_t{-4}}) {
         CAPTURE(outside);
         std::string text = "kept";
-        auto r = cbor::at_path<"$[{}]">(texts, text, outside);
+        auto r = cbor::structs::at_path<"$[{}]">(texts, text, outside);
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::path_not_found);
         CHECK(text.empty());
     }
     std::string text = "kept";
-    auto behind_the_end = cbor::at_path<"$[{}]">(texts, text, std::size_t{3});
+    auto behind_the_end = cbor::structs::at_path<"$[{}]">(texts, text, std::size_t{3});
     CHECK_FALSE(behind_the_end);
     CHECK(behind_the_end.ec == cbor::errc::path_not_found);
 }
@@ -519,7 +519,7 @@ template <class T> void two_counts_that_differ_are_refused_at_the_second(const T
     // For the plain reader the struct is an array: the fixed member, the entry of the table, and the pair of
     // the container; the second item of that pair holds the elements.
     std::string first_text;
-    auto found = cbor::at_path<"$[2][1][0]">(encoded, first_text);
+    auto found = cbor::structs::at_path<"$[2][1][0]">(encoded, first_text);
     REQUIRE(found);
     const std::size_t size_of_a_count_with_its_head = 5;
     const std::size_t place_of_the_second_count = found.offset - size_of_a_count_with_its_head;

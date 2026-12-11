@@ -152,7 +152,7 @@ std::vector<std::byte> write_map()
 }
 bool map_one_field(bytes message, std::uint32_t &count)
 {
-    auto r = cbor::at_path<"$[500].count">(message, count);
+    auto r = cbor::structs::at_path<"$[500].count">(message, count);
     return static_cast<bool>(r);
 }
 bool map_all_records(bytes message, std::vector<record> &rows)

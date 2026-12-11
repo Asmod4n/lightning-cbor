@@ -19,6 +19,6 @@ bool use()
 {
     std::uint64_t id = 0;
     text body{};
-    auto r = cbor::at_path<"$.id", "$.text">(make_bytes(), id, body);
+    auto r = cbor::structs::at_path<"$.id", "$.text">(make_bytes(), id, body);
     return r && id != 0;
 }

@@ -162,7 +162,7 @@ int main(int, char **argv)
          }},
         {"path", [](const std::vector<std::byte> &bytes) {
              std::uint32_t id = 0;
-             auto r = cbor::at_path<"$.a[1].id">(bytes, id);
+             auto r = cbor::structs::at_path<"$.a[1].id">(bytes, id);
              return std::string{r && id == 5 ? "ok" : "FAIL"};
          }},
     };

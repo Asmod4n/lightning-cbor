@@ -204,7 +204,7 @@ TEST_CASE("cbor::simple_value in a struct, a vector, an optional, a map and a pa
     CHECK(named_read == named);
 
     cbor::simple_value found{};
-    CHECK(cbor::at_path<"$.flag">(bytes, found));
+    CHECK(cbor::structs::at_path<"$.flag">(bytes, found));
     CHECK(found.number() == 200);
 }
 

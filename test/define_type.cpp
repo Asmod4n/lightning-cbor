@@ -150,14 +150,14 @@ TEST_CASE("a std::variant selects an enumeration with a tag by its tag")
     CHECK(!r);
 }
 
-TEST_CASE("cbor::at_path reads an enumeration with a tag")
+TEST_CASE("cbor::structs::at_path reads an enumeration with a tag")
 {
     const std::vector<std::byte> bytes = encoded(canvas{colour::blue, {colour::red, colour::green}, std::nullopt});
     colour fill{};
-    CHECK(cbor::at_path<"$.fill">(bytes, fill));
+    CHECK(cbor::structs::at_path<"$.fill">(bytes, fill));
     CHECK(fill == colour::blue);
     colour second{};
-    CHECK(cbor::at_path<"$.palette[1]">(bytes, second));
+    CHECK(cbor::structs::at_path<"$.palette[1]">(bytes, second));
     CHECK(second == colour::green);
 }
 

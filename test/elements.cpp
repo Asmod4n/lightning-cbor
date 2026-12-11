@@ -158,11 +158,11 @@ TEST_CASE("an array of another count or a map is not a struct with elements")
     CHECK(r.offset == map_with_its_tag.size() - encoded(std::map<std::string, std::uint32_t>{{"first", 7}}).size());
 }
 
-TEST_CASE("cbor::at_path reads an element of a struct with elements by its index")
+TEST_CASE("cbor::structs::at_path reads an element of a struct with elements by its index")
 {
     const cose_sign1 message = a_message(bytes(100, std::byte{0x55}));
     bytes signature;
-    REQUIRE(cbor::at_path<"$[3]">(encoded(message), signature));
+    REQUIRE(cbor::structs::at_path<"$[3]">(encoded(message), signature));
     CHECK(signature == message.signature);
 }
 

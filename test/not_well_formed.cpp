@@ -138,7 +138,7 @@ TEST_CASE("a reserved two-byte encoding of a simple value is not well-formed, fo
         skipped.append_range(encoded);
         skipped.push_back(one);
         std::uint8_t second = 0;
-        auto r = cbor::at_path<"$[1]">(skipped, second);
+        auto r = cbor::structs::at_path<"$[1]">(skipped, second);
         CHECK_FALSE(r);
         CHECK(r.ec == cbor::errc::not_well_formed);
         CHECK(r.offset == 1);

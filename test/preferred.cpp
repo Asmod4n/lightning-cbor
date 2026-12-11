@@ -193,24 +193,24 @@ TEST_CASE("a number in a longer form than the shortest is read")
     std::vector<std::byte> bytes;
     cbor::schema::encode(bytes, wide{5, -5, 2.0, 1.5F, 7});
     std::uint64_t small = 0;
-    REQUIRE(cbor::at_path<"$[0]">(bytes, small));
+    REQUIRE(cbor::structs::at_path<"$[0]">(bytes, small));
     CHECK(small == 5);
     std::uint8_t into_a_byte = 0;
-    REQUIRE(cbor::at_path<"$[0]">(bytes, into_a_byte));
+    REQUIRE(cbor::structs::at_path<"$[0]">(bytes, into_a_byte));
     CHECK(into_a_byte == 5);
     std::int8_t negative = 0;
-    REQUIRE(cbor::at_path<"$[1]">(bytes, negative));
+    REQUIRE(cbor::structs::at_path<"$[1]">(bytes, negative));
     CHECK(negative == -5);
     double whole = 0;
-    REQUIRE(cbor::at_path<"$[2]">(bytes, whole));
+    REQUIRE(cbor::structs::at_path<"$[2]">(bytes, whole));
     CHECK(whole == 2.0);
     float narrow = 0;
-    REQUIRE(cbor::at_path<"$[2]">(bytes, narrow));
+    REQUIRE(cbor::structs::at_path<"$[2]">(bytes, narrow));
     CHECK(narrow == 2.0F);
-    REQUIRE(cbor::at_path<"$[3]">(bytes, whole));
+    REQUIRE(cbor::structs::at_path<"$[3]">(bytes, whole));
     CHECK(whole == 1.5);
     std::uint64_t two = 0;
-    REQUIRE(cbor::at_path<"$[4]">(bytes, two));
+    REQUIRE(cbor::structs::at_path<"$[4]">(bytes, two));
     CHECK(two == 7);
     // The same members are shorter in the form of cbor::structs.
     CHECK(encoded(std::uint64_t{5}).size() + encoded(std::int64_t{-5}).size() + encoded(2.0).size() + encoded(1.5F).size() +

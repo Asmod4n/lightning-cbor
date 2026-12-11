@@ -379,11 +379,11 @@ TEST_CASE("cbor::structs reads a map that another library wrote")
     CHECK_FALSE(read.absent.has_value());
 
     std::int64_t y = 0;
-    auto by_path = cbor::at_path<"$.nested.y">(encoded, y);
+    auto by_path = cbor::structs::at_path<"$.nested.y">(encoded, y);
     CHECK(by_path);
     CHECK(y == -2);
     std::string second;
-    auto by_index = cbor::at_path<"$.texts[1]">(encoded, second);
+    auto by_index = cbor::structs::at_path<"$.texts[1]">(encoded, second);
     CHECK(by_index);
     CHECK(second == "bc");
 }
