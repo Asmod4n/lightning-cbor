@@ -61,7 +61,7 @@ concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::mo
 // An enumeration whose underlying type is fixed, so that every value of that type is a value of the
 // enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
-concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> && !has_a_description<T> &&
+concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> && !enumeration_that_names_a_tag<T> &&
                              (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
 
 template <class T> struct type_on_the_wire : std::type_identity<T> {
@@ -95,8 +95,8 @@ concept tagged_wrapper = is_a_tagged_item<T> || tagged_standard_type<T>;
 
 template <class T> struct content_of {
 };
-template <class T, std::uint64_t Number> struct content_of<tagged_item<T, Number>> : std::type_identity<T> {
-    static constexpr std::uint64_t number = Number;
+template <class T, tag_of_the_type Tag> struct content_of<basic_tagged_item<T, Tag>> : std::type_identity<T> {
+    static constexpr std::uint64_t number = Tag.number;
 };
 template <> struct content_of<std::chrono::sys_seconds> : std::type_identity<std::int64_t> {
     static constexpr std::uint64_t number = tag_of_an_epoch_based_time;
@@ -211,8 +211,8 @@ template <class E, std::size_t N> inline constexpr bool has_a_fixed_size<std::ar
 template <std::size_t N> inline constexpr bool has_a_fixed_size<std::array<std::byte, N>> = true;
 template <tagged_standard_type T> inline constexpr bool has_a_fixed_size<T> = true;
 template <extended_time_or_duration T> inline constexpr bool has_a_fixed_size<T> = true;
-template <class T, std::uint64_t Number>
-inline constexpr bool has_a_fixed_size<tagged_item<T, Number>> = has_a_fixed_size<T>;
+template <class T, tag_of_the_type Tag>
+inline constexpr bool has_a_fixed_size<basic_tagged_item<T, Tag>> = has_a_fixed_size<T>;
 template <class T, std::size_t... I>
 constexpr bool every_member_has_a_fixed_size(std::index_sequence<I...>) noexcept
 {
@@ -237,8 +237,8 @@ inline constexpr bool is_a_schema_type<T> = refuses_an_enumeration_with_a_tag<T>
 template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
 template <tagged_standard_type T> inline constexpr bool is_a_schema_type<T> = true;
 template <extended_time_or_duration T> inline constexpr bool is_a_schema_type<T> = true;
-template <class T, std::uint64_t Number>
-inline constexpr bool is_a_schema_type<tagged_item<T, Number>> = is_a_schema_type<T>;
+template <class T, tag_of_the_type Tag>
+inline constexpr bool is_a_schema_type<basic_tagged_item<T, Tag>> = is_a_schema_type<T>;
 template <> inline constexpr bool is_a_schema_type<std::span<const std::byte>> = true;
 template <class E, class A>
 inline constexpr bool is_a_schema_type<std::vector<E, A>> =
@@ -1853,18 +1853,18 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 }
 
 // A tagged item whose content has a dynamic size: the tag head, then the content.
-template <bool types_are_checked, byte B, class T, std::uint64_t Number, class Report>
+template <bool types_are_checked, byte B, class T, tag_of_the_type Tag, class Report>
     requires(!has_a_fixed_size<T>)
-constexpr cursor<B> read_schema(cursor<B> at, tagged_item<T, Number> &value, std::span<const B> encoded, Report &report)
+constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, std::span<const B> encoded, Report &report)
 {
-    constexpr std::size_t size = size_of_the_tag_head_of<tagged_item<T, Number>>();
+    constexpr std::size_t size = size_of_the_tag_head_of<basic_tagged_item<T, Tag>>();
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> head = split_at_or_report_the_end(std::move(at), size, encoded, report);
     if (!head.rest) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
         const heads_are_compared<B, size> heads{head.front.template first<size>()};
-        if (!heads(tag_head_with<Number>{}, place_at<0>{})) [[unlikely]] {
+        if (!heads(tag_head_with<Tag.number>{}, place_at<0>{})) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
         }

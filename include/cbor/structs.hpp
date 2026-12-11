@@ -34,8 +34,8 @@ struct holds_itself<T, Seen...>
 template <class T, class... Seen>
 struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {
 };
-template <class T, std::uint64_t Number, class... Seen>
-struct holds_itself<tagged_item<T, Number>, Seen...> : holds_itself<T, Seen...> {
+template <class T, tag_of_the_type Tag, class... Seen>
+struct holds_itself<basic_tagged_item<T, Tag>, Seen...> : holds_itself<T, Seen...> {
 };
 template <class... Ts, class... Seen>
 struct holds_itself<std::variant<Ts...>, Seen...> : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {
@@ -183,11 +183,9 @@ template <class T>
 consteval std::size_t least_size_of_a_structure() noexcept
 {
     constexpr auto indices = std::make_index_sequence<count_of_members<T>>{};
-    std::size_t size = head_in_shortest_form(major_type::map, count_of_the_members_that_must_come<T>(indices)).size +
-                       least_size_of_the_members<T>(indices);
-    if constexpr (struct_that_names_a_tag<T>)
-        size += head_in_shortest_form(major_type::tag, tag_number_of_the_struct<T>()).size;
-    return size;
+    const std::size_t size = head_in_shortest_form(major_type::map, count_of_the_members_that_must_come<T>(indices)).size +
+                             least_size_of_the_members<T>(indices);
+    return size + least_size_of_the_tag(tag_of_the_struct<T>());
 }
 
 template <structure T, std::size_t... I>
@@ -219,7 +217,7 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
     static_assert(std::default_initializable<T>, "cbor: decode fills a T{}, so the class has a default constructor");
     if constexpr (struct_that_names_a_tag<T>) {
         const std::size_t place_of_the_tag = encoded.size() - at.remaining();
-        at = read_the_tag_number(std::move(at), tag_number_of_the_struct<T>());
+        at = read_the_tag(std::move(at), tag_of_the_struct<T>());
         if (!at) [[unlikely]] {
             if constexpr (Report::is_wanted) {
                 const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_tag));
@@ -338,26 +336,39 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
 {
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
-    if constexpr (struct_that_names_a_tag<T>)
-        sink.put(head_in_shortest_form(major_type::tag, tag_number_of_the_struct<T>()).used());
+    append_the_tag(sink, tag_of_the_struct<T>());
     sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
     [&]<std::size_t... K>(std::index_sequence<K...>) {
         (append_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
     }(indices);
 }
 
-// An alternative of a std::variant that its tag selects: a struct or an enumeration that names a tag, a
-// cbor::tagged_item, or a type of the standard library that owns a tag.
+// The tag of a struct, an enumeration or a cbor::tagged_item, and no tag for any other type.
+template <class T> consteval tag_of_the_type tag_of_the_alternative() noexcept
+{
+    if constexpr (structure<T>)
+        return tag_of_the_struct<T>();
+    else if constexpr (enumeration<T>)
+        return tag_of_the_enumeration<T>();
+    else if constexpr (is_a_tagged_item<T>)
+        return []<class C, tag_of_the_type Tag>(std::type_identity<basic_tagged_item<C, Tag>>) {
+            return Tag;
+        }(std::type_identity<T>{});
+    else
+        return {0, tag_requirement::not_a_tag};
+}
+
 template <class T>
-inline constexpr bool is_selected_by_its_tag = struct_that_names_a_tag<T> || enumeration_that_names_a_tag<T> ||
+inline constexpr bool has_an_optional_tag = tag_of_the_alternative<T>().requirement == tag_requirement::optional_tag;
+
+// An alternative of a std::variant that its tag selects: a struct, an enumeration or a cbor::tagged_item whose
+// tag must come, or a type of the standard library that owns a tag.
+template <class T>
+inline constexpr bool is_selected_by_its_tag = tag_of_the_alternative<T>().requirement == tag_requirement::tag ||
                                                tagged_standard_type<T> || extended_time_or_duration<T>;
-template <class T, std::uint64_t Number> inline constexpr bool is_selected_by_its_tag<tagged_item<T, Number>> = true;
 
 template <class T> struct tag_number_of_the_alternative {
-    static constexpr std::uint64_t value = tag_number_of_the_struct<T>();
-};
-template <enumeration_that_names_a_tag T> struct tag_number_of_the_alternative<T> {
-    static constexpr std::uint64_t value = tag_number_of_the_enumeration<T>();
+    static constexpr std::uint64_t value = tag_of_the_alternative<T>().number;
 };
 template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_standard_type<T>;
@@ -365,10 +376,6 @@ template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
 template <extended_time_or_duration T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_extended_type<T>;
 };
-template <class T, std::uint64_t Number> struct tag_number_of_the_alternative<tagged_item<T, Number>> {
-    static constexpr std::uint64_t value = Number;
-};
-
 template <class... Ts>
 inline constexpr bool is_a_variant_of_data_items<std::variant<Ts...>> = (data_item<Ts> && ...);
 
@@ -383,12 +390,29 @@ template <enumeration T> inline constexpr bool holds_a_negative_number<T> = hold
 template <class T> inline constexpr bool holds_no_negative_number<std::optional<T>> = holds_no_negative_number<T>;
 template <class T> inline constexpr bool holds_a_negative_number<std::optional<T>> = holds_a_negative_number<T>;
 
+template <class T, bool range_is_checked> constexpr bool the_alternative_takes(const head &found) noexcept;
+
+// Whether the content of an alternative with an optional tag takes an item that starts with the head: the map of
+// a struct, the integer of an enumeration, the content of a cbor::tagged_item.
+template <class T, bool range_is_checked> constexpr bool the_content_of_the_alternative_takes(const head &found) noexcept
+{
+    if constexpr (structure<T>)
+        return takes<T>(found);
+    else if constexpr (enumeration<T>)
+        return the_alternative_takes<std::underlying_type_t<T>, range_is_checked>(found);
+    else
+        return the_alternative_takes<decltype(T::content), range_is_checked>(found);
+}
+
 // Whether the alternative T takes an item that starts with the head. With the range, an integer takes only the
 // values it holds; with no range, it takes every head of its major types.
 template <class T, bool range_is_checked> constexpr bool the_alternative_takes(const head &found) noexcept
 {
     if constexpr (is_selected_by_its_tag<T>)
         return found.major == major_type::tag && found.argument == tag_number_of_the_alternative<T>::value;
+    else if constexpr (has_an_optional_tag<T>)
+        return (found.major == major_type::tag && found.argument == tag_number_of_the_alternative<T>::value) ||
+               the_content_of_the_alternative_takes<T, range_is_checked>(found);
     else if constexpr (enumeration<T>)
         return the_alternative_takes<std::underlying_type_t<T>, range_is_checked>(found);
     else if constexpr (unsigned_integer<T> || signed_integer<T>)
@@ -420,9 +444,13 @@ template <class... Ts> constexpr std::size_t index_of_the_alternative_that_takes
 
 template <class T> constexpr void add_the_numbers_that_the_alternative_names(std::vector<std::uint64_t> &numbers)
 {
-    if constexpr (is_selected_by_its_tag<T>)
+    if constexpr (is_selected_by_its_tag<T>) {
         numbers.push_back(tag_number_of_the_alternative<T>::value);
-    else if constexpr (requires { std::tuple_size<T>::value; })
+    } else if constexpr (has_an_optional_tag<T>) {
+        numbers.push_back(tag_number_of_the_alternative<T>::value);
+        if constexpr (is_a_tagged_item<T>)
+            add_the_numbers_that_the_alternative_names<decltype(T::content)>(numbers);
+    } else if constexpr (requires { std::tuple_size<T>::value; })
         numbers.push_back(std::tuple_size_v<T>);
     else if constexpr (is_an_optional<T>)
         add_the_numbers_that_the_alternative_names<typename T::value_type>(numbers);

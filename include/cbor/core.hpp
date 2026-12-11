@@ -100,6 +100,24 @@ struct undefined_t {
 /// The one value of `cbor::undefined_t`, as `std::nullopt` is the one value of `std::nullopt_t`.
 inline constexpr undefined_t undefined{};
 
+/// A tag that may be absent (QCBOR: OPTIONAL_TAG). The tag `number` is written before the item; the item is read
+/// behind that tag and with no tag. `CBOR_DEFINE_TYPE`, `CBOR_DEFINE_TYPE_MEMBERS` and `cbor::tagged_item` take it
+/// where they take a tag number. `cbor::schema` writes the tag and reads only an item behind it.
+struct optional_tag {
+    std::uint64_t number;
+    constexpr bool operator==(const optional_tag &) const = default;
+};
+
+/// No tag (QCBOR: NOT_A_TAG). Nothing is written before the item, and an item behind a tag is not read.
+/// `CBOR_DEFINE_TYPE_MEMBERS` takes it where it takes a tag number: a class that lists its members is then a map
+/// with no tag. `cbor::schema` does not take it.
+struct untagged_t {
+    constexpr bool operator==(const untagged_t &) const = default;
+};
+
+/// The one value of `cbor::untagged_t`.
+inline constexpr untagged_t untagged{};
+
 namespace detail
 {
 constexpr bool is_an_unassigned_simple_value(std::uint8_t number) noexcept
@@ -154,17 +172,69 @@ constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
            (number < first_of_the_typed_arrays || number > last_of_the_typed_arrays);
 }
 
+// The three requirements of a tag, in the words of QCBOR.
+enum class tag_requirement : std::uint8_t { tag, optional_tag, not_a_tag };
+
+struct tag_of_the_type {
+    std::uint64_t number;
+    tag_requirement requirement;
+    constexpr bool operator==(const tag_of_the_type &) const = default;
+};
+
+template <class A>
+concept kind_of_tag_argument = (std::integral<A> && !std::same_as<A, bool>) || std::same_as<A, cbor::optional_tag> ||
+                               std::same_as<A, cbor::untagged_t>;
+
+// The one check of a tag argument: a number of 0 or more that the user may take, an optional tag of such a
+// number, or no tag.
+template <class A> constexpr bool is_a_tag_argument(const A &argument) noexcept
+{
+    if constexpr (std::same_as<A, cbor::optional_tag>)
+        return is_a_tag_for_the_user(argument.number);
+    else if constexpr (std::same_as<A, cbor::untagged_t>)
+        return true;
+    else if constexpr (kind_of_tag_argument<A>)
+        return std::in_range<std::uint64_t>(argument) && is_a_tag_for_the_user(static_cast<std::uint64_t>(argument));
+    else
+        return false;
 }
 
-template <class T, std::uint64_t Number>
-    requires(detail::is_a_tag_for_the_user(Number))
-struct tagged_item;
+// A cbor::tagged_item with no tag is its content alone, so it takes every tag argument but cbor::untagged.
+template <class A> constexpr bool is_a_tag_of_an_item(const A &argument) noexcept
+{
+    return !std::same_as<A, cbor::untagged_t> && is_a_tag_argument(argument);
+}
+
+template <kind_of_tag_argument A> consteval tag_of_the_type tag_of(const A &argument) noexcept
+{
+    if constexpr (std::same_as<A, cbor::optional_tag>)
+        return {argument.number, tag_requirement::optional_tag};
+    else if constexpr (std::same_as<A, cbor::untagged_t>)
+        return {0, tag_requirement::not_a_tag};
+    else
+        return {static_cast<std::uint64_t>(argument), tag_requirement::tag};
+}
+
+}
+
+template <class T, detail::tag_of_the_type Tag>
+    requires(Tag.requirement != detail::tag_requirement::not_a_tag && detail::is_a_tag_for_the_user(Tag.number))
+struct basic_tagged_item;
+
+/// A tagged data item (RFC 8949, section 3.4): the content `T` and the tag `Tag`, in the order of
+/// `std::array<T, N>`, for content that is no struct. `Tag` is a tag number or a `cbor::optional_tag`. A struct
+/// names its tag itself. A negative number, a number that a type of the standard library owns, a number that the
+/// registry of tags forbids and `cbor::untagged` do not compile. One number gives one type, whatever the type of
+/// the integer that names it.
+template <class T, auto Tag>
+    requires(detail::is_a_tag_of_an_item(Tag))
+using tagged_item = basic_tagged_item<T, detail::tag_of(Tag)>;
 
 namespace detail
 {
 
 template <class T> inline constexpr bool is_a_tagged_item = false;
-template <class T, std::uint64_t Number> inline constexpr bool is_a_tagged_item<tagged_item<T, Number>> = true;
+template <class T, tag_of_the_type Tag> inline constexpr bool is_a_tagged_item<basic_tagged_item<T, Tag>> = true;
 
 #if defined(__SIZEOF_INT128__)
 __extension__ typedef __int128 signed_integer_of_128_bits;
@@ -554,36 +624,41 @@ template <class T>
 concept lists_its_members = has_a_description<T> && requires { cbor::describe_members<T>::pointers; };
 
 // The checks of the tag that a description names, for a class and for an enumeration.
-template <has_a_description T> consteval std::uint64_t tag_number_of_the_description() noexcept
+template <has_a_description T> consteval tag_of_the_type tag_of_the_description() noexcept
 {
     static_assert(!requires { cbor::describe_members<T>::tag_number; },
                   "cbor: a cbor::describe_members names its tag in the member tag, and has no member tag_number: "
                   "static constexpr std::uint64_t tag{number};");
-    constexpr bool names_a_tag_number = requires {
-        requires std::unsigned_integral<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>>;
-        requires !std::same_as<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>, bool>;
+    constexpr bool names_a_tag = requires {
+        requires kind_of_tag_argument<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>>;
     };
-    static_assert(names_a_tag_number,
-                  "cbor: a cbor::describe_members names the tag number of the class: static constexpr std::uint64_t tag{number};");
-    if constexpr (names_a_tag_number) {
-        static_assert(is_a_tag_for_the_user(cbor::describe_members<T>::tag),
-                      "cbor: this tag belongs to a type of the standard library, or the registry forbids it");
-        return cbor::describe_members<T>::tag;
+    static_assert(names_a_tag, "cbor: a cbor::describe_members names the tag number of the class: static constexpr "
+                               "std::uint64_t tag{number}, cbor::optional_tag tag{number} or cbor::untagged_t tag{};");
+    if constexpr (names_a_tag) {
+        static_assert(is_a_tag_argument(cbor::describe_members<T>::tag),
+                      "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "
+                      "negative");
+        return tag_of(cbor::describe_members<T>::tag);
     } else {
-        return std::uint64_t{};
+        return {0, tag_requirement::not_a_tag};
+    }
+}
+
+template <class T> consteval tag_of_the_type tag_of_the_enumeration() noexcept
+{
+    if constexpr (has_a_description<T>) {
+        static_assert(!requires { cbor::describe_members<T>::pointers; } && !requires { cbor::describe_members<T>::names; },
+                      "cbor: an enumeration has no members to list: CBOR_DEFINE_TYPE(type, tag) outside every namespace");
+        return tag_of_the_description<T>();
+    } else {
+        return {0, tag_requirement::not_a_tag};
     }
 }
 
 // An enumeration that CBOR_DEFINE_TYPE gives a tag: the tag and then the integer of its underlying type.
 template <class T>
-concept enumeration_that_names_a_tag = enumeration<T> && has_a_description<T>;
-
-template <enumeration_that_names_a_tag T> consteval std::uint64_t tag_number_of_the_enumeration() noexcept
-{
-    static_assert(!requires { cbor::describe_members<T>::pointers; } && !requires { cbor::describe_members<T>::names; },
-                  "cbor: an enumeration has no members to list: CBOR_DEFINE_TYPE(type, tag) outside every namespace");
-    return tag_number_of_the_description<T>();
-}
+concept enumeration_that_names_a_tag =
+    enumeration<T> && has_a_description<T> && tag_of_the_enumeration<T>().requirement != tag_requirement::not_a_tag;
 
 // The types that CBOR_DEFINE_TYPE takes: an enumeration, and an aggregate that is no range and no tuple.
 template <class T>
@@ -645,16 +720,14 @@ template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
 
 }
 
-/// A tagged data item (RFC 8949, section 3.4): the content `T` and the tag `Number`, in the order of
-/// `std::array<T, N>`, for content that is no struct. A struct names its tag itself. A number that a type of the
-/// standard library owns, or that the registry of tags forbids, does not compile.
-template <class T, std::uint64_t Number>
-    requires(detail::is_a_tag_for_the_user(Number))
-struct tagged_item {
+/// The type that `cbor::tagged_item<T, Tag>` names, with its tag in one form.
+template <class T, detail::tag_of_the_type Tag>
+    requires(Tag.requirement != detail::tag_requirement::not_a_tag && detail::is_a_tag_for_the_user(Tag.number))
+struct basic_tagged_item {
     static_assert(!detail::structure<T>, "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
     T content;
     template <std::same_as<T> U>
-    constexpr bool operator==(const tagged_item<U, Number> &other) const
+    constexpr bool operator==(const basic_tagged_item<U, Tag> &other) const
     {
         return content == other.content;
     }
@@ -663,8 +736,8 @@ struct tagged_item {
 namespace detail
 {
 
-template <class T, std::uint64_t Number>
-inline constexpr bool is_a_tagged_data_item<tagged_item<T, Number>> = data_item<T>;
+template <class T, tag_of_the_type Tag>
+inline constexpr bool is_a_tagged_data_item<basic_tagged_item<T, Tag>> = data_item<T>;
 
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
@@ -688,7 +761,7 @@ template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant
 };
 template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {
 };
-template <class T, std::uint64_t Number> struct views_in<tagged_item<T, Number>> : views_in<T> {
+template <class T, tag_of_the_type Tag> struct views_in<basic_tagged_item<T, Tag>> : views_in<T> {
 };
 template <class K, class H, class E, class A> struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {
 };
@@ -1185,7 +1258,7 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
 template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     if constexpr (enumeration_that_names_a_tag<T>)
-        at = read_the_tag_number(std::move(at), tag_number_of_the_enumeration<T>());
+        at = read_the_tag(std::move(at), tag_of_the_enumeration<T>());
     std::underlying_type_t<T> number{};
     cursor<B> next = read(std::move(at), number);
     if (!next) [[unlikely]]
@@ -2195,9 +2268,23 @@ template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uin
     return at;
 }
 
-template <byte B, class T, std::uint64_t Number> constexpr cursor<B> read(cursor<B> at, tagged_item<T, Number> &value)
+// The one read of the tag of a type: a tag that must come, an optional tag, or no tag. An optional tag is
+// passed where the next head is that tag; any other head stays for the content.
+template <byte B> constexpr cursor<B> read_the_tag(cursor<B> at, tag_of_the_type tag) noexcept
 {
-    return read(read_the_tag_number(std::move(at), Number), value.content);
+    if (tag.requirement == tag_requirement::tag)
+        return read_the_tag_number(std::move(at), tag.number);
+    if (tag.requirement == tag_requirement::optional_tag) {
+        head found{};
+        if (at.reads_the_next_head(found) && found.major == major_type::tag && found.argument == tag.number)
+            return read_the_tag_number(std::move(at), tag.number);
+    }
+    return at;
+}
+
+template <byte B, class T, tag_of_the_type Tag> constexpr cursor<B> read(cursor<B> at, basic_tagged_item<T, Tag> &value)
+{
+    return read(read_the_tag(std::move(at), Tag), value.content);
 }
 
 template <structure T, byte B, class Report>
@@ -2246,15 +2333,16 @@ template <byte B>
     return {place_of_the_head, errc{}};
 }
 
-template <class T, std::uint64_t Number, byte B>
-[[gnu::cold]] constexpr decode_result find_the_error_of_a_tagged_item(std::span<const B> encoded,
-                                                                      std::type_identity<tagged_item<T, Number>>)
+// The error of an item that is a tag of the type and then its content T.
+template <class T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error_behind_the_tag_of_the_type(std::span<const B> encoded,
+                                                                                tag_of_the_type tag)
 {
     const std::size_t place_of_the_tag = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
         return of_the_head;
-    const cursor<B> content = read_the_tag_number(start_at(encoded), Number);
+    const cursor<B> content = read_the_tag(start_at(encoded), tag);
     if (!content)
         return {place_of_the_tag, errc::incorrect_type};
     return find_the_error_inside<T>(encoded, encoded.size() - content.remaining());
@@ -2460,10 +2548,11 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
         read_structure(start_at(encoded), probe, encoded, report);
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
-        return find_the_error_of_a_tagged_item(encoded, std::type_identity<T>{});
+        return [&]<class C, tag_of_the_type Tag>(std::type_identity<basic_tagged_item<C, Tag>>) {
+            return find_the_error_behind_the_tag_of_the_type<C>(encoded, Tag);
+        }(std::type_identity<T>{});
     } else if constexpr (enumeration_that_names_a_tag<T>) {
-        return find_the_error_of_a_tagged_item(encoded, std::type_identity<
-                                               tagged_item<std::underlying_type_t<T>, tag_number_of_the_enumeration<T>()>>{});
+        return find_the_error_behind_the_tag_of_the_type<std::underlying_type_t<T>>(encoded, tag_of_the_enumeration<T>());
     } else if constexpr (enumeration<T>) {
         return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
     } else if constexpr (tagged_standard_type<T>) {
@@ -2537,15 +2626,30 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
     return head;
 }
 
+// The one write of the tag of a type: an optional tag is written as a tag that must come.
+template <class S> constexpr void append_the_tag(S &sink, tag_of_the_type tag)
+{
+    if (tag.requirement != tag_requirement::not_a_tag)
+        sink.put(head_in_shortest_form(major_type::tag, tag.number).used());
+}
+
+// The least count of bytes of the tag of a type on the wire: an optional tag can be absent.
+constexpr std::size_t least_size_of_the_tag(tag_of_the_type tag) noexcept
+{
+    if (tag.requirement == tag_requirement::tag)
+        return head_in_shortest_form(major_type::tag, tag.number).size;
+    return 0;
+}
+
 template <class... Ts> consteval std::size_t least_size_of_the_alternatives(std::type_identity<std::variant<Ts...>>) noexcept
 {
     return std::ranges::min({least_size_on_the_wire<Ts>()...});
 }
 
-template <class C, std::uint64_t Number>
-consteval std::size_t least_size_of_a_tagged_item(std::type_identity<tagged_item<C, Number>>) noexcept
+template <class C, tag_of_the_type Tag>
+consteval std::size_t least_size_of_a_tagged_item(std::type_identity<basic_tagged_item<C, Tag>>) noexcept
 {
-    return head_in_shortest_form(major_type::tag, Number).size + least_size_on_the_wire<C>();
+    return least_size_of_the_tag(Tag) + least_size_on_the_wire<C>();
 }
 
 template <class T, std::size_t... I> consteval std::size_t least_size_of_the_elements(std::index_sequence<I...>) noexcept
@@ -2564,8 +2668,7 @@ template <class T> consteval std::size_t least_size_on_the_wire() noexcept
     } else if constexpr (tagged_standard_type<T>) {
         return head_in_shortest_form(major_type::tag, tag_of_the_standard_type<T>).size + rfc8949::size_of_initial_byte;
     } else if constexpr (enumeration_that_names_a_tag<T>) {
-        return head_in_shortest_form(major_type::tag, tag_number_of_the_enumeration<T>()).size +
-               rfc8949::size_of_initial_byte;
+        return least_size_of_the_tag(tag_of_the_enumeration<T>()) + rfc8949::size_of_initial_byte;
     } else if constexpr (extended_time_or_duration<T>) {
         return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size + rfc8949::size_of_initial_byte;
     } else if constexpr (byte_string_of_fixed_size<T>) {
@@ -2952,8 +3055,7 @@ template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T
 
 template <class S, enumeration T> constexpr void append(S &sink, const T &value)
 {
-    if constexpr (enumeration_that_names_a_tag<T>)
-        sink.put(head_in_shortest_form(major_type::tag, tag_number_of_the_enumeration<T>()).used());
+    append_the_tag(sink, tag_of_the_enumeration<T>());
     append(sink, std::to_underlying(value));
 }
 
@@ -3102,9 +3204,9 @@ template <class S, set T> constexpr void append(S &sink, const T &value)
 
 template <class S, structure T> constexpr void append(S &sink, const T &value);
 
-template <class S, class T, std::uint64_t Number> constexpr void append(S &sink, const tagged_item<T, Number> &value)
+template <class S, class T, tag_of_the_type Tag> constexpr void append(S &sink, const basic_tagged_item<T, Tag> &value)
 {
-    sink.put(head_in_shortest_form(major_type::tag, Number).used());
+    append_the_tag(sink, Tag);
     append(sink, value.content);
 }
 
