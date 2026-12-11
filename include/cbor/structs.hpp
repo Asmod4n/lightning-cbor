@@ -623,7 +623,11 @@ template <class T> constexpr void add_the_numbers_that_the_alternative_names(std
         numbers.push_back(tag_number_of_the_alternative<T>::value);
         if constexpr (is_a_tagged_item<T>)
             add_the_numbers_that_the_alternative_names<decltype(T::content)>(numbers);
-    } else if constexpr (requires { std::tuple_size<T>::value; })
+        else if constexpr (lists_its_elements<T>)
+            numbers.push_back(count_of_members<T>);
+    } else if constexpr (lists_its_elements<T>)
+        numbers.push_back(count_of_members<T>);
+    else if constexpr (requires { std::tuple_size<T>::value; })
         numbers.push_back(std::tuple_size_v<T>);
     else if constexpr (is_an_optional<T>)
         add_the_numbers_that_the_alternative_names<typename T::value_type>(numbers);

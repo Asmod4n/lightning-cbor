@@ -55,6 +55,12 @@ struct as_an_array {
     std::int16_t y = 0;
     bool operator==(const as_an_array &) const = default;
 };
+// An array of two items with no tag, beside sig_structure, an array of four.
+struct in_no_tag_with_two {
+    std::uint8_t a = 0;
+    std::uint8_t b = 0;
+    bool operator==(const in_no_tag_with_two &) const = default;
+};
 
 }
 CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1, cbor::optional_tag{18}, protected_header, unprotected_header, payload, signature);
@@ -62,6 +68,7 @@ CBOR_DEFINE_TYPE_ELEMENTS(sig_structure, cbor::untagged, context, body_protected
 CBOR_DEFINE_TYPE_ELEMENTS(in_another_order, 3720, second, first);
 CBOR_DEFINE_TYPE_MEMBERS(as_a_map, 3721, x, y);
 CBOR_DEFINE_TYPE_ELEMENTS(as_an_array, 3721, x, y);
+CBOR_DEFINE_TYPE_ELEMENTS(in_no_tag_with_two, cbor::untagged, a, b);
 namespace
 {
 
@@ -168,6 +175,39 @@ TEST_CASE("a std::variant selects a struct with elements and no tag by the head 
     CHECK(read == either{to_be_signed});
     REQUIRE(cbor::structs::decode(encoded(std::string{"text"}), read));
     CHECK(read == either{std::string{"text"}});
+}
+
+TEST_CASE("a std::variant selects a struct with elements by its tag, and with an optional tag also by its count")
+{
+    using tagged = std::variant<in_another_order, as_an_array, std::string>;
+    tagged read{};
+    REQUIRE(cbor::structs::decode(encoded(as_an_array{7, -2}), read));
+    CHECK(read == tagged{as_an_array{7, -2}});
+    REQUIRE(cbor::structs::decode(encoded(in_another_order{7, "seven"}), read));
+    CHECK(read == tagged{in_another_order{7, "seven"}});
+
+    // COSE_Sign1 comes with tag 18 or with no tag, so the array of four items selects it as well as the tag.
+    using message_or_text = std::variant<std::string, cose_sign1>;
+    const cose_sign1 message = a_message(bytes(3, std::byte{1}));
+    const cose_sign1_as_a_tuple as_a_tuple{message.protected_header, message.unprotected_header, message.payload,
+                                           message.signature};
+    message_or_text either{};
+    REQUIRE(cbor::structs::decode(encoded(message), either));
+    CHECK(either == message_or_text{message});
+    either = std::string{};
+    REQUIRE(cbor::structs::decode(encoded(as_a_tuple), either));
+    CHECK(either == message_or_text{message});
+}
+
+TEST_CASE("a std::variant selects one of two structs with elements and no tag by the count of the array")
+{
+    using either = std::variant<sig_structure, in_no_tag_with_two>;
+    either read{};
+    REQUIRE(cbor::structs::decode(encoded(in_no_tag_with_two{3, 4}), read));
+    CHECK(read == either{in_no_tag_with_two{3, 4}});
+    const sig_structure to_be_signed{"Signature1", {std::byte{0xa0}}, {}, {std::byte{1}}};
+    REQUIRE(cbor::structs::decode(encoded(to_be_signed), read));
+    CHECK(read == either{to_be_signed});
 }
 
 TEST_CASE("cbor::schema lays out a struct with elements as a struct with members")

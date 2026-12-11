@@ -3206,7 +3206,8 @@ constexpr void encode(std::vector<B, A> &destination, const T &value)
 }
 
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
-/// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`.
+/// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`. Every struct stands
+/// behind its tag, also where its tag is a `cbor::optional_tag`: a peer that sends no tag is refused.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
 CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
 {
