@@ -415,6 +415,16 @@ template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
            sum_of_the_sizes_of_fixed_members<T>(every_member) + size_of_the_jump_table<T>(every_member);
 }
 
+template <class E> consteval std::size_t least_size_of_a_dynamic_element() noexcept
+{
+    if constexpr (structure<E>)
+        return size_of_the_fixed_part<E>();
+    else if constexpr (string<E>)
+        return size_of_an_offset;
+    else
+        return rfc8949::size_of_initial_byte;
+}
+
 template <class T> constexpr std::size_t encoded_size_of() noexcept
 {
     if constexpr (boolean<T> || schema_null<T>)
@@ -1812,6 +1822,11 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if (!next) [[unlikely]]
         return {};
     if constexpr (!is_a_std_array<T>) {
+        if (the_count_is_more_than_the_bytes_hold(count, least_size_of_a_dynamic_element<std::ranges::range_value_t<T>>(),
+                                                  next.remaining())) [[unlikely]] {
+            report(errc::unexpected_end, encoded.size());
+            return {};
+        }
         value.resize(count);
     } else {
         if (count != std::tuple_size_v<T>) [[unlikely]] {

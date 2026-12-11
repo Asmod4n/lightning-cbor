@@ -894,6 +894,11 @@ template <class To> struct cast_to_fn {
 };
 template <class To> inline constexpr cast_to_fn<To> cast_to{};
 
+template <class T> consteval std::size_t least_size_on_the_wire() noexcept;
+template <class T>
+    requires std::is_class_v<T>
+consteval std::size_t least_size_of_a_structure() noexcept;
+
 constexpr bool the_count_is_more_than_the_bytes_hold(std::uint64_t count, std::uint64_t least_bytes_of_one,
                                                      std::size_t bytes_left) noexcept
 {
@@ -1646,7 +1651,8 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(),
+                                              next.remaining())) [[unlikely]]
         return {};
     value.resize(static_cast<std::size_t>(found.argument));
     for (auto &element : value) {
@@ -1663,7 +1669,8 @@ template <byte B, deque_or_list T> constexpr cursor<B> read(cursor<B> at, T &val
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(),
+                                              next.remaining())) [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
@@ -1733,7 +1740,8 @@ template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
     cursor<B> next = read_the_head_of_the_array_of_a_set(std::move(at), found);
     if (!next) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<typename T::key_type>(),
+                                              next.remaining())) [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
@@ -1752,6 +1760,11 @@ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
     head found{};
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    if (the_count_is_more_than_the_bytes_hold(found.argument,
+                                              least_size_on_the_wire<typename T::key_type>() +
+                                                  least_size_on_the_wire<typename T::mapped_type>(),
+                                              next.remaining())) [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
@@ -2479,6 +2492,54 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
                       std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
     head.size = rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings);
     return head;
+}
+
+template <class... Ts> consteval std::size_t least_size_of_the_alternatives(std::type_identity<std::variant<Ts...>>) noexcept
+{
+    return std::ranges::min({least_size_on_the_wire<Ts>()...});
+}
+
+template <std::uint64_t Number, class C>
+consteval std::size_t least_size_of_a_tagged_item(std::type_identity<tagged_item<Number, C>>) noexcept
+{
+    return head_in_shortest_form(major_type::tag, Number).size + least_size_on_the_wire<C>();
+}
+
+template <class T, std::size_t... I> consteval std::size_t least_size_of_the_elements(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{} + ... + least_size_on_the_wire<std::tuple_element_t<I, T>>());
+}
+
+template <class T> consteval std::size_t least_size_on_the_wire() noexcept
+{
+    if constexpr (structure<T>) {
+        return least_size_of_a_structure<T>();
+    } else if constexpr (is_a_variant<T>) {
+        return least_size_of_the_alternatives(std::type_identity<T>{});
+    } else if constexpr (is_a_tagged_item<T>) {
+        return least_size_of_a_tagged_item(std::type_identity<T>{});
+    } else if constexpr (tagged_standard_type<T>) {
+        return head_in_shortest_form(major_type::tag, tag_of_the_standard_type<T>).size + rfc8949::size_of_initial_byte;
+    } else if constexpr (extended_time_or_duration<T>) {
+        return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size + rfc8949::size_of_initial_byte;
+    } else if constexpr (byte_string_of_fixed_size<T>) {
+        return head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).size + std::tuple_size_v<T>;
+    } else if constexpr (std_array_of_numbers<T>) {
+        return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
+               std::tuple_size_v<T> * rfc8949::size_of_initial_byte;
+    } else if constexpr (std_array<T>) {
+        return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
+               std::tuple_size_v<T> * least_size_on_the_wire<std::ranges::range_value_t<T>>();
+    } else if constexpr (tuple_of_items<T>) {
+        return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
+               least_size_of_the_elements<T>(std::make_index_sequence<std::tuple_size_v<T>>{});
+    } else {
+        static_assert(is_an_optional<T> || scalar<T> || character<T> || string<T> || enumeration<T> ||
+                          array_of_any_count<T> || typed_array_that_is_read<T> || set<T> || map<T> ||
+                          is_the_bignum<T> || integer_of_128_bits<T> || big_integer_of_a_library<T>,
+                      "cbor: each kind of item names the least size it takes on the wire");
+        return rfc8949::size_of_initial_byte;
+    }
 }
 
 struct head_in_two_words {

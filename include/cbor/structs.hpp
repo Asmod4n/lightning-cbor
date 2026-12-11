@@ -157,6 +157,39 @@ constexpr cursor<B> read_the_member_at(std::size_t which, cursor<B> at, T &value
     return next;
 }
 
+template <structure T, std::size_t I> consteval std::size_t least_size_of_the_member() noexcept
+{
+    if constexpr (is_an_optional<type_of_member<I, T>>) {
+        return 0;
+    } else {
+        constexpr std::size_t length_of_the_key = names_of_members<T>()[I].size();
+        return head_in_shortest_form(major_type::text_string, length_of_the_key).size + length_of_the_key +
+               least_size_on_the_wire<type_of_member<I, T>>();
+    }
+}
+
+template <structure T, std::size_t... I> consteval std::size_t least_size_of_the_members(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{} + ... + least_size_of_the_member<T, I>());
+}
+
+template <structure T, std::size_t... I> consteval std::size_t count_of_the_members_that_must_come(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{} + ... + static_cast<std::size_t>(!is_an_optional<type_of_member<I, T>>));
+}
+
+template <class T>
+    requires std::is_class_v<T>
+consteval std::size_t least_size_of_a_structure() noexcept
+{
+    constexpr auto indices = std::make_index_sequence<count_of_members<T>>{};
+    std::size_t size = head_in_shortest_form(major_type::map, count_of_the_members_that_must_come<T>(indices)).size +
+                       least_size_of_the_members<T>(indices);
+    if constexpr (struct_that_names_a_tag<T>)
+        size += head_in_shortest_form(major_type::tag, tag_number_of_the_struct<T>()).size;
+    return size;
+}
+
 template <structure T, std::size_t... I>
 constexpr bool every_member_that_must_come_was_seen(std::span<const bool, sizeof...(I)> seen,
                                                     std::index_sequence<I...>) noexcept
