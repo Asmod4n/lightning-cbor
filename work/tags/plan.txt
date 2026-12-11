@@ -1,0 +1,70 @@
+PLAN M3, VERSION 2 (after the review of 2026-12-11): one form for every tag, from outside the type, and the rule
+of the tag. Decisions of the owner as in version 1 (plan.txt): macros outside every namespace, no inheritance, a
+tag over a number keeps a form, the rule of QCBOR, one scheme, every must-have.
+
+THE TAG ARGUMENT (one value type everywhere a tag stands)
+- N (an integer)            : the tag is required on read and written.
+- cbor::optional_tag{N}     : read with or with no tag; written.
+- cbor::untagged            : no tag on read and on write.
+QCBOR's "not a tag" is cbor::untagged: both give the same bytes and the same CDDL (review R4). A number that a
+type of the standard owns, a negative number and a bool are refused as today (is_a_tag_for_the_user).
+Inside: cbor::detail::tag_of_the_type{number, rule}, made from the argument by one consteval function.
+
+THE FORMS (outside every namespace; type, then tag, then the rest; a type with a comma stands in parentheses)
+1. CBOR_DEFINE_TYPE(type, tag)
+   Only for an enumeration (tag + number) and for an aggregate that is no range, no tuple, no std::array and no
+   type of the standard library (tag + the map of the members that the library finds). Anything else is refused
+   with a message; cbor::untagged is refused here (it would change nothing).
+2. CBOR_DEFINE_TYPE_MEMBERS(type, tag, members...)  a map; at least one member (an aggregate with no list takes
+   form 1). Takes cbor::untagged: a class that lists its members can be a map with no tag.
+3. CBOR_DEFINE_TYPE_ELEMENTS(type, tag, members...) an array of the members in the listed order (RFC 8949
+   section 3.1: the items of an array are its elements). An empty std::optional is null and keeps its place.
+4. An entry (member, tag) in the list of 2 or 3 gives the member a tag, or overrides the tag of the member's
+   type: (signature, cbor::untagged). A member whose type has its own tag and gets a number: two tags, the
+   member's outside. An empty std::optional member: in a map the key is absent; in an array null with no tag.
+   An entry that is not exactly (name, tag) fails in the preprocessor with a message.
+5. cbor::tagged_item<T, Tag> (order of std::array<T, N>; Tag is an auto value of the tag argument; untagged is
+   refused) for an element with a tag inside a container, where C++ has no declaration to carry it.
+6. describe_members<T> written by hand: the member tag_number becomes tag (one name for the argument and the
+   member); the old spelling gets a static_assert with a message.
+
+WHERE EACH PART STANDS
+- cbor::structs and cbor::at_path: every form and rule.
+- std::variant: an alternative with a required tag is selected by its tag; with an optional tag by its tag head
+  and by the head of its content; untagged by the head of its content (the rule of the variant by head); an
+  ELEMENTS struct takes the array head; a tagged enumeration takes its tag. Two that take one head do not
+  compile.
+- cbor::at_path into an ELEMENTS struct: by index ($.x[2]); a name needs the root type, which cbor::at_path
+  does not have; cbor::schema::at_path already reads by name.
+- cbor::schema: MEMBERS and ELEMENTS give the one schema layout; optional_tag is read and written as required;
+  untagged, a tagged member and a tagged enumeration are refused with a message (schema needs the tag for its
+  layout and its handshake). The CDDL of the handshake writes #6.N(x).
+
+CHANGES OF THE SECOND REVIEW (folded in)
+1. tagged_item checks its tag in the requires-clause: requires(detail::is_a_tag_argument(Tag)). -3, true and
+   cbor::untagged do not compile there.
+2. The tag is one value: template <class T, auto Tag> using tagged_item = basic_tagged_item<T, detail::tag_of(Tag)>.
+   3600 and std::uint64_t{3600} give one type.
+3. A step moves every use of CBOR_DEFINE_TYPE_MEMBERS(type, N) with no list to CBOR_DEFINE_TYPE, and changes the
+   doc comments of members.hpp and core.hpp.
+4. The macro parameter is not named type; a member is read through using described = ....
+5. Under Boost.PFR the check "no type of the standard library" uses a list of the std aggregates, or runs on
+   g++ only.
+6. A wrong entry stops through a static_assert that the preprocessor selects; an entry of 4 or more parts is
+   counted.
+7. schema writes only #6.N(x) in its CDDL; the doc says that schema refuses a peer with no tag.
+8. The order of the steps is f, a, b, j (the move of point 3), c, d, e, g, h, i.
+
+STEPS (each a commit; tests come before the code they test)
+f. tagged_item<T, Tag>: the order and the tag argument; every use in test/, bench/, interop/; tests green.
+a. The tag argument and tag_of_the_type; describe_members::tag; the static_assert for tag_number; the tests of
+   the refused numbers.
+b. CBOR_DEFINE_TYPE for an enumeration and an aggregate, with the refusals; tests first (today a description of an
+   enumeration is dropped with no error).
+c. The rule on read and write for every tagged thing through one function; tests of each rule, every cut.
+d. CBOR_DEFINE_TYPE_ELEMENTS; tests from RFC 9052 Appendix C.2.1 (tagged, untagged, detached payload nil) and
+   Sig_structure ["Signature1", protected, aad, payload] untagged.
+e. The (member, tag) entry; tests of nesting, optional, override, wrong entries, a member twice.
+g. variant and schema as above; their tests and wrong uses.
+h. Interop: an array form and a tagged member, read by the partners and written by them.
+i. Bench: the struct rows before step c and after step e.
