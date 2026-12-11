@@ -83,6 +83,26 @@
                        names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};)                              \
     }
 
+/// Writes the cbor::describe_members of `type`: its tag, and the listed members as the elements of an array, in
+/// the listed order (RFC 8949, section 3.1). `CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1, cbor::optional_tag{18},
+/// protected_header, unprotected_header, payload, signature);` writes a struct as COSE_Sign1 (RFC 9052, section
+/// 4.2). Every element stands in its place: an empty `std::optional` is null. A read takes an array of exactly as
+/// many items. The tag and the list follow the rules of `CBOR_DEFINE_TYPE_MEMBERS`.
+#define CBOR_DEFINE_TYPE_ELEMENTS(type, tag_argument, ...)                                                             \
+    template <> struct cbor::describe_members<type> {                                                                  \
+        static_assert(false __VA_OPT__(|| true),                                                                       \
+                      "cbor: CBOR_DEFINE_TYPE_ELEMENTS lists one member or more; a type with no list takes "           \
+                      "CBOR_DEFINE_TYPE(type, tag)");                                                                  \
+        static constexpr auto tag{tag_argument};                                                                       \
+        static_assert(::cbor::detail::is_a_tag_argument(tag),                                                          \
+                      "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
+                      "negative");                                                                                     \
+        __VA_OPT__(static constexpr ::std::tuple elements{CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)}; \
+                   static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_FOR_EACH(                   \
+                                                                         CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>     \
+                       names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};)                              \
+    }
+
 namespace cbor::detail
 {
 
@@ -162,15 +182,26 @@ template <class T, class... Ps> consteval bool every_pointer_is_the_address_of_a
 // The checks that hold for every description, with a list of members and with none.
 template <has_a_description T> struct checked_description_of {
     static constexpr tag_of_the_type tag = tag_of_the_description<T>();
-    static_assert(requires { cbor::describe_members<T>::pointers; } == requires { cbor::describe_members<T>::names; },
-                  "cbor: a cbor::describe_members has its pointers and its names together, or neither");
+    static_assert(!(requires { cbor::describe_members<T>::pointers; } && requires { cbor::describe_members<T>::elements; }),
+                  "cbor: a cbor::describe_members lists its members as pointers of a map or as elements of an array, "
+                  "not both");
+    static_assert(lists_its_members<T> == requires { cbor::describe_members<T>::names; },
+                  "cbor: a cbor::describe_members has its pointers or elements and its names together, or neither");
     static_assert(lists_its_members<T> || std::is_aggregate_v<T>,
                   "cbor: a class that is no aggregate lists its members in its cbor::describe_members");
     static constexpr bool holds = true;
 };
 
+template <lists_its_members T> consteval const auto &pointers_of_the_description() noexcept
+{
+    if constexpr (lists_its_elements<T>)
+        return cbor::describe_members<T>::elements;
+    else
+        return cbor::describe_members<T>::pointers;
+}
+
 template <lists_its_members T> struct description_of {
-    static constexpr const auto &pointers = cbor::describe_members<T>::pointers;
+    static constexpr const auto &pointers = pointers_of_the_description<T>();
     static constexpr const auto &names = cbor::describe_members<T>::names;
     static constexpr std::size_t count = std::tuple_size_v<std::remove_cvref_t<decltype(pointers)>>;
     static_assert(count == std::size(names), "cbor: a cbor::describe_members has one name for each pointer");

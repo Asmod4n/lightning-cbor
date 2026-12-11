@@ -178,13 +178,23 @@ template <structure T, std::size_t... I> consteval std::size_t count_of_the_memb
     return (std::size_t{} + ... + static_cast<std::size_t>(!is_an_optional<type_of_member<I, T>>));
 }
 
+template <structure T, std::size_t... I> consteval std::size_t least_size_of_the_elements_of_a_structure(std::index_sequence<I...>) noexcept
+{
+    return (std::size_t{} + ... + least_size_on_the_wire<type_of_member<I, T>>());
+}
+
 template <class T>
     requires std::is_class_v<T>
 consteval std::size_t least_size_of_a_structure() noexcept
 {
     constexpr auto indices = std::make_index_sequence<count_of_members<T>>{};
-    const std::size_t size = head_in_shortest_form(major_type::map, count_of_the_members_that_must_come<T>(indices)).size +
-                             least_size_of_the_members<T>(indices);
+    std::size_t size = 0;
+    if constexpr (lists_its_elements<T>)
+        size = head_in_shortest_form(major_type::array, count_of_members<T>).size +
+               least_size_of_the_elements_of_a_structure<T>(indices);
+    else
+        size = head_in_shortest_form(major_type::map, count_of_the_members_that_must_come<T>(indices)).size +
+               least_size_of_the_members<T>(indices);
     return size + least_size_of_the_tag(tag_of_the_struct<T>());
 }
 
@@ -211,6 +221,36 @@ constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const b
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
 
+// The read of a struct as an array: the head of exactly as many items, and each member in the listed order.
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
+    const std::size_t place_of_the_array = encoded.size() - at.remaining();
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (!takes<T>(found)) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_array);
+        return {};
+    }
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        static_cast<void>(((at = read_member(std::move(at), member<I>(value), encoded, report), static_cast<bool>(at)) && ...));
+    }(std::make_index_sequence<count_of_members<T>>{});
+    return at;
+}
+
+// The read of a struct from the head of its map or its array on: behind its tag, where it names one.
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    if constexpr (lists_its_elements<T>)
+        return read_the_array_of_a_structure(std::move(at), value, encoded, report);
+    else
+        return read_the_map_of_a_structure(std::move(at), value, encoded, report);
+}
+
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -229,7 +269,7 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
             return {};
         }
     }
-    return read_the_map_of_a_structure(std::move(at), value, encoded, report);
+    return read_the_content_of_a_structure(std::move(at), value, encoded, report);
 }
 
 // The read of a struct from the head of its map on: behind its tag, where it names one.
@@ -337,10 +377,17 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
     append_the_tag(sink, tag_of_the_struct<T>());
-    sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
-    [&]<std::size_t... K>(std::index_sequence<K...>) {
-        (append_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
-    }(indices);
+    if constexpr (lists_its_elements<T>) {
+        sink.put(head_in_shortest_form(major_type::array, count).used());
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (append(sink, member<I>(value)), ...);
+        }(indices);
+    } else {
+        sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices)).used());
+        [&]<std::size_t... K>(std::index_sequence<K...>) {
+            (append_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
+        }(indices);
+    }
 }
 
 // The tag of a struct, an enumeration or a cbor::tagged_item, and no tag for any other type.
@@ -546,7 +593,7 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
             }
         } else if constexpr (struct_that_names_a_tag<Alternative>) {
             head tag{};
-            at = read_the_map_of_a_structure(read_head(std::move(at), tag), alternative, encoded, report);
+            at = read_the_content_of_a_structure(read_head(std::move(at), tag), alternative, encoded, report);
         } else if constexpr (extended_time_or_duration<Alternative>) {
             head tag{};
             at = read_behind_the_tag_of_rfc9581(read_head(std::move(at), tag), alternative, encoded, report);

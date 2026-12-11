@@ -620,8 +620,13 @@ template <class T>
 concept has_a_description =
     sizeof(cbor::describe_members<T>) != 0 && !requires { typename cbor::describe_members<T>::is_the_primary_template; };
 
+// A description that lists the members of a struct as the elements of an array, in the listed order.
 template <class T>
-concept lists_its_members = has_a_description<T> && requires { cbor::describe_members<T>::pointers; };
+concept lists_its_elements = has_a_description<T> && requires { cbor::describe_members<T>::elements; };
+
+template <class T>
+concept lists_its_members =
+    has_a_description<T> && (requires { cbor::describe_members<T>::pointers; } || lists_its_elements<T>);
 
 // The checks of the tag that a description names, for a class and for an enumeration.
 template <has_a_description T> consteval tag_of_the_type tag_of_the_description() noexcept
@@ -885,10 +890,17 @@ template <typed_array_that_is_read T> constexpr bool takes(const head &found) no
     return found.major == major_type::array || found.major == major_type::tag;
 }
 template <class T>
-    requires map<T> || structure<T>
+    requires map<T> || (structure<T> && !lists_its_elements<T>)
 constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::map;
+}
+template <class T>
+    requires structure<T> && lists_its_elements<T>
+constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::array &&
+           found.argument == std::tuple_size_v<std::remove_cvref_t<decltype(cbor::describe_members<T>::elements)>>;
 }
 
 struct binary_format {
