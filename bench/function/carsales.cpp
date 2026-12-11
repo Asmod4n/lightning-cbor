@@ -285,14 +285,14 @@ void read_every_member_of_each_copy(benchmark::State &state, const std::vector<B
 void schema_one_member(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::schema::at_path<ParkingLot, "$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::schema::at_path<"$.cars[500].engine.cc", ParkingLot>(from, cc);
         return static_cast<bool>(r);
     });
 }
 void schema_one_member_unverified(benchmark::State &state)
 {
     read_one_member_of_each_copy(state, schema_message(), [](std::span<const std::byte> from, std::uint32_t &cc) {
-        auto r = cbor::schema::unverified_at_path<ParkingLot, "$.cars[500].engine.cc">(from, cc);
+        auto r = cbor::schema::unverified_at_path<"$.cars[500].engine.cc", ParkingLot>(from, cc);
         return static_cast<bool>(r);
     });
 }
@@ -351,7 +351,7 @@ void schema_one_member_of_every_car(benchmark::State &state)
 #if defined(ARM_SELECTOR)
                                         [](std::span<const std::byte> from, std::uint64_t &sum) {
                                             sum = 0;
-                                            auto r = cbor::schema::at_path<ParkingLot, "$.cars[*].engine.cc">(
+                                            auto r = cbor::schema::at_path<"$.cars[*].engine.cc", ParkingLot>(
                                                 from, [&sum](std::uint32_t cc) { sum += cc; });
                                             return static_cast<bool>(r);
                                         });
@@ -361,7 +361,7 @@ void schema_one_member_of_every_car(benchmark::State &state)
                                             const std::size_t count = the_lot().cars.size();
                                             for (std::size_t i = 0; i < count; ++i) {
                                                 std::uint32_t cc = 0;
-                                                auto r = cbor::schema::at_path<ParkingLot, "$.cars[{}].engine.cc">(from, cc, i);
+                                                auto r = cbor::schema::at_path<"$.cars[{}].engine.cc", ParkingLot>(from, cc, i);
                                                 if (!r) [[unlikely]]
                                                     return false;
                                                 sum += cc;

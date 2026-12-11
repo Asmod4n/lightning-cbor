@@ -203,7 +203,7 @@ void as_a_struct_last_text(benchmark::State &state)
         std::span<const std::byte> rest{all};
         while (!rest.empty()) {
             std::string_view note;
-            auto r = cbor::schema::at_path<record, "$.note">(rest, note);
+            auto r = cbor::schema::at_path<"$.note", record>(rest, note);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a message was refused");
             sum += note.size();

@@ -17,10 +17,10 @@ std::size_t use()
 {
     std::size_t size = 0;
 #ifdef WRONG_USE
-    auto r = cbor::schema::at_path<row, "$.names[*]">(make_bytes(), [&](std::string_view name) { size += name.size(); });
+    auto r = cbor::schema::at_path<"$.names[*]", row>(make_bytes(), [&](std::string_view name) { size += name.size(); });
 #else
     const std::vector<std::byte> named = make_bytes();
-    auto r = cbor::schema::at_path<row, "$.names[*]">(named, [&](std::string_view name) { size += name.size(); });
+    auto r = cbor::schema::at_path<"$.names[*]", row>(named, [&](std::string_view name) { size += name.size(); });
 #endif
     return r ? size : 0;
 }

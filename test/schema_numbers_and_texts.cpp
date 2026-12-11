@@ -174,7 +174,7 @@ TEST_CASE("an empty text, an empty array and an empty array of texts come back")
     CHECK(trusted == value);
 
     std::string_view note = "kept";
-    auto outside = cbor::schema::at_path<lot, "$.notes[0]">(encoded, note);
+    auto outside = cbor::schema::at_path<"$.notes[0]", lot>(encoded, note);
     CHECK_FALSE(outside);
     CHECK(outside.ec == cbor::errc::path_not_found);
     CHECK(note.empty());
@@ -206,8 +206,8 @@ TEST_CASE("a member that does not start where the member before it ended is refu
     // A read of the one member follows the wrong entry. It must stay inside the bytes: the checked mode finds
     // no head of a text there, and the trusted mode finds a length that the message does not hold.
     std::string_view text = "kept";
-    auto by_path = cbor::schema::at_path<two_texts, "$.second">(encoded, text);
-    auto by_path_trusted = cbor::schema::unverified_at_path<two_texts, "$.second">(encoded, text);
+    auto by_path = cbor::schema::at_path<"$.second", two_texts>(encoded, text);
+    auto by_path_trusted = cbor::schema::unverified_at_path<"$.second", two_texts>(encoded, text);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::incorrect_type);
     CHECK_FALSE(by_path_trusted);
@@ -238,7 +238,7 @@ TEST_CASE("a count that claims more elements than the message holds is refused i
     CHECK(trusted.numbers.empty());
 
     std::uint16_t number = 9;
-    auto by_path = cbor::schema::at_path<holds_numbers, "$.numbers[59999]">(encoded, number);
+    auto by_path = cbor::schema::at_path<"$.numbers[59999]", holds_numbers>(encoded, number);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::unexpected_end);
     CHECK(number == 0);

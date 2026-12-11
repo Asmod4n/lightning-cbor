@@ -15,10 +15,10 @@ bool use(const std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
     std::byte value{};
-    auto r = cbor::schema::at_path<signed_message, "$.signature[3]">(encoded, value);
+    auto r = cbor::schema::at_path<"$.signature[3]", signed_message>(encoded, value);
 #else
     std::array<std::byte, 64> value{};
-    auto r = cbor::schema::at_path<signed_message, "$.signature">(encoded, value);
+    auto r = cbor::schema::at_path<"$.signature", signed_message>(encoded, value);
 #endif
     return !r;
 }

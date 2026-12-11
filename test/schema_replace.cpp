@@ -78,7 +78,7 @@ constexpr bool a_member_is_overwritten_and_a_cut_writes_nothing()
     const engine before{1600, false};
     std::vector<std::byte> bytes;
     cbor::schema::encode(bytes, before);
-    auto r = cbor::schema::replace_at_path<engine, "$.cc">(bytes, std::uint32_t{2000});
+    auto r = cbor::schema::replace_at_path<"$.cc", engine>(bytes, std::uint32_t{2000});
     std::vector<std::byte> wanted;
     cbor::schema::encode(wanted, engine{2000, false});
     if (!r || bytes != wanted)
@@ -86,7 +86,7 @@ constexpr bool a_member_is_overwritten_and_a_cut_writes_nothing()
     for (std::size_t kept = 0; kept < bytes.size(); ++kept) {
         std::vector<std::byte> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(kept));
         const std::vector<std::byte> as_it_was = cut;
-        auto of_the_cut = cbor::schema::replace_at_path<engine, "$.turbo">(cut, true);
+        auto of_the_cut = cbor::schema::replace_at_path<"$.turbo", engine>(cut, true);
         if (of_the_cut || of_the_cut.ec != cbor::errc::unexpected_end || of_the_cut.offset != kept || cut != as_it_was)
             return false;
     }
@@ -102,11 +102,11 @@ template <cbor::path_expression path, class T, class V> bool overwrites(const T 
     const std::size_t size_of_one = bytes.size();
     bytes.append_range(encoded(from));
     const std::size_t capacity = bytes.capacity();
-    auto r = cbor::schema::replace_at_path<T, path>(bytes, member);
+    auto r = cbor::schema::replace_at_path<path, T>(bytes, member);
     std::vector<std::byte> expected = encoded(wanted);
     expected.append_range(encoded(from));
     V read{};
-    auto of_the_member = cbor::schema::at_path<T, path>(bytes, read);
+    auto of_the_member = cbor::schema::at_path<path, T>(bytes, read);
     return r && of_the_member && r.offset == of_the_member.offset && bytes == expected &&
            bytes.size() == 2 * size_of_one && bytes.capacity() == capacity;
 }
@@ -178,13 +178,13 @@ TEST_CASE("replace_at_path refuses a cut, another struct and another head, and w
     for (std::size_t kept = 0; kept < good.size(); ++kept) {
         std::vector<std::byte> cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(kept));
         const std::vector<std::byte> as_it_was = cut;
-        auto r = cbor::schema::replace_at_path<car, "$.id">(cut, std::uint16_t{1});
+        auto r = cbor::schema::replace_at_path<"$.id", car>(cut, std::uint16_t{1});
         CHECK(r.ec == cbor::errc::unexpected_end);
         CHECK(r.offset == kept);
         CHECK(cut == as_it_was);
     }
     std::vector<std::byte> empty;
-    auto of_nothing = cbor::schema::replace_at_path<car, "$.id">(empty, std::uint16_t{1});
+    auto of_nothing = cbor::schema::replace_at_path<"$.id", car>(empty, std::uint16_t{1});
     CHECK(of_nothing.ec == cbor::errc::unexpected_end);
     CHECK(empty.empty());
 
@@ -192,7 +192,7 @@ TEST_CASE("replace_at_path refuses a cut, another struct and another head, and w
     std::vector<std::byte> of_an_engine = encoded(engine{1, true});
     of_an_engine.resize(good.size());
     const std::vector<std::byte> the_engine_as_it_was = of_an_engine;
-    auto another_struct = cbor::schema::replace_at_path<car, "$.id">(of_an_engine, std::uint16_t{1});
+    auto another_struct = cbor::schema::replace_at_path<"$.id", car>(of_an_engine, std::uint16_t{1});
     CHECK(another_struct.ec == cbor::errc::incorrect_type);
     CHECK(another_struct.offset == 0);
     CHECK(of_an_engine == the_engine_as_it_was);
@@ -201,9 +201,9 @@ TEST_CASE("replace_at_path refuses a cut, another struct and another head, and w
     std::vector<std::byte> with_a_float = encoded(other_engine{1.5F, true});
     const std::vector<std::byte> the_float_as_it_was = with_a_float;
     std::uint32_t cc = 0;
-    auto place_of_the_member = cbor::schema::at_path<engine, "$.cc">(encoded(engine{1, true}), cc);
+    auto place_of_the_member = cbor::schema::at_path<"$.cc", engine>(encoded(engine{1, true}), cc);
     REQUIRE(place_of_the_member);
-    auto another_member = cbor::schema::replace_at_path<engine, "$.cc">(with_a_float, std::uint32_t{7});
+    auto another_member = cbor::schema::replace_at_path<"$.cc", engine>(with_a_float, std::uint32_t{7});
     CHECK(another_member.ec == cbor::errc::incorrect_type);
     CHECK(another_member.offset == place_of_the_member.offset);
     CHECK(with_a_float == the_float_as_it_was);
@@ -212,18 +212,18 @@ TEST_CASE("replace_at_path refuses a cut, another struct and another head, and w
     std::vector<std::byte> with_a_wrong_motor = good;
     engine motor{};
     std::uint16_t id = 0;
-    auto of_the_motor = cbor::schema::at_path<car, "$.motor">(good, motor);
-    auto of_the_id = cbor::schema::at_path<car, "$.id">(good, id);
+    auto of_the_motor = cbor::schema::at_path<"$.motor", car>(good, motor);
+    auto of_the_id = cbor::schema::at_path<"$.id", car>(good, id);
     REQUIRE(of_the_motor);
     REQUIRE(of_the_id);
     with_a_wrong_motor[of_the_motor.offset] = good[of_the_id.offset];
     const std::vector<std::byte> the_car_as_it_was = with_a_wrong_motor;
-    auto on_the_way = cbor::schema::replace_at_path<car, "$.motor.turbo">(with_a_wrong_motor, false);
+    auto on_the_way = cbor::schema::replace_at_path<"$.motor.turbo", car>(with_a_wrong_motor, false);
     CHECK(on_the_way.ec == cbor::errc::incorrect_type);
     CHECK(on_the_way.offset == of_the_motor.offset);
     CHECK(with_a_wrong_motor == the_car_as_it_was);
     // The call does not check the other members: the member before the wrong struct is still overwritten.
-    auto before_the_wrong_one = cbor::schema::replace_at_path<car, "$.id">(with_a_wrong_motor, std::uint16_t{2});
+    auto before_the_wrong_one = cbor::schema::replace_at_path<"$.id", car>(with_a_wrong_motor, std::uint16_t{2});
     CHECK(before_the_wrong_one);
 }
 
@@ -232,7 +232,7 @@ TEST_CASE("replace_at_path throws for a date that is no date and writes nothing"
 {
     std::vector<std::byte> bytes = encoded(a_car);
     const std::vector<std::byte> as_they_were = bytes;
-    CHECK_THROWS_AS(static_cast<void>(cbor::schema::replace_at_path<car, "$.sold">(bytes, year{2021} / month{2} / day{30})),
+    CHECK_THROWS_AS(static_cast<void>(cbor::schema::replace_at_path<"$.sold", car>(bytes, year{2021} / month{2} / day{30})),
                     std::invalid_argument);
     CHECK(bytes == as_they_were);
 }
@@ -242,9 +242,9 @@ TEST_CASE_TEMPLATE("replace_at_path writes into bytes of each byte type", Byte, 
 {
     std::vector<Byte> bytes;
     cbor::schema::encode(bytes, engine{1600, false});
-    auto in_a_vector = cbor::schema::replace_at_path<engine, "$.turbo">(bytes, true);
+    auto in_a_vector = cbor::schema::replace_at_path<"$.turbo", engine>(bytes, true);
     REQUIRE(in_a_vector);
-    auto in_a_span = cbor::schema::replace_at_path<engine, "$.cc">(std::span{bytes}, std::uint32_t{2000});
+    auto in_a_span = cbor::schema::replace_at_path<"$.cc", engine>(std::span{bytes}, std::uint32_t{2000});
     REQUIRE(in_a_span);
     engine read{};
     auto r = cbor::schema::decode(bytes, read);

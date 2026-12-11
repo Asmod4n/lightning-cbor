@@ -68,7 +68,7 @@ std::vector<std::byte> encoded_lot(const lot &from = a_lot)
 template <cbor::path_expression path, class Number> std::vector<Number> numbers_at(const std::vector<std::byte> &encoded)
 {
     std::vector<Number> got;
-    auto r = cbor::schema::at_path<lot, path>(encoded, [&](Number number) { got.push_back(number); });
+    auto r = cbor::schema::at_path<path, lot>(encoded, [&](Number number) { got.push_back(number); });
     REQUIRE(r);
     return got;
 }
@@ -113,7 +113,7 @@ constexpr bool a_walk_gives_each_number_and_a_prefix_at_every_cut()
     const std::array<std::uint32_t, 3> every{11, 22, 33};
     for (std::size_t kept = 0; kept <= encoded.size(); ++kept) {
         std::vector<std::uint32_t> got;
-        auto r = cbor::schema::at_path<rows, "$.all[*].number">(std::span<const std::byte>{encoded}.first(kept),
+        auto r = cbor::schema::at_path<"$.all[*].number", rows>(std::span<const std::byte>{encoded}.first(kept),
                                                                  [&](std::uint32_t number) { got.push_back(number); });
         if (got.size() > every.size() || !std::ranges::equal(got, std::span{every}.first(got.size())))
             return false;
@@ -150,30 +150,30 @@ TEST_CASE("a walk of cbor::schema gives the members of each element of every kin
     CHECK(numbers_at<"$.ids[1:]", std::uint8_t>(encoded) == std::vector<std::uint8_t>{8, 9});
     CHECK(numbers_at<"$.spare[*].diameter", std::uint16_t>(encoded) == std::vector<std::uint16_t>{14, 15});
     std::vector<std::uint16_t> of_the_last_car;
-    auto with_an_index = cbor::schema::at_path<lot, "$.cars[{}].wheels[*].diameter">(
+    auto with_an_index = cbor::schema::at_path<"$.cars[{}].wheels[*].diameter", lot>(
         encoded, [&](std::uint16_t diameter) { of_the_last_car.push_back(diameter); }, -1);
     REQUIRE(with_an_index);
     CHECK(of_the_last_car == std::vector<std::uint16_t>{19, 20, 21});
     std::vector<std::string_view> names;
-    auto of_names = cbor::schema::at_path<lot, "$.names[*]">(encoded, [&](std::string_view name) { names.push_back(name); });
+    auto of_names = cbor::schema::at_path<"$.names[*]", lot>(encoded, [&](std::string_view name) { names.push_back(name); });
     REQUIRE(of_names);
     CHECK(names == std::vector<std::string_view>{"first name", "", "third"});
     std::vector<std::string> makes;
-    auto of_makes = cbor::schema::at_path<lot, "$.cars[*].make">(encoded, [&](std::string_view make) { makes.emplace_back(make); });
+    auto of_makes = cbor::schema::at_path<"$.cars[*].make", lot>(encoded, [&](std::string_view make) { makes.emplace_back(make); });
     REQUIRE(of_makes);
     CHECK(makes == std::vector<std::string>{"alpha", "be", "gamma, the long one", "d"});
     std::vector<car> whole_cars;
-    auto of_cars = cbor::schema::at_path<lot, "$.cars[*]">(encoded, [&](const car &one) { whole_cars.push_back(one); });
+    auto of_cars = cbor::schema::at_path<"$.cars[*]", lot>(encoded, [&](const car &one) { whole_cars.push_back(one); });
     REQUIRE(of_cars);
     // The one object of the leaf is filled again for each item: a car with fewer wheels after one with more
     // holds nothing of the car before it.
     CHECK(whole_cars == a_lot.cars);
     std::vector<car> into_a_vector;
-    auto the_place_of_the_cars = cbor::schema::at_path<lot, "$.cars">(encoded, into_a_vector);
+    auto the_place_of_the_cars = cbor::schema::at_path<"$.cars", lot>(encoded, into_a_vector);
     REQUIRE(the_place_of_the_cars);
     CHECK(of_cars.offset == the_place_of_the_cars.offset);
     std::vector<std::uint32_t> unverified;
-    auto trusted = cbor::schema::unverified_at_path<lot, "$.cars[*].cc">(encoded, [&](std::uint32_t cc) { unverified.push_back(cc); });
+    auto trusted = cbor::schema::unverified_at_path<"$.cars[*].cc", lot>(encoded, [&](std::uint32_t cc) { unverified.push_back(cc); });
     REQUIRE(trusted);
     CHECK(unverified == std::vector<std::uint32_t>{1100, 2200, 3300, 4400});
 }
@@ -187,7 +187,7 @@ TEST_CASE("an element of cbor::schema that does not hold the item gives no call"
     CHECK(numbers_at<"$.cars[*].sizes[1]", std::uint16_t>(encoded) == std::vector<std::uint16_t>{2, 8});
     CHECK(numbers_at<"$.cars[*].wheels[-2].diameter", std::uint16_t>(encoded) == std::vector<std::uint16_t>{16, 20});
     // Before the first selector the element must be there.
-    auto outside = cbor::schema::at_path<lot, "$.cars[{}].sizes[*]">(encoded, [](std::uint16_t) {}, 9);
+    auto outside = cbor::schema::at_path<"$.cars[{}].sizes[*]", lot>(encoded, [](std::uint16_t) {}, 9);
     CHECK(outside.ec == cbor::errc::path_not_found);
 }
 
@@ -198,19 +198,19 @@ TEST_CASE("a wrong head in one element ends the checked walk at its place, after
 {
     std::vector<std::byte> encoded = encoded_lot();
     car third{};
-    auto of_the_third = cbor::schema::at_path<lot, "$.cars[2]">(encoded, third);
+    auto of_the_third = cbor::schema::at_path<"$.cars[2]", lot>(encoded, third);
     REQUIRE(of_the_third);
     const std::vector<std::byte> an_entry = an_entry_with(0);
     const std::size_t size_of_the_head_of_an_entry = 1;
     std::ranges::copy(std::span{an_entry}.first(size_of_the_head_of_an_entry),
                       std::span{encoded}.subspan(of_the_third.offset).begin());
     counts_the_numbers counter;
-    auto r = cbor::schema::at_path<lot, "$.cars[*].cc">(encoded, counter);
+    auto r = cbor::schema::at_path<"$.cars[*].cc", lot>(encoded, counter);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(r.offset == of_the_third.offset);
     CHECK(counter.calls == 2);
     counts_the_numbers trusting;
-    auto trusted = cbor::schema::unverified_at_path<lot, "$.cars[*].cc">(encoded, trusting);
+    auto trusted = cbor::schema::unverified_at_path<"$.cars[*].cc", lot>(encoded, trusting);
     CHECK(trusted);
     CHECK(trusting.calls == 4);
 }
@@ -224,9 +224,9 @@ TEST_CASE("an element that starts where an earlier element started is refused at
     std::vector<std::byte> encoded = encoded_lot(three_cars);
     std::vector<car> cars;
     car one{};
-    auto of_the_cars = cbor::schema::at_path<lot, "$.cars">(encoded, cars);
-    auto of_the_first = cbor::schema::at_path<lot, "$.cars[0]">(encoded, one);
-    auto of_the_second = cbor::schema::at_path<lot, "$.cars[1]">(encoded, one);
+    auto of_the_cars = cbor::schema::at_path<"$.cars", lot>(encoded, cars);
+    auto of_the_first = cbor::schema::at_path<"$.cars[0]", lot>(encoded, one);
+    auto of_the_second = cbor::schema::at_path<"$.cars[1]", lot>(encoded, one);
     REQUIRE(of_the_cars);
     REQUIRE(of_the_first);
     REQUIRE(of_the_second);
@@ -240,19 +240,19 @@ TEST_CASE("an element that starts where an earlier element started is refused at
     std::ranges::copy(an_entry_with(static_cast<std::uint32_t>(of_the_first.offset - of_the_cars.offset)),
                       std::span{encoded}.subspan(place_of_the_second_entry).begin());
     counts_the_numbers counter;
-    auto r = cbor::schema::at_path<lot, "$.cars[*].cc">(encoded, counter);
+    auto r = cbor::schema::at_path<"$.cars[*].cc", lot>(encoded, counter);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(r.offset == place_of_the_second_entry);
     CHECK(counter.calls == 1);
     counts_the_numbers trusting;
-    auto trusted = cbor::schema::unverified_at_path<lot, "$.cars[*].cc">(encoded, trusting);
+    auto trusted = cbor::schema::unverified_at_path<"$.cars[*].cc", lot>(encoded, trusting);
     CHECK(trusted.ec == cbor::errc::incorrect_type);
     CHECK(trusted.offset == place_of_the_second_entry);
     CHECK(trusting.calls == 1);
     // An entry that points past the end of the bytes is the end of the bytes.
     std::ranges::copy(an_entry_with(70000), std::span{encoded}.subspan(place_of_the_second_entry).begin());
     counts_the_numbers past_the_end;
-    auto outside = cbor::schema::at_path<lot, "$.cars[*].cc">(encoded, past_the_end);
+    auto outside = cbor::schema::at_path<"$.cars[*].cc", lot>(encoded, past_the_end);
     CHECK(outside.ec == cbor::errc::unexpected_end);
     CHECK(past_the_end.calls == 1);
 }
@@ -264,10 +264,10 @@ TEST_CASE("a member of an element that starts inside the fixed part of its eleme
     const lot some{{{"a", {}, {}, {}, 11}, {"b", {}, {}, {}, 22}}, {}, {}, {}};
     std::vector<std::byte> encoded = encoded_lot(some);
     car first{};
-    auto of_the_first = cbor::schema::at_path<lot, "$.cars[0]">(encoded, first);
+    auto of_the_first = cbor::schema::at_path<"$.cars[0]", lot>(encoded, first);
     REQUIRE(of_the_first);
     std::string_view make;
-    auto of_the_make = cbor::schema::at_path<lot, "$.cars[0].make">(encoded, make);
+    auto of_the_make = cbor::schema::at_path<"$.cars[0].make", lot>(encoded, make);
     REQUIRE(of_the_make);
     // The offset of the text counts from the first byte of the car. Its entry is the first place in the car
     // that holds the encoding of that offset.
@@ -278,7 +278,7 @@ TEST_CASE("a member of an element that starts inside the fixed part of its eleme
     for (const std::uint32_t offset : {std::uint32_t{0}, std::uint32_t{4}}) {
         std::ranges::copy(an_entry_with(offset), std::span{encoded}.subspan(place_of_the_entry).begin());
         std::size_t calls = 0;
-        auto r = cbor::schema::at_path<lot, "$.cars[*].make">(encoded, [&](std::string_view) { ++calls; });
+        auto r = cbor::schema::at_path<"$.cars[*].make", lot>(encoded, [&](std::string_view) { ++calls; });
         CHECK(r.ec == cbor::errc::incorrect_type);
         CHECK(r.offset == place_of_the_entry);
         CHECK(calls == 0);
@@ -294,9 +294,9 @@ TEST_CASE("an inner array behind the start of the next element makes that next e
     std::vector<std::byte> encoded = encoded_lot(some);
     car value{};
     std::vector<wheel> wheels;
-    auto of_the_first = cbor::schema::at_path<lot, "$.cars[0]">(encoded, value);
-    auto of_its_wheels = cbor::schema::at_path<lot, "$.cars[0].wheels">(encoded, wheels);
-    auto of_the_other_wheels = cbor::schema::at_path<lot, "$.cars[1].wheels">(encoded, wheels);
+    auto of_the_first = cbor::schema::at_path<"$.cars[0]", lot>(encoded, value);
+    auto of_its_wheels = cbor::schema::at_path<"$.cars[0].wheels", lot>(encoded, wheels);
+    auto of_the_other_wheels = cbor::schema::at_path<"$.cars[1].wheels", lot>(encoded, wheels);
     REQUIRE(of_the_first);
     REQUIRE(of_its_wheels);
     REQUIRE(of_the_other_wheels);
@@ -307,7 +307,7 @@ TEST_CASE("an inner array behind the start of the next element makes that next e
     std::ranges::copy(an_entry_with(static_cast<std::uint32_t>(of_the_other_wheels.offset - of_the_first.offset)),
                       std::span{encoded}.subspan(place_of_the_entry).begin());
     std::vector<std::uint16_t> got;
-    auto r = cbor::schema::at_path<lot, "$.cars[*].wheels[*].diameter">(encoded, [&](std::uint16_t diameter) { got.push_back(diameter); });
+    auto r = cbor::schema::at_path<"$.cars[*].wheels[*].diameter", lot>(encoded, [&](std::uint16_t diameter) { got.push_back(diameter); });
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(got == std::vector<std::uint16_t>{2, 3});
 }
@@ -320,19 +320,19 @@ TEST_CASE("a count of the greatest uint32 ends the unverified walk with an error
     const lot some{{{"a", {}, {7, 8}, {}, 11}, {"b", {}, {}, {}, 22}}, {}, {}, {}};
     std::vector<std::byte> encoded = encoded_lot(some);
     std::vector<car> cars;
-    auto of_the_cars = cbor::schema::at_path<lot, "$.cars">(encoded, cars);
+    auto of_the_cars = cbor::schema::at_path<"$.cars", lot>(encoded, cars);
     REQUIRE(of_the_cars);
     const std::size_t size_of_the_first_head_of_an_array_of_dynamic_elements = 1;
     const std::size_t place_of_the_count = of_the_cars.offset + size_of_the_first_head_of_an_array_of_dynamic_elements;
     std::ranges::copy(an_entry_with(std::numeric_limits<std::uint32_t>::max()),
                       std::span{encoded}.subspan(place_of_the_count).begin());
     std::size_t calls = 0;
-    auto r = cbor::schema::unverified_at_path<lot, "$.cars[*].cc">(encoded, [&](std::uint32_t) { ++calls; });
+    auto r = cbor::schema::unverified_at_path<"$.cars[*].cc", lot>(encoded, [&](std::uint32_t) { ++calls; });
     CHECK_FALSE(r);
-    auto from_the_end = cbor::schema::unverified_at_path<lot, "$.cars[-1:].sizes[*]">(encoded, [&](std::uint16_t) { ++calls; });
+    auto from_the_end = cbor::schema::unverified_at_path<"$.cars[-1:].sizes[*]", lot>(encoded, [&](std::uint16_t) { ++calls; });
     CHECK_FALSE(from_the_end);
     // The checked walk refuses the head of the count.
-    auto checked = cbor::schema::at_path<lot, "$.cars[*].cc">(encoded, [&](std::uint32_t) { ++calls; });
+    auto checked = cbor::schema::at_path<"$.cars[*].cc", lot>(encoded, [&](std::uint32_t) { ++calls; });
     CHECK(checked.ec == cbor::errc::incorrect_type);
     CHECK(checked.offset == of_the_cars.offset);
 }
@@ -346,7 +346,7 @@ TEST_CASE("an exception of the function leaves the walk of cbor::schema")
         if (++calls == 2)
             throw std::runtime_error("from the function");
     };
-    CHECK_THROWS_AS(static_cast<void>(cbor::schema::at_path<lot, "$.cars[*].cc">(encoded, throws_at_the_second)),
+    CHECK_THROWS_AS(static_cast<void>(cbor::schema::at_path<"$.cars[*].cc", lot>(encoded, throws_at_the_second)),
                     std::runtime_error);
     CHECK(calls == 2);
 }

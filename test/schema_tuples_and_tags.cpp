@@ -39,9 +39,9 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
                                                        9});
     cbor::schema::encode(with_empty_containers, holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
     std::uint16_t last = 0, last_trusted = 0, last_behind_empty = 0;
-    auto r1 = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(encoded, last);
-    auto r2 = cbor::schema::unverified_at_path<holds_a_tuple_with_every_kind, "$.all[-1]">(encoded, last_trusted);
-    auto r3 = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(with_empty_containers, last_behind_empty);
+    auto r1 = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(encoded, last);
+    auto r2 = cbor::schema::unverified_at_path<"$.all[-1]", holds_a_tuple_with_every_kind>(encoded, last_trusted);
+    auto r3 = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(with_empty_containers, last_behind_empty);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -52,7 +52,7 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
     // Every cut of the bytes before the last element must end the read with no read outside of them.
     for (std::size_t kept = 0; kept + 4 < encoded.size(); ++kept) {
         std::uint16_t cut = 7;
-        auto r = cbor::schema::at_path<holds_a_tuple_with_every_kind, "$.all[8]">(std::span{encoded}.first(kept), cut);
+        auto r = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(std::span{encoded}.first(kept), cut);
         CHECK_FALSE(r);
         CHECK(cut == 0);
     }
@@ -185,9 +185,9 @@ TEST_CASE("an index of the run time outside of its container is path_not_found i
         CAPTURE(outside);
         std::uint16_t number = 7;
         std::int32_t of_the_array = 7;
-        auto r1 = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, outside);
-        auto r2 = cbor::schema::unverified_at_path<root, "$.numbers[{}]">(encoded, number, outside);
-        auto r3 = cbor::schema::at_path<root, "$.three[{}]">(encoded, of_the_array, outside);
+        auto r1 = cbor::schema::at_path<"$.numbers[{}]", root>(encoded, number, outside);
+        auto r2 = cbor::schema::unverified_at_path<"$.numbers[{}]", root>(encoded, number, outside);
+        auto r3 = cbor::schema::at_path<"$.three[{}]", root>(encoded, of_the_array, outside);
         CHECK_FALSE(r1);
         CHECK_FALSE(r2);
         CHECK_FALSE(r3);
@@ -198,20 +198,20 @@ TEST_CASE("an index of the run time outside of its container is path_not_found i
         CHECK(of_the_array == 0);
     }
     std::uint32_t cc = 7;
-    auto greatest = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(encoded, cc, std::numeric_limits<std::uint64_t>::max());
+    auto greatest = cbor::schema::at_path<"$.cars[{}].motor.cc", root>(encoded, cc, std::numeric_limits<std::uint64_t>::max());
     CHECK_FALSE(greatest);
     CHECK(greatest.ec == cbor::errc::path_not_found);
     for (const int index : {0, -1}) {
-        auto of_nothing = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(empty, cc, index);
+        auto of_nothing = cbor::schema::at_path<"$.cars[{}].motor.cc", root>(empty, cc, index);
         CHECK_FALSE(of_nothing);
         CHECK(of_nothing.ec == cbor::errc::path_not_found);
     }
     // The last and the first element, counted from the end.
     std::uint16_t number = 0;
-    auto last = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, -1);
+    auto last = cbor::schema::at_path<"$.numbers[{}]", root>(encoded, number, -1);
     CHECK(last);
     CHECK(number == 40);
-    auto first = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, -4);
+    auto first = cbor::schema::at_path<"$.numbers[{}]", root>(encoded, number, -4);
     CHECK(first);
     CHECK(number == 10);
 }
@@ -309,7 +309,7 @@ TEST_CASE("a half-precision number comes back with its bits")
     // bytes, a head of one byte and four bytes), a uint8 of two bytes, the entry and an empty typed array.
     CHECK(encoded.size() == size_of_the_tag_head + 1 + 3 + (2 + 1 + 4) + 2 + size_of_a_count + (2 + size_of_a_count));
     std::float16_t second{};
-    auto by_path = cbor::schema::at_path<holds_half_precision, "$.two[{}]">(encoded, second, 1);
+    auto by_path = cbor::schema::at_path<"$.two[{}]", holds_half_precision>(encoded, second, 1);
     CHECK(by_path);
     CHECK(second == 0.0F16);
 }

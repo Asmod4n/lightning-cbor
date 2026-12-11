@@ -39,7 +39,7 @@ TEST_CASE("a view of bytes as a member points into the bytes of the input")
     CHECK(std::to_address(value.viewed.end()) <= std::to_address(encoded.end()));
 
     std::span<const std::byte> by_path;
-    auto p = cbor::schema::at_path<holds_byte_strings, "$.copied">(encoded, by_path);
+    auto p = cbor::schema::at_path<"$.copied", holds_byte_strings>(encoded, by_path);
     CHECK(p);
     CHECK(std::ranges::equal(by_path, bytes));
 }
@@ -99,7 +99,7 @@ TEST_CASE("an enumeration takes every value of its underlying type, and refuses 
     CHECK(value.paints == std::vector<color>{color::green, static_cast<color>(200)});
 
     color paint{};
-    auto by_path = cbor::schema::at_path<holds_enumerations, "$.paints[0]">(encoded, paint);
+    auto by_path = cbor::schema::at_path<"$.paints[0]", holds_enumerations>(encoded, paint);
     CHECK(by_path);
     CHECK(paint == color::green);
 
@@ -353,9 +353,9 @@ TEST_CASE("a struct of byte strings of fixed size has one size for every value, 
 
     std::array<std::byte, 64> signature{}, signature_trusted{};
     std::array<std::byte, 24> after{};
-    auto r1 = cbor::schema::at_path<holds_byte_strings_of_fixed_size, "$.signature">(second, signature);
-    auto r2 = cbor::schema::unverified_at_path<holds_byte_strings_of_fixed_size, "$.signature">(second, signature_trusted);
-    auto r3 = cbor::schema::at_path<holds_byte_strings_of_fixed_size, "$.after">(second, after);
+    auto r1 = cbor::schema::at_path<"$.signature", holds_byte_strings_of_fixed_size>(second, signature);
+    auto r2 = cbor::schema::unverified_at_path<"$.signature", holds_byte_strings_of_fixed_size>(second, signature_trusted);
+    auto r3 = cbor::schema::at_path<"$.after", holds_byte_strings_of_fixed_size>(second, after);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -394,7 +394,7 @@ TEST_CASE("replace_at_path overwrites a byte string of fixed size and no other b
     cbor::schema::encode(bytes, a_key_and_a_signature(0));
     holds_byte_strings_of_fixed_size wanted = a_key_and_a_signature(0);
     wanted.signature = bytes_from<64>(90);
-    auto r = cbor::schema::replace_at_path<holds_byte_strings_of_fixed_size, "$.signature">(bytes, bytes_from<64>(90));
+    auto r = cbor::schema::replace_at_path<"$.signature", holds_byte_strings_of_fixed_size>(bytes, bytes_from<64>(90));
     CHECK(r);
     std::vector<std::byte> expected;
     cbor::schema::encode(expected, wanted);
@@ -444,9 +444,9 @@ TEST_CASE("a path reads one byte string of fixed size out of a sequence")
     cbor::schema::encode(first, in_a_vector);
     cbor::schema::encode(second, in_an_array);
     std::array<std::byte, 4> key{}, last{}, middle{};
-    auto r1 = cbor::schema::at_path<holds_keys_in_a_vector, "$.keys[1]">(first, key);
-    auto r2 = cbor::schema::at_path<holds_keys_in_a_vector, "$.keys[-1]">(first, last);
-    auto r3 = cbor::schema::at_path<holds_keys_in_an_array, "$.keys[1]">(second, middle);
+    auto r1 = cbor::schema::at_path<"$.keys[1]", holds_keys_in_a_vector>(first, key);
+    auto r2 = cbor::schema::at_path<"$.keys[-1]", holds_keys_in_a_vector>(first, last);
+    auto r3 = cbor::schema::at_path<"$.keys[1]", holds_keys_in_an_array>(second, middle);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);

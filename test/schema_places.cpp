@@ -187,21 +187,21 @@ TEST_CASE("the offset of a path read is the place of the member")
     };
 
     std::uint16_t first = 0, again16 = 0;
-    auto a = cbor::schema::at_path<numbers_and_structs, "$.first">(encoded, first);
+    auto a = cbor::schema::at_path<"$.first", numbers_and_structs>(encoded, first);
     REQUIRE(a);
     auto a_again = the_item_at(a.offset, again16);
     CHECK(a_again);
     CHECK(again16 == 513);
 
     std::uint32_t last = 0, again32 = 0;
-    auto b = cbor::schema::unverified_at_path<numbers_and_structs, "$.last">(encoded, last);
+    auto b = cbor::schema::unverified_at_path<"$.last", numbers_and_structs>(encoded, last);
     REQUIRE(b);
     auto b_again = the_item_at(b.offset, again32);
     CHECK(b_again);
     CHECK(again32 == 4000000000U);
 
     std::uint32_t inside = 0;
-    auto c = cbor::schema::at_path<numbers_and_structs, "$.structs[{}].number">(encoded, inside, 1);
+    auto c = cbor::schema::at_path<"$.structs[{}].number", numbers_and_structs>(encoded, inside, 1);
     REQUIRE(c);
     again32 = 0;
     auto c_again = the_item_at(c.offset, again32);
@@ -215,15 +215,15 @@ TEST_CASE("the offset of a path read is the place of the member")
                                           (std::to_integer<unsigned>(bytes[1]) << 8U));
     };
     std::uint16_t number = 0;
-    auto d = cbor::schema::at_path<numbers_and_structs, "$.numbers[2]">(encoded, number);
+    auto d = cbor::schema::at_path<"$.numbers[2]", numbers_and_structs>(encoded, number);
     REQUIRE(d);
     CHECK(number == 1286);
     CHECK(the_number_in_little_endian_at(d.offset) == 1286);
-    auto e = cbor::schema::at_path<numbers_and_structs, "$.numbers[{}]">(encoded, number, -2);
+    auto e = cbor::schema::at_path<"$.numbers[{}]", numbers_and_structs>(encoded, number, -2);
     REQUIRE(e);
     CHECK(number == 772);
     CHECK(the_number_in_little_endian_at(e.offset) == 772);
-    auto f = cbor::schema::unverified_at_path<numbers_and_structs, "$.numbers[{}]">(encoded, number, 0);
+    auto f = cbor::schema::unverified_at_path<"$.numbers[{}]", numbers_and_structs>(encoded, number, 0);
     REQUIRE(f);
     CHECK(the_number_in_little_endian_at(f.offset) == 258);
 
@@ -234,11 +234,11 @@ TEST_CASE("the offset of a path read is the place of the member")
         return found;
     };
     std::uint32_t fixed_number = 0;
-    auto g = cbor::schema::at_path<numbers_and_structs, "$.fixed_numbers[{}]">(encoded, fixed_number, 2);
+    auto g = cbor::schema::at_path<"$.fixed_numbers[{}]", numbers_and_structs>(encoded, fixed_number, 2);
     REQUIRE(g);
     CHECK(fixed_number == 9);
     CHECK(the_uint32_in_little_endian_at(g.offset) == 9);
-    auto h = cbor::schema::at_path<numbers_and_structs, "$.fixed_numbers[0]">(encoded, fixed_number);
+    auto h = cbor::schema::at_path<"$.fixed_numbers[0]", numbers_and_structs>(encoded, fixed_number);
     REQUIRE(h);
     CHECK(the_uint32_in_little_endian_at(h.offset) == 7);
 }
@@ -386,8 +386,8 @@ TEST_CASE("an index at each border of its array is read, and one behind each bor
              {0, 70000}, {1, 70001}, {-1, 70001}, {-2, 70000}}) {
         CAPTURE(index);
         std::uint32_t number = 0, unverified = 0;
-        auto a = cbor::schema::at_path<numbers_and_structs, "$.structs[{}].number">(encoded, number, index);
-        auto b = cbor::schema::unverified_at_path<numbers_and_structs, "$.structs[{}].number">(encoded, unverified, index);
+        auto a = cbor::schema::at_path<"$.structs[{}].number", numbers_and_structs>(encoded, number, index);
+        auto b = cbor::schema::unverified_at_path<"$.structs[{}].number", numbers_and_structs>(encoded, unverified, index);
         CHECK(a);
         CHECK(b);
         CHECK(number == expected);
@@ -397,8 +397,8 @@ TEST_CASE("an index at each border of its array is read, and one behind each bor
                                        std::numeric_limits<std::int64_t>::min()}) {
         CAPTURE(outside);
         std::uint32_t number = 9, unverified = 9;
-        auto a = cbor::schema::at_path<numbers_and_structs, "$.structs[{}].number">(encoded, number, outside);
-        auto b = cbor::schema::unverified_at_path<numbers_and_structs, "$.structs[{}].number">(encoded, unverified, outside);
+        auto a = cbor::schema::at_path<"$.structs[{}].number", numbers_and_structs>(encoded, number, outside);
+        auto b = cbor::schema::unverified_at_path<"$.structs[{}].number", numbers_and_structs>(encoded, unverified, outside);
         CHECK_FALSE(a);
         CHECK_FALSE(b);
         CHECK(a.ec == cbor::errc::path_not_found);
@@ -408,10 +408,10 @@ TEST_CASE("an index at each border of its array is read, and one behind each bor
     }
     // An unsigned index: the count itself is one behind the end.
     std::uint32_t number = 9;
-    auto last = cbor::schema::at_path<numbers_and_structs, "$.structs[{}].number">(encoded, number, std::size_t{1});
+    auto last = cbor::schema::at_path<"$.structs[{}].number", numbers_and_structs>(encoded, number, std::size_t{1});
     CHECK(last);
     CHECK(number == 70001);
-    auto behind = cbor::schema::at_path<numbers_and_structs, "$.structs[{}].number">(encoded, number, std::size_t{2});
+    auto behind = cbor::schema::at_path<"$.structs[{}].number", numbers_and_structs>(encoded, number, std::size_t{2});
     CHECK_FALSE(behind);
     CHECK(behind.ec == cbor::errc::path_not_found);
 
@@ -472,14 +472,14 @@ TEST_CASE("an entry of the jump table with another head is refused at the entry 
     CHECK(whole.offset == place_of_the_entry);
 
     std::string text = "kept";
-    auto by_path = cbor::schema::at_path<two_texts_and_a_number, "$.second">(encoded, text);
+    auto by_path = cbor::schema::at_path<"$.second", two_texts_and_a_number>(encoded, text);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::incorrect_type);
     CHECK(by_path.offset == place_of_the_entry);
     CHECK(text.empty());
 
     // The unverified mode reads the offset behind the head and does not compare the head.
-    auto unverified = cbor::schema::unverified_at_path<two_texts_and_a_number, "$.second">(encoded, text);
+    auto unverified = cbor::schema::unverified_at_path<"$.second", two_texts_and_a_number>(encoded, text);
     CHECK(unverified);
     CHECK(text == "y");
 }
@@ -496,12 +496,12 @@ TEST_CASE("an entry of the table of an array with another head is refused at the
     encoded[place_of_the_entry] = encoded.front();
 
     std::string text = "kept";
-    auto by_path = cbor::schema::at_path<texts, "$.inside[1]">(encoded, text);
+    auto by_path = cbor::schema::at_path<"$.inside[1]", texts>(encoded, text);
     CHECK_FALSE(by_path);
     CHECK(by_path.ec == cbor::errc::incorrect_type);
     CHECK(by_path.offset == place_of_the_entry);
     CHECK(text.empty());
-    auto unverified = cbor::schema::unverified_at_path<texts, "$.inside[1]">(encoded, text);
+    auto unverified = cbor::schema::unverified_at_path<"$.inside[1]", texts>(encoded, text);
     CHECK(unverified);
     CHECK(text == "y");
 }

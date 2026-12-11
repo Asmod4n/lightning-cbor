@@ -15,8 +15,8 @@ CBOR_DEFINE_TYPE(named, 3401);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<named, "$.name">(encoded, std::string{"x"});
+    return cbor::schema::replace_at_path<"$.name", named>(encoded, std::string{"x"});
 #else
-    return cbor::schema::replace_at_path<named, "$.number">(encoded, std::uint32_t{1});
+    return cbor::schema::replace_at_path<"$.number", named>(encoded, std::uint32_t{1});
 #endif
 }

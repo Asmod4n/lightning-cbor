@@ -14,8 +14,8 @@ CBOR_DEFINE_TYPE(row, 3401);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<row, "$.numbers[1]">(encoded, std::uint16_t{1});
+    return cbor::schema::replace_at_path<"$.numbers[1]", row>(encoded, std::uint16_t{1});
 #else
-    return cbor::schema::replace_at_path<row, "$.numbers">(encoded, std::array<std::uint16_t, 3>{1, 2, 3});
+    return cbor::schema::replace_at_path<"$.numbers", row>(encoded, std::array<std::uint16_t, 3>{1, 2, 3});
 #endif
 }

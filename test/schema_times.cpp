@@ -202,20 +202,20 @@ TEST_CASE("a path of cbor::schema reads and replaces a time, and a walk gives ea
     CHECK(back == value);
 
     time_of<milliseconds> coarse{};
-    REQUIRE(cbor::schema::at_path<times, "$.coarse">(bytes, coarse));
+    REQUIRE(cbor::schema::at_path<"$.coarse", times>(bytes, coarse));
     CHECK(coarse == value.coarse);
     seconds whole{};
-    REQUIRE(cbor::schema::unverified_at_path<times, "$.whole">(bytes, whole));
+    REQUIRE(cbor::schema::unverified_at_path<"$.whole", times>(bytes, whole));
     CHECK(whole == value.whole);
     time_of<microseconds> second_stamp{};
-    REQUIRE(cbor::schema::at_path<times, "$.stamps[1]">(bytes, second_stamp));
+    REQUIRE(cbor::schema::at_path<"$.stamps[1]", times>(bytes, second_stamp));
     CHECK(second_stamp == value.stamps.back());
     std::vector<time_of<microseconds>> walked;
-    REQUIRE(cbor::schema::at_path<times, "$.stamps[*]">(bytes, [&](const time_of<microseconds> &one) { walked.push_back(one); }));
+    REQUIRE(cbor::schema::at_path<"$.stamps[*]", times>(bytes, [&](const time_of<microseconds> &one) { walked.push_back(one); }));
     CHECK(walked == value.stamps);
 
     const microseconds another_lap{7};
-    REQUIRE(cbor::schema::replace_at_path<times, "$.lap">(bytes, another_lap));
+    REQUIRE(cbor::schema::replace_at_path<"$.lap", times>(bytes, another_lap));
     REQUIRE(cbor::schema::decode(bytes, back));
     CHECK(back.lap == another_lap);
     CHECK(back.fine == value.fine);

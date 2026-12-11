@@ -260,14 +260,14 @@ template <class Read> void read_one_member_of_each_record(benchmark::State &stat
 void schema_one_field_by_path(benchmark::State &state)
 {
     read_one_member_of_each_record(state, [](std::span<const std::byte> from, std::uint32_t &count) {
-        auto r = cbor::schema::at_path<record, "$.count">(from, count);
+        auto r = cbor::schema::at_path<"$.count", record>(from, count);
         return static_cast<bool>(r);
     });
 }
 void schema_unverified_one_field_by_path(benchmark::State &state)
 {
     read_one_member_of_each_record(state, [](std::span<const std::byte> from, std::uint32_t &count) {
-        auto r = cbor::schema::unverified_at_path<record, "$.count">(from, count);
+        auto r = cbor::schema::unverified_at_path<"$.count", record>(from, count);
         return static_cast<bool>(r);
     });
 }
@@ -318,7 +318,7 @@ template <class Walk> void walk_each_message(benchmark::State &state, Walk walk)
 void schema_vector_walk(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
-        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*]">(message, [](const record &row) {
+        auto r = cbor::schema::at_path<"$.records[*]", records_in_one_message>(message, [](const record &row) {
             record value = row;
             benchmark::DoNotOptimize(value);
         });
@@ -328,7 +328,7 @@ void schema_vector_walk(benchmark::State &state)
 void schema_vector_unverified_walk(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
-        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [](const record &row) {
+        auto r = cbor::schema::unverified_at_path<"$.records[*]", records_in_one_message>(message, [](const record &row) {
             record value = row;
             benchmark::DoNotOptimize(value);
         });
@@ -339,7 +339,7 @@ void schema_vector_unverified_walk(benchmark::State &state)
 void schema_vector_unverified_walk_by_value(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
-        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [](record row) {
+        auto r = cbor::schema::unverified_at_path<"$.records[*]", records_in_one_message>(message, [](record row) {
             benchmark::DoNotOptimize(row);
         });
         return static_cast<bool>(r);
@@ -348,7 +348,7 @@ void schema_vector_unverified_walk_by_value(benchmark::State &state)
 void schema_vector_walk_by_value(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
-        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*]">(message, [](record row) {
+        auto r = cbor::schema::at_path<"$.records[*]", records_in_one_message>(message, [](record row) {
             benchmark::DoNotOptimize(row);
         });
         return static_cast<bool>(r);
@@ -358,7 +358,7 @@ void schema_vector_walk_by_value(benchmark::State &state)
 void schema_vector_unverified_walk_with_no_copy(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
-        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(
+        auto r = cbor::schema::unverified_at_path<"$.records[*]", records_in_one_message>(
             message, [](const record &row) {
                 const record *given = &row;
                 benchmark::DoNotOptimize(given);
@@ -371,7 +371,7 @@ void schema_vector_unverified_walk_member_by_member(benchmark::State &state)
 {
     record value{};
     walk_each_message(state, [&](std::span<const std::byte> message) {
-        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*]">(message, [&](const record &row) {
+        auto r = cbor::schema::unverified_at_path<"$.records[*]", records_in_one_message>(message, [&](const record &row) {
             value.id = row.id;
             value.price = row.price;
             value.ok = row.ok;
@@ -387,7 +387,7 @@ void schema_vector_walk_one_field(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
         std::uint64_t sum = 0;
-        auto r = cbor::schema::at_path<records_in_one_message, "$.records[*].count">(message, [&](std::uint32_t count) { sum += count; });
+        auto r = cbor::schema::at_path<"$.records[*].count", records_in_one_message>(message, [&](std::uint32_t count) { sum += count; });
         benchmark::DoNotOptimize(sum);
         return static_cast<bool>(r);
     });
@@ -396,7 +396,7 @@ void schema_vector_unverified_walk_one_field(benchmark::State &state)
 {
     walk_each_message(state, [](std::span<const std::byte> message) {
         std::uint64_t sum = 0;
-        auto r = cbor::schema::unverified_at_path<records_in_one_message, "$.records[*].count">(message, [&](std::uint32_t count) { sum += count; });
+        auto r = cbor::schema::unverified_at_path<"$.records[*].count", records_in_one_message>(message, [&](std::uint32_t count) { sum += count; });
         benchmark::DoNotOptimize(sum);
         return static_cast<bool>(r);
     });

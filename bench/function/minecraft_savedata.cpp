@@ -371,7 +371,7 @@ void read_one_member_of_three_players(benchmark::State &state, First first, Midd
 template <cbor::path_expression path, class V> std::uint64_t the_member_at(const std::vector<std::byte> &copy)
 {
     V value{};
-    auto r = cbor::schema::at_path<Players, path>(copy, value);
+    auto r = cbor::schema::at_path<path, Players>(copy, value);
     if (!r) [[unlikely]]
         throw std::logic_error("bench: a message was refused");
     return static_cast<std::uint64_t>(value);
@@ -391,7 +391,7 @@ void read_one_member_of_three_players_by_argument(benchmark::State &state, Expec
         for (const std::vector<std::byte> &copy : all) {
             for (const std::size_t index : indices) {
                 V value{};
-                auto r = cbor::schema::at_path<Players, path>(copy, value, index);
+                auto r = cbor::schema::at_path<path, Players>(copy, value, index);
                 if (!r) [[unlikely]]
                     throw std::logic_error("bench: a message was refused");
                 sum += static_cast<std::uint64_t>(value);

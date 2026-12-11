@@ -14,9 +14,9 @@ std::uint32_t use(const std::vector<std::byte> &encoded)
 {
     std::uint32_t number = 0;
 #ifdef WRONG_USE
-    auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, number);
+    auto r = cbor::schema::at_path<"$.numbers[*]", row>(encoded, number);
 #else
-    auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, [&](std::uint32_t one) { number += one; });
+    auto r = cbor::schema::at_path<"$.numbers[*]", row>(encoded, [&](std::uint32_t one) { number += one; });
 #endif
     return r ? number : 0;
 }

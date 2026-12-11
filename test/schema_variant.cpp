@@ -135,23 +135,23 @@ TEST_CASE("a variant of structs in cbor::schema is the item of its alternative a
     const std::vector<std::byte> with_the_struct = encoded(only_a_point{point{5, 6}});
     shape in_the_variant;
     point in_the_struct{};
-    auto of_the_variant = cbor::schema::at_path<only_a_shape, "$.either">(with_the_variant, in_the_variant);
-    auto of_the_struct = cbor::schema::at_path<only_a_point, "$.either">(with_the_struct, in_the_struct);
+    auto of_the_variant = cbor::schema::at_path<"$.either", only_a_shape>(with_the_variant, in_the_variant);
+    auto of_the_struct = cbor::schema::at_path<"$.either", only_a_point>(with_the_struct, in_the_struct);
     REQUIRE(of_the_variant);
     REQUIRE(of_the_struct);
     CHECK(std::ranges::equal(std::span{with_the_variant}.subspan(of_the_variant.offset),
                              std::span{with_the_struct}.subspan(of_the_struct.offset)));
     // A path reads the variant as its value.
     shape one;
-    auto by_path = cbor::schema::at_path<holder, "$.one">(bytes, one);
+    auto by_path = cbor::schema::at_path<"$.one", holder>(bytes, one);
     REQUIRE(by_path);
     CHECK(one == a_holder.one);
     shape third;
-    auto by_index = cbor::schema::at_path<holder, "$.many[2]">(bytes, third);
+    auto by_index = cbor::schema::at_path<"$.many[2]", holder>(bytes, third);
     REQUIRE(by_index);
     CHECK(third == shape{far{9}});
     std::uint8_t after = 0;
-    auto behind_the_variants = cbor::schema::at_path<holder, "$.after">(bytes, after);
+    auto behind_the_variants = cbor::schema::at_path<"$.after", holder>(bytes, after);
     REQUIRE(behind_the_variants);
     CHECK(after == 2);
 }
@@ -174,7 +174,7 @@ TEST_CASE("a tag that no alternative has is refused at its place by both modes")
 {
     const std::vector<std::byte> bytes = encoded(only_a_shape{code{7}});
     shape the_item;
-    auto of_the_item = cbor::schema::at_path<only_a_shape, "$.either">(bytes, the_item);
+    auto of_the_item = cbor::schema::at_path<"$.either", only_a_shape>(bytes, the_item);
     REQUIRE(of_the_item);
     with_two read{};
     auto r = cbor::schema::decode(bytes, read);

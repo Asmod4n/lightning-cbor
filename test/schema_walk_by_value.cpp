@@ -112,8 +112,8 @@ template <cbor::path_expression path, bool is_checked> outcome of_a_walk_by_valu
 {
     outcome found{};
     const auto take = [&](reading item) { found.items.push_back(bytes_of(item)); };
-    auto r = is_checked ? cbor::schema::at_path<holds_readings, path>(encoded, take)
-                        : cbor::schema::unverified_at_path<holds_readings, path>(encoded, take);
+    auto r = is_checked ? cbor::schema::at_path<path, holds_readings>(encoded, take)
+                        : cbor::schema::unverified_at_path<path, holds_readings>(encoded, take);
     found.ec = r.ec;
     found.offset = r.offset;
     return found;
@@ -123,8 +123,8 @@ template <cbor::path_expression path, bool is_checked> outcome of_a_walk_by_refe
 {
     outcome found{};
     const auto take = [&](const reading &item) { found.items.push_back(bytes_of(item)); };
-    auto r = is_checked ? cbor::schema::at_path<holds_readings, path>(encoded, take)
-                        : cbor::schema::unverified_at_path<holds_readings, path>(encoded, take);
+    auto r = is_checked ? cbor::schema::at_path<path, holds_readings>(encoded, take)
+                        : cbor::schema::unverified_at_path<path, holds_readings>(encoded, take);
     found.ec = r.ec;
     found.offset = r.offset;
     return found;
@@ -198,20 +198,20 @@ TEST_CASE("a walk by value gives each item also for a struct outside the case an
     cbor::schema::encode(encoded, value);
 
     std::vector<small> smalls;
-    auto a = cbor::schema::at_path<holds_the_others, "$.smalls[*]">(encoded, [&](small item) { smalls.push_back(item); });
+    auto a = cbor::schema::at_path<"$.smalls[*]", holds_the_others>(encoded, [&](small item) { smalls.push_back(item); });
     CHECK(a);
     CHECK(smalls == value.smalls);
 
     std::vector<named> nameds;
-    auto b = cbor::schema::at_path<holds_the_others, "$.nameds[*]">(encoded, [&](named item) { nameds.push_back(item); });
+    auto b = cbor::schema::at_path<"$.nameds[*]", holds_the_others>(encoded, [&](named item) { nameds.push_back(item); });
     CHECK(b);
     CHECK(nameds == value.nameds);
 
     std::vector<of_eight_words> by_value, by_a_generic_function, trusted;
-    auto c = cbor::schema::at_path<holds_the_others, "$.wides[*]">(encoded, [&](of_eight_words item) { by_value.push_back(item); });
-    auto d = cbor::schema::at_path<holds_the_others, "$.wides[*]">(
+    auto c = cbor::schema::at_path<"$.wides[*]", holds_the_others>(encoded, [&](of_eight_words item) { by_value.push_back(item); });
+    auto d = cbor::schema::at_path<"$.wides[*]", holds_the_others>(
         encoded, [&](const auto &item) { by_a_generic_function.push_back(item); });
-    auto e = cbor::schema::unverified_at_path<holds_the_others, "$.wides[*]">(
+    auto e = cbor::schema::unverified_at_path<"$.wides[*]", holds_the_others>(
         encoded, [&](of_eight_words item) { trusted.push_back(item); });
     CHECK(c);
     CHECK(d);
@@ -221,7 +221,7 @@ TEST_CASE("a walk by value gives each item also for a struct outside the case an
     CHECK(trusted == value.wides);
 
     calls_of_the_function = 0;
-    auto f = cbor::schema::at_path<holds_the_others, "$.wides[*]">(encoded, count_a_wide_item);
+    auto f = cbor::schema::at_path<"$.wides[*]", holds_the_others>(encoded, count_a_wide_item);
     CHECK(f);
     CHECK(calls_of_the_function == value.wides.size());
 }

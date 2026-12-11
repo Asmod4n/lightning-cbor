@@ -17,13 +17,13 @@ bool use(const std::vector<std::byte> &encoded)
 #ifdef WRONG_USE
     std::span<const std::byte> viewed;
     std::array<std::byte, 9> longer{};
-    auto r = cbor::schema::at_path<key_holder, "$.key">(encoded, viewed);
-    auto s = cbor::schema::at_path<key_holder, "$.key">(encoded, longer);
+    auto r = cbor::schema::at_path<"$.key", key_holder>(encoded, viewed);
+    auto s = cbor::schema::at_path<"$.key", key_holder>(encoded, longer);
 #else
     std::array<std::byte, 8> viewed{};
     std::array<std::byte, 8> longer{};
-    auto r = cbor::schema::at_path<key_holder, "$.key">(encoded, viewed);
-    auto s = cbor::schema::at_path<key_holder, "$.key">(encoded, longer);
+    auto r = cbor::schema::at_path<"$.key", key_holder>(encoded, viewed);
+    auto s = cbor::schema::at_path<"$.key", key_holder>(encoded, longer);
 #endif
     return !r && !s;
 }

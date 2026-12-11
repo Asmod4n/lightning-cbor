@@ -16,5 +16,5 @@ cbor::decode_result use(const std::vector<std::byte> &encoded)
 cbor::decode_result use(std::vector<std::byte> &encoded)
 #endif
 {
-    return cbor::schema::replace_at_path<engine, "$.cc">(encoded, std::uint32_t{1});
+    return cbor::schema::replace_at_path<"$.cc", engine>(encoded, std::uint32_t{1});
 }

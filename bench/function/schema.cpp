@@ -138,12 +138,12 @@ template <std::size_t Members> void change_members(benchmark::State &state)
             const std::uint32_t id = count * step_of_the_id;
             const std::uint16_t kind = static_cast<std::uint16_t>(count % kinds);
 #if defined(ARM_REPLACE)
-            auto r = cbor::schema::replace_at_path<record, "$.count">(one, count);
+            auto r = cbor::schema::replace_at_path<"$.count", record>(one, count);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a record was refused");
             if constexpr (three) {
-                auto of_the_id = cbor::schema::replace_at_path<record, "$.id">(one, id);
-                auto of_the_kind = cbor::schema::replace_at_path<record, "$.kind">(one, kind);
+                auto of_the_id = cbor::schema::replace_at_path<"$.id", record>(one, id);
+                auto of_the_kind = cbor::schema::replace_at_path<"$.kind", record>(one, kind);
                 if (!of_the_id || !of_the_kind) [[unlikely]]
                     throw std::logic_error("bench: a record was refused");
             }

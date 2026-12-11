@@ -15,9 +15,9 @@ CBOR_DEFINE_TYPE(record, 2001);
 bool use(const std::vector<std::byte> &encoded, std::uint16_t &value)
 {
 #ifdef WRONG_USE
-    auto r = cbor::schema::at_path<record, "$.both[{}]">(encoded, value, 1);
+    auto r = cbor::schema::at_path<"$.both[{}]", record>(encoded, value, 1);
 #else
-    auto r = cbor::schema::at_path<record, "$.both[1]">(encoded, value);
+    auto r = cbor::schema::at_path<"$.both[1]", record>(encoded, value);
 #endif
     return !r;
 }

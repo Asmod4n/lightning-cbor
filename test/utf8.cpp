@@ -106,13 +106,13 @@ TEST_CASE("a read into a std::u8string refuses each class of text that is not UT
         CHECK(c);
         CHECK(trusted == checked{7, with_the_bytes_of(wrong)});
         std::u8string trusted_by_path;
-        auto f = cbor::schema::unverified_at_path<checked, "$.name">(as_a_schema, trusted_by_path);
+        auto f = cbor::schema::unverified_at_path<"$.name", checked>(as_a_schema, trusted_by_path);
         CHECK(f);
         CHECK(trusted_by_path == with_the_bytes_of(wrong));
 
         std::u8string by_path = u8"kept";
         auto d = cbor::structs::at_path<"$.name">(as_a_map, by_path);
-        auto e = cbor::schema::at_path<checked, "$.name">(as_a_schema, by_path);
+        auto e = cbor::schema::at_path<"$.name", checked>(as_a_schema, by_path);
         CHECK_FALSE(d);
         CHECK_FALSE(e);
         CHECK(d.ec == cbor::errc::invalid_utf8);

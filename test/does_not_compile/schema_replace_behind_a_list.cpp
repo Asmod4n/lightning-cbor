@@ -20,8 +20,8 @@ CBOR_DEFINE_TYPE(car, 3402);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<car, "$.many[0].cc">(encoded, std::uint32_t{1});
+    return cbor::schema::replace_at_path<"$.many[0].cc", car>(encoded, std::uint32_t{1});
 #else
-    return cbor::schema::replace_at_path<car, "$.two[0].cc">(encoded, std::uint32_t{1});
+    return cbor::schema::replace_at_path<"$.two[0].cc", car>(encoded, std::uint32_t{1});
 #endif
 }

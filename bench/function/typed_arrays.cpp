@@ -96,7 +96,7 @@ void one_element(benchmark::State &state)
         float sum = 0;
         for (const std::vector<std::byte> &copy : all) {
             float value = 0;
-            auto r = cbor::schema::at_path<record, "$.values[500]">(copy, value);
+            auto r = cbor::schema::at_path<"$.values[500]", record>(copy, value);
             if (!r) [[unlikely]]
                 throw std::logic_error("bench: a message was refused");
             sum += value;

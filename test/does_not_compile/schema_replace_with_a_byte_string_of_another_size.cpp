@@ -14,8 +14,8 @@ CBOR_DEFINE_TYPE(key_holder, 3401);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<key_holder, "$.key">(encoded, std::array<std::byte, 9>{});
+    return cbor::schema::replace_at_path<"$.key", key_holder>(encoded, std::array<std::byte, 9>{});
 #else
-    return cbor::schema::replace_at_path<key_holder, "$.key">(encoded, std::array<std::byte, 8>{});
+    return cbor::schema::replace_at_path<"$.key", key_holder>(encoded, std::array<std::byte, 8>{});
 #endif
 }

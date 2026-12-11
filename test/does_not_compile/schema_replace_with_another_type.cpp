@@ -13,8 +13,8 @@ CBOR_DEFINE_TYPE(engine, 3401);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<engine, "$.cc">(encoded, 2000);
+    return cbor::schema::replace_at_path<"$.cc", engine>(encoded, 2000);
 #else
-    return cbor::schema::replace_at_path<engine, "$.cc">(encoded, std::uint32_t{2000});
+    return cbor::schema::replace_at_path<"$.cc", engine>(encoded, std::uint32_t{2000});
 #endif
 }

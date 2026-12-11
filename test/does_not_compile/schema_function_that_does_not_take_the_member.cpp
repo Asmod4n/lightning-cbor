@@ -15,9 +15,9 @@ std::size_t use(const std::vector<std::byte> &encoded)
 {
     std::size_t sum = 0;
 #ifdef WRONG_USE
-    auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, [&](const std::string &text) { sum += text.size(); });
+    auto r = cbor::schema::at_path<"$.numbers[*]", row>(encoded, [&](const std::string &text) { sum += text.size(); });
 #else
-    auto r = cbor::schema::at_path<row, "$.numbers[*]">(encoded, [&](std::uint32_t one) { sum += one; });
+    auto r = cbor::schema::at_path<"$.numbers[*]", row>(encoded, [&](std::uint32_t one) { sum += one; });
 #endif
     return r ? sum : 0;
 }

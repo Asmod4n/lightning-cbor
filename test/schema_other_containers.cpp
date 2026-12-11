@@ -202,24 +202,24 @@ TEST_CASE_TEMPLATE("a path with an index reads an element of a deque and of a li
 {
     const std::vector<std::byte> bytes = encoded(with_the_elements_of<T>(some_vectors()));
     std::uint16_t size = 0;
-    REQUIRE(cbor::schema::at_path<T, "$.sizes[1]">(bytes, size));
+    REQUIRE(cbor::schema::at_path<"$.sizes[1]", T>(bytes, size));
     CHECK(size == 515);
-    REQUIRE(cbor::schema::unverified_at_path<T, "$.sizes[{}]">(bytes, size, -1));
+    REQUIRE(cbor::schema::unverified_at_path<"$.sizes[{}]", T>(bytes, size, -1));
     CHECK(size == 65535);
     std::int16_t y = 0;
-    REQUIRE(cbor::schema::at_path<T, "$.points[{}].y">(bytes, y, 1));
+    REQUIRE(cbor::schema::at_path<"$.points[{}].y", T>(bytes, y, 1));
     CHECK(y == 32767);
     std::string_view name;
-    REQUIRE(cbor::schema::at_path<T, "$.names[2]">(bytes, name));
+    REQUIRE(cbor::schema::at_path<"$.names[2]", T>(bytes, name));
     CHECK(name == "bcd");
     std::uint8_t last = 0;
-    REQUIRE(cbor::schema::at_path<T, "$.last">(bytes, last));
+    REQUIRE(cbor::schema::at_path<"$.last", T>(bytes, last));
     CHECK(last == 9);
 
-    auto past_the_end = cbor::schema::at_path<T, "$.sizes[{}]">(bytes, size, 3);
+    auto past_the_end = cbor::schema::at_path<"$.sizes[{}]", T>(bytes, size, 3);
     CHECK_FALSE(past_the_end);
     CHECK(past_the_end.ec == cbor::errc::path_not_found);
-    auto past_the_names = cbor::schema::at_path<T, "$.names[{}]">(bytes, name, 3);
+    auto past_the_names = cbor::schema::at_path<"$.names[{}]", T>(bytes, name, 3);
     CHECK_FALSE(past_the_names);
     CHECK(past_the_names.ec == cbor::errc::path_not_found);
 }
@@ -230,13 +230,13 @@ TEST_CASE_TEMPLATE("a wildcard walks the elements of a deque and of a list", T, 
     const in_vectors as_vectors = some_vectors();
     const std::vector<std::byte> bytes = encoded(with_the_elements_of<T>(as_vectors));
     std::vector<std::int16_t> xs;
-    REQUIRE(cbor::schema::at_path<T, "$.points[*].x">(bytes, [&](std::int16_t x) { xs.push_back(x); }));
+    REQUIRE(cbor::schema::at_path<"$.points[*].x", T>(bytes, [&](std::int16_t x) { xs.push_back(x); }));
     CHECK(xs == std::vector<std::int16_t>{1, -32768});
     std::vector<std::uint16_t> sizes;
-    REQUIRE(cbor::schema::at_path<T, "$.sizes[*]">(bytes, [&](std::uint16_t size) { sizes.push_back(size); }));
+    REQUIRE(cbor::schema::at_path<"$.sizes[*]", T>(bytes, [&](std::uint16_t size) { sizes.push_back(size); }));
     CHECK(sizes == as_vectors.sizes);
     std::vector<std::string> names;
-    REQUIRE(cbor::schema::at_path<T, "$.names[*]">(bytes, [&](std::string_view name) { names.emplace_back(name); }));
+    REQUIRE(cbor::schema::at_path<"$.names[*]", T>(bytes, [&](std::string_view name) { names.emplace_back(name); }));
     CHECK(names == as_vectors.names);
 }
 
@@ -249,10 +249,10 @@ TEST_CASE("a path passes a deque and a list that stand before the element it rea
     const std::vector<std::byte> bytes = encoded(value);
     CHECK(bytes == encoded(tuple_behind_deques_and_lists{{{{1, 2}, {3, 4}}, {5, 6, 7}, {"a", "bc"}, 123456}}));
     std::uint32_t last = 0;
-    REQUIRE(cbor::schema::at_path<tuple_behind_deques_and_lists, "$.all[3]">(bytes, last));
+    REQUIRE(cbor::schema::at_path<"$.all[3]", tuple_behind_deques_and_lists>(bytes, last));
     CHECK(last == 123456);
     last = 0;
-    REQUIRE(cbor::schema::unverified_at_path<tuple_behind_deques_and_lists, "$.all[3]">(bytes, last));
+    REQUIRE(cbor::schema::unverified_at_path<"$.all[3]", tuple_behind_deques_and_lists>(bytes, last));
     CHECK(last == 123456);
 }
 

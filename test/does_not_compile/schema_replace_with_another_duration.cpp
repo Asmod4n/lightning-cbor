@@ -13,8 +13,8 @@ CBOR_DEFINE_TYPE(record, 2001);
 cbor::decode_result use(std::vector<std::byte> &encoded)
 {
 #ifdef WRONG_USE
-    return cbor::schema::replace_at_path<record, "$.lap">(encoded, std::chrono::nanoseconds{1});
+    return cbor::schema::replace_at_path<"$.lap", record>(encoded, std::chrono::nanoseconds{1});
 #else
-    return cbor::schema::replace_at_path<record, "$.lap">(encoded, std::chrono::milliseconds{1});
+    return cbor::schema::replace_at_path<"$.lap", record>(encoded, std::chrono::milliseconds{1});
 #endif
 }

@@ -286,18 +286,18 @@ constexpr bool a_path_reads_what_the_decode_reads()
     float pressure = 0;
     car second{};
     std::vector<wheel> wheels;
-    auto r1 = cbor::schema::at_path<lot, "$.id">(encoded, id);
-    auto r2 = cbor::schema::at_path<lot, "$.is_open">(encoded, is_open);
-    auto r3 = cbor::schema::at_path<lot, "$.cars[2].motor.cc">(encoded, cc);
-    auto r4 = cbor::schema::at_path<lot, "$.cars[1].model">(encoded, model);
-    auto r5 = cbor::schema::at_path<lot, "$.cars[0].make">(encoded, make);
-    auto r6 = cbor::schema::at_path<lot, "$.notes[-1]">(encoded, note);
-    auto r7 = cbor::schema::at_path<lot, "$.numbers[1]">(encoded, number);
-    auto r8 = cbor::schema::at_path<lot, "$.cars[0].wheels[1].air_pressure">(encoded, pressure);
-    auto r9 = cbor::schema::at_path<lot, "$.cars[1]">(encoded, second);
-    auto r10 = cbor::schema::at_path<lot, "$.cars[0].wheels">(encoded, wheels);
-    auto r11 = cbor::schema::unverified_at_path<lot, "$.cars[0].motor.cc">(encoded, cc_trusted);
-    auto r12 = cbor::schema::at_path<lot, "$['cars'][0]['wheels'][-1].snow_tires">(encoded, snow);
+    auto r1 = cbor::schema::at_path<"$.id", lot>(encoded, id);
+    auto r2 = cbor::schema::at_path<"$.is_open", lot>(encoded, is_open);
+    auto r3 = cbor::schema::at_path<"$.cars[2].motor.cc", lot>(encoded, cc);
+    auto r4 = cbor::schema::at_path<"$.cars[1].model", lot>(encoded, model);
+    auto r5 = cbor::schema::at_path<"$.cars[0].make", lot>(encoded, make);
+    auto r6 = cbor::schema::at_path<"$.notes[-1]", lot>(encoded, note);
+    auto r7 = cbor::schema::at_path<"$.numbers[1]", lot>(encoded, number);
+    auto r8 = cbor::schema::at_path<"$.cars[0].wheels[1].air_pressure", lot>(encoded, pressure);
+    auto r9 = cbor::schema::at_path<"$.cars[1]", lot>(encoded, second);
+    auto r10 = cbor::schema::at_path<"$.cars[0].wheels", lot>(encoded, wheels);
+    auto r11 = cbor::schema::unverified_at_path<"$.cars[0].motor.cc", lot>(encoded, cc_trusted);
+    auto r12 = cbor::schema::at_path<"$['cars'][0]['wheels'][-1].snow_tires", lot>(encoded, snow);
     return r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && r10 && r11 && r12 && id == value.id &&
            is_open && cc == value.cars[2].motor.cc && model == value.cars[1].model && make == value.cars[0].make &&
            note == value.notes[2] && number == value.numbers[1] && pressure == value.cars[0].wheels[1].air_pressure &&
@@ -466,11 +466,11 @@ constexpr bool a_path_reads_an_element_of_a_std_array()
     std::int16_t y = 0;
     float corner = 0, corner_trusted = 0;
     std::int8_t after = 0;
-    auto r1 = cbor::schema::at_path<holds_fixed_arrays, "$.small[-1]">(encoded, last);
-    auto r2 = cbor::schema::at_path<holds_fixed_arrays, "$.points[1].y">(encoded, y);
-    auto r3 = cbor::schema::at_path<holds_fixed_arrays, "$.grid[0][1]">(encoded, corner);
-    auto r4 = cbor::schema::unverified_at_path<holds_fixed_arrays, "$.grid[1][1]">(encoded, corner_trusted);
-    auto r5 = cbor::schema::at_path<holds_fixed_arrays, "$.after">(encoded, after);
+    auto r1 = cbor::schema::at_path<"$.small[-1]", holds_fixed_arrays>(encoded, last);
+    auto r2 = cbor::schema::at_path<"$.points[1].y", holds_fixed_arrays>(encoded, y);
+    auto r3 = cbor::schema::at_path<"$.grid[0][1]", holds_fixed_arrays>(encoded, corner);
+    auto r4 = cbor::schema::unverified_at_path<"$.grid[1][1]", holds_fixed_arrays>(encoded, corner_trusted);
+    auto r5 = cbor::schema::at_path<"$.after", holds_fixed_arrays>(encoded, after);
     return r1 && r2 && r3 && r4 && r5 && last == 255 && y == -32768 && corner == -2.5F && corner_trusted == 4.0F && after == -3;
 }
 constexpr bool a_path_reads_an_element_of_nested_containers()
@@ -481,9 +481,9 @@ constexpr bool a_path_reads_an_element_of_nested_containers()
     std::string_view name;
     std::uint16_t number = 0;
     std::uint8_t of_a_pair = 0;
-    auto r1 = cbor::schema::at_path<holds_nested_containers, "$.names[1]">(encoded, name);
-    auto r2 = cbor::schema::at_path<holds_nested_containers, "$.rows[2][0]">(encoded, number);
-    auto r3 = cbor::schema::at_path<holds_nested_containers, "$.pairs[1][0]">(encoded, of_a_pair);
+    auto r1 = cbor::schema::at_path<"$.names[1]", holds_nested_containers>(encoded, name);
+    auto r2 = cbor::schema::at_path<"$.rows[2][0]", holds_nested_containers>(encoded, number);
+    auto r3 = cbor::schema::at_path<"$.pairs[1][0]", holds_nested_containers>(encoded, of_a_pair);
     return r1 && r2 && r3 && name == "bc" && number == 65535 && of_a_pair == 3;
 }
 }
@@ -546,10 +546,10 @@ constexpr bool a_path_reads_an_element_of_a_typed_array()
     std::vector<std::byte> encoded;
     cbor::schema::encode(encoded, value);
     std::int32_t of_the_vector = 0, last_of_the_vector = 0, of_the_array = 0, outside = 7;
-    auto r1 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.many[1]">(encoded, of_the_vector);
-    auto r2 = cbor::schema::unverified_at_path<holds_typed_arrays<std::int32_t>, "$.many[-1]">(encoded, last_of_the_vector);
-    auto r3 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.two[1]">(encoded, of_the_array);
-    auto r4 = cbor::schema::at_path<holds_typed_arrays<std::int32_t>, "$.many[3]">(encoded, outside);
+    auto r1 = cbor::schema::at_path<"$.many[1]", holds_typed_arrays<std::int32_t>>(encoded, of_the_vector);
+    auto r2 = cbor::schema::unverified_at_path<"$.many[-1]", holds_typed_arrays<std::int32_t>>(encoded, last_of_the_vector);
+    auto r3 = cbor::schema::at_path<"$.two[1]", holds_typed_arrays<std::int32_t>>(encoded, of_the_array);
+    auto r4 = cbor::schema::at_path<"$.many[3]", holds_typed_arrays<std::int32_t>>(encoded, outside);
     return r1 && r2 && r3 && of_the_vector == 70000 && last_of_the_vector == 3 && of_the_array == -5 && !r4 &&
            r4.ec == cbor::errc::path_not_found && outside == 0;
 }
@@ -597,12 +597,12 @@ constexpr bool a_path_goes_through_an_optional()
     std::optional<std::uint32_t> number, no_number = 3;
     std::string_view text;
     std::optional<std::int16_t> second = std::int16_t{1};
-    auto r1 = cbor::schema::at_path<holds_optionals, "$.place.y">(full, y);
-    auto r2 = cbor::schema::at_path<holds_optionals, "$.number">(full, number);
-    auto r3 = cbor::schema::at_path<holds_optionals, "$.text">(full, text);
-    auto r4 = cbor::schema::at_path<holds_optionals, "$.list[1]">(full, second);
-    auto r5 = cbor::schema::at_path<holds_optionals, "$.place.y">(empty, no_y);
-    auto r6 = cbor::schema::at_path<holds_optionals, "$.number">(empty, no_number);
+    auto r1 = cbor::schema::at_path<"$.place.y", holds_optionals>(full, y);
+    auto r2 = cbor::schema::at_path<"$.number", holds_optionals>(full, number);
+    auto r3 = cbor::schema::at_path<"$.text", holds_optionals>(full, text);
+    auto r4 = cbor::schema::at_path<"$.list[1]", holds_optionals>(full, second);
+    auto r5 = cbor::schema::at_path<"$.place.y", holds_optionals>(empty, no_y);
+    auto r6 = cbor::schema::at_path<"$.number", holds_optionals>(empty, no_number);
     return r1 && r2 && r3 && r4 && y == 2 && number == 7U && text == "ab" && !second && !r5 &&
            r5.ec == cbor::errc::path_not_found && no_y == 0 && r6 && !no_number;
 }
@@ -680,13 +680,13 @@ constexpr bool a_path_reads_an_element_of_a_tuple()
     std::uint16_t first_of_the_pair = 0, number = 0;
     double last = 0;
     bool flag = false;
-    auto r1 = cbor::schema::at_path<holds_tuples, "$.named[0]">(encoded, first_of_the_pair);
-    auto r2 = cbor::schema::at_path<holds_tuples, "$.named[1]">(encoded, second_of_the_pair);
-    auto r3 = cbor::schema::at_path<holds_tuples, "$.mixed[3]">(encoded, fourth);
-    auto r4 = cbor::schema::unverified_at_path<holds_tuples, "$.mixed[-1]">(encoded, last);
-    auto r5 = cbor::schema::at_path<holds_tuples, "$.mixed[2][1]">(encoded, number);
-    auto r6 = cbor::schema::at_path<holds_tuples, "$.fixed[1]">(encoded, flag);
-    auto r7 = cbor::schema::at_path<holds_tuples, "$.list[0][0]">(encoded, of_the_list);
+    auto r1 = cbor::schema::at_path<"$.named[0]", holds_tuples>(encoded, first_of_the_pair);
+    auto r2 = cbor::schema::at_path<"$.named[1]", holds_tuples>(encoded, second_of_the_pair);
+    auto r3 = cbor::schema::at_path<"$.mixed[3]", holds_tuples>(encoded, fourth);
+    auto r4 = cbor::schema::unverified_at_path<"$.mixed[-1]", holds_tuples>(encoded, last);
+    auto r5 = cbor::schema::at_path<"$.mixed[2][1]", holds_tuples>(encoded, number);
+    auto r6 = cbor::schema::at_path<"$.fixed[1]", holds_tuples>(encoded, flag);
+    auto r7 = cbor::schema::at_path<"$.list[0][0]", holds_tuples>(encoded, of_the_list);
     return r1 && r2 && r3 && r4 && r5 && r6 && r7 && first_of_the_pair == 7 && second_of_the_pair == "ab" &&
            fourth == "de" && last == 1.5 && number == 65535 && flag && of_the_list == "x";
 }
@@ -790,11 +790,11 @@ constexpr bool a_path_reads_a_member_of_a_tagged_struct()
     std::string_view name;
     std::chrono::sys_seconds when{};
     std::chrono::year_month_day day{};
-    auto r1 = cbor::schema::at_path<holds_tagged_structs, "$.point.y">(encoded, y);
-    auto r2 = cbor::schema::at_path<holds_tagged_structs, "$.named.name">(encoded, name);
-    auto r3 = cbor::schema::at_path<holds_tagged_structs, "$.points[1].x">(encoded, x);
-    auto r4 = cbor::schema::at_path<holds_a_time_and_a_date, "$.when">(times, when);
-    auto r5 = cbor::schema::unverified_at_path<holds_a_time_and_a_date, "$.day">(times, day);
+    auto r1 = cbor::schema::at_path<"$.point.y", holds_tagged_structs>(encoded, y);
+    auto r2 = cbor::schema::at_path<"$.named.name", holds_tagged_structs>(encoded, name);
+    auto r3 = cbor::schema::at_path<"$.points[1].x", holds_tagged_structs>(encoded, x);
+    auto r4 = cbor::schema::at_path<"$.when", holds_a_time_and_a_date>(times, when);
+    auto r5 = cbor::schema::unverified_at_path<"$.day", holds_a_time_and_a_date>(times, day);
     return r1 && r2 && r3 && r4 && r5 && y == 2 && name == "name" && x == 6 && when == seconds_since_the_epoch(86400) &&
            day == a_date(2026, 12, 3);
 }
@@ -838,42 +838,42 @@ constexpr bool an_index_of_the_run_time_reads_each_element()
         std::uint32_t cc = 0;
         std::string_view make;
         const std::int64_t from_the_end = static_cast<std::int64_t>(i) - static_cast<std::int64_t>(value.cars.size());
-        auto r1 = cbor::schema::at_path<root, "$.cars[{}].motor.cc">(encoded, cc, i);
-        auto r2 = cbor::schema::unverified_at_path<root, "$.cars[{}].make">(encoded, make, from_the_end);
+        auto r1 = cbor::schema::at_path<"$.cars[{}].motor.cc", root>(encoded, cc, i);
+        auto r2 = cbor::schema::unverified_at_path<"$.cars[{}].make", root>(encoded, make, from_the_end);
         if (!r1 || !r2 || cc != value.cars[i].motor.cc || make != value.cars[i].make)
             return false;
     }
     for (std::size_t i = 0; i < value.numbers.size(); ++i) {
         std::uint16_t number = 0;
-        auto r = cbor::schema::at_path<root, "$.numbers[{}]">(encoded, number, i);
+        auto r = cbor::schema::at_path<"$.numbers[{}]", root>(encoded, number, i);
         if (!r || number != value.numbers[i])
             return false;
     }
     for (std::uint8_t i = 0; i < value.three.size(); ++i) {
         std::int32_t number = 7;
-        auto r = cbor::schema::at_path<root, "$.three[{}]">(encoded, number, i);
+        auto r = cbor::schema::at_path<"$.three[{}]", root>(encoded, number, i);
         if (!r || number != value.three[i])
             return false;
     }
     for (int i = 0; i < 2; ++i) {
         std::int16_t y = 0;
-        auto r = cbor::schema::at_path<root, "$.points[{}].y">(encoded, y, i);
+        auto r = cbor::schema::at_path<"$.points[{}].y", root>(encoded, y, i);
         if (!r || y != value.points[static_cast<std::size_t>(i)].y)
             return false;
     }
     std::string_view last;
-    auto two = cbor::schema::at_path<root, "$.rows[{}][{}]">(encoded, last, 2U, -1);
-    auto mixed = cbor::schema::at_path<root, "$.rows[2][{}]">(encoded, last, 1);
+    auto two = cbor::schema::at_path<"$.rows[{}][{}]", root>(encoded, last, 2U, -1);
+    auto mixed = cbor::schema::at_path<"$.rows[2][{}]", root>(encoded, last, 1);
     return two && mixed && last == "z";
 }
 template <class Root, class Index> concept takes_one_index = requires(const std::vector<std::byte> &encoded, std::uint16_t &value, Index index) {
-    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value, index);
+    cbor::schema::at_path<"$.numbers[{}]", Root>(encoded, value, index);
 };
 template <class Root> concept takes_no_index = requires(const std::vector<std::byte> &encoded, std::uint16_t &value) {
-    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value);
+    cbor::schema::at_path<"$.numbers[{}]", Root>(encoded, value);
 };
 template <class Root> concept takes_two_indices = requires(const std::vector<std::byte> &encoded, std::uint16_t &value) {
-    cbor::schema::at_path<Root, "$.numbers[{}]">(encoded, value, 1, 2);
+    cbor::schema::at_path<"$.numbers[{}]", Root>(encoded, value, 1, 2);
 };
 }
 namespace
