@@ -50,7 +50,7 @@ template <class Number> using optional_dynamic_struct = std::optional<dynamic_el
 template <class Number> using variant_with_a_number = std::variant<std::string, Number>;
 template <class Number> using map_of_texts_to_numbers = std::map<std::string, Number>;
 template <class Number> using map_of_numbers_to_numbers = std::map<std::uint16_t, Number>;
-template <class Number> using tagged_number = cbor::tagged_item<40000, Number>;
+template <class Number> using tagged_number = cbor::tagged_item<Number, 40000>;
 template <class Number> using tuple_with_a_number = std::tuple<std::string, Number, std::string>;
 
 // A uint32 and an int32 have the same bytes on the wire for a number that both hold, so the two forms of a
@@ -314,10 +314,10 @@ TEST_CASE("an element that does not start where the one before it ended is refus
 TEST_CASE("another tag before a text is refused at the place of the tag")
 {
     std::vector<std::byte> encoded, with_another_tag;
-    cbor::schema::encode(encoded, holds_one<cbor::tagged_item<40000, std::string>>{{"a text"}, 7});
-    cbor::schema::encode(with_another_tag, holds_one<cbor::tagged_item<40001, std::string>>{{"a text"}, 7});
+    cbor::schema::encode(encoded, holds_one<cbor::tagged_item<std::string, 40000>>{{"a text"}, 7});
+    cbor::schema::encode(with_another_tag, holds_one<cbor::tagged_item<std::string, 40001>>{{"a text"}, 7});
     const std::size_t place_of_the_tag = place_of_the_first_difference(encoded, with_another_tag) - 2;
-    holds_one<cbor::tagged_item<40000, std::string>> value{};
+    holds_one<cbor::tagged_item<std::string, 40000>> value{};
     auto r = cbor::schema::decode(with_another_tag, value);
     CHECK_FALSE(r);
     CHECK(r.ec == cbor::errc::incorrect_type);

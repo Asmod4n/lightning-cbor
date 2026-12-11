@@ -409,11 +409,11 @@ TEST_CASE("cbor::structs reads a tagged byte string that another library wrote")
 {
     const std::vector<std::byte> encoded =
         written_by_the_other_library(nlohmann::json::binary({1, 2, 255}, 1703));
-    cbor::tagged_item<1703, std::vector<std::byte>> read{};
+    cbor::tagged_item<std::vector<std::byte>, 1703> read{};
     auto r = cbor::structs::decode(encoded, read);
     REQUIRE(r);
     CHECK(read.content == std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}});
-    cbor::tagged_item<1704, std::vector<std::byte>> of_another_number{};
+    cbor::tagged_item<std::vector<std::byte>, 1704> of_another_number{};
     auto wrong = cbor::structs::decode(encoded, of_another_number);
     CHECK_FALSE(wrong);
     CHECK(wrong.ec == cbor::errc::incorrect_type);
@@ -421,7 +421,7 @@ TEST_CASE("cbor::structs reads a tagged byte string that another library wrote")
     // The other library writes the tag 6 with one following byte, which is not the shortest head of that
     // number. The read of cbor::structs takes every width of a head.
     const std::vector<std::byte> with_a_small_tag = written_by_the_other_library(nlohmann::json::binary({7}, 6));
-    cbor::tagged_item<6, std::vector<std::byte>> small{};
+    cbor::tagged_item<std::vector<std::byte>, 6> small{};
     auto s = cbor::structs::decode(with_a_small_tag, small);
     REQUIRE(s);
     CHECK(small.content == std::vector<std::byte>{std::byte{7}});
@@ -433,7 +433,7 @@ TEST_CASE("cbor::structs reads a tagged byte string that another library wrote")
 TEST_CASE("a variant of cbor::structs reads and writes the tagged byte strings of another library")
 {
     using bytes = std::vector<std::byte>;
-    using tagged = std::variant<cbor::tagged_item<1703, bytes>, cbor::tagged_item<1704, bytes>, cbor::tagged_item<6, bytes>>;
+    using tagged = std::variant<cbor::tagged_item<bytes, 1703>, cbor::tagged_item<bytes, 1704>, cbor::tagged_item<bytes, 6>>;
     tagged read;
     auto first = cbor::structs::decode(written_by_the_other_library(nlohmann::json::binary({1, 2}, 1704)), read);
     REQUIRE(first);
@@ -448,7 +448,7 @@ TEST_CASE("a variant of cbor::structs reads and writes the tagged byte strings o
     CHECK(of_another_number.offset == 0);
 
     std::vector<std::uint8_t> written;
-    cbor::structs::encode(written, tagged{cbor::tagged_item<1703, bytes>{{std::byte{9}, std::byte{8}}}});
+    cbor::structs::encode(written, tagged{cbor::tagged_item<bytes, 1703>{{std::byte{9}, std::byte{8}}}});
     const nlohmann::json by_the_other_library =
         nlohmann::json::from_cbor(written, true, true, nlohmann::json::cbor_tag_handler_t::store);
     CHECK(by_the_other_library == nlohmann::json::binary({9, 8}, 1703));

@@ -726,14 +726,14 @@ struct holds_tagged_structs {
     constexpr bool operator==(const holds_tagged_structs &) const = default;
 };
 struct holds_tagged_items {
-    cbor::tagged_item<1705, std::uint32_t> number;
-    cbor::tagged_item<4294967296, std::string> text;
+    cbor::tagged_item<std::uint32_t, 1705> number;
+    cbor::tagged_item<std::string, 4294967296> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_tagged_items &) const = default;
 };
 struct holds_another_tagged_item {
-    cbor::tagged_item<1707, std::uint32_t> number;
-    cbor::tagged_item<4294967296, std::string> text;
+    cbor::tagged_item<std::uint32_t, 1707> number;
+    cbor::tagged_item<std::string, 4294967296> text;
     std::uint8_t after;
     constexpr bool operator==(const holds_another_tagged_item &) const = default;
 };
@@ -747,7 +747,7 @@ struct holds_a_date {
     std::chrono::year_month_day day;
 };
 struct holds_an_int32 {
-    cbor::tagged_item<1705, std::int32_t> number;
+    cbor::tagged_item<std::int32_t, 1705> number;
 };
 struct holds_a_date_and_a_text {
     std::string text;
@@ -780,7 +780,7 @@ constexpr std::chrono::sys_seconds seconds_since_the_epoch(std::int64_t count)
 // tags of shared values, not tag 55799 and none of the numbers that the registry of IANA calls always
 // invalid. The list is written from the registry (iana.org/assignments/cbor-tags) and from RFC 8746.
 template <std::uint64_t Number>
-concept is_taken_as_a_tag = requires { typename cbor::tagged_item<Number, std::uint32_t>; };
+concept is_taken_as_a_tag = requires { typename cbor::tagged_item<std::uint32_t, Number>; };
 constexpr bool a_path_reads_a_member_of_a_tagged_struct()
 {
     std::vector<char> encoded, times;
@@ -945,7 +945,7 @@ struct window {
     their::size outer;
     std::vector<their::size> panes;
     std::string title;
-    cbor::tagged_item<40001, cbor::tagged_item<40000, std::uint16_t>> depth;
+    cbor::tagged_item<cbor::tagged_item<std::uint16_t, 40000>, 40001> depth;
     constexpr bool operator==(const window &) const = default;
 };
 

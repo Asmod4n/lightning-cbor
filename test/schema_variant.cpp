@@ -34,7 +34,7 @@ struct near {
     bool flag;
     bool operator==(const near &) const = default;
 };
-using code = cbor::tagged_item<3303, std::uint32_t>;
+using code = cbor::tagged_item<std::uint32_t, 3303>;
 using shape = std::variant<point, named, far, near, code>;
 
 struct holder {

@@ -112,7 +112,7 @@ TEST_CASE("an initial byte with a reserved additional information is not well-fo
         the_read_says_not_well_formed<std::vector<std::byte>>(encoded);
         the_read_says_not_well_formed<std::vector<std::string>>(encoded);
         the_read_says_not_well_formed<std::map<std::string, std::string>>(encoded);
-        the_read_says_not_well_formed<cbor::tagged_item<1705, std::uint32_t>>(encoded);
+        the_read_says_not_well_formed<cbor::tagged_item<std::uint32_t, 1705>>(encoded);
     }
 }
 

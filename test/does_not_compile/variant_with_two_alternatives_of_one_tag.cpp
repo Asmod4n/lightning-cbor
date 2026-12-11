@@ -13,9 +13,9 @@ struct first {
 CBOR_DEFINE_TYPE_MEMBERS(first, 3201);
 
 #ifdef WRONG_USE
-using second = cbor::tagged_item<3201, std::string>;
+using second = cbor::tagged_item<std::string, 3201>;
 #else
-using second = cbor::tagged_item<3202, std::string>;
+using second = cbor::tagged_item<std::string, 3202>;
 #endif
 
 void use(std::vector<std::byte> &encoded)

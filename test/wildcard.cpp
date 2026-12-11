@@ -268,7 +268,7 @@ TEST_CASE("the walk passes nested elements and tags before the array")
     append_the_item(message, deep{{{{"behind"}}}});
     CHECK(selected<"$[1:2]">{message}.values == texts{"the item"});
     std::vector<std::byte> tagged;
-    cbor::structs::encode(tagged, cbor::tagged_item<1234, cbor::tagged_item<70000, texts>>{{{"a", "b"}}});
+    cbor::structs::encode(tagged, cbor::tagged_item<cbor::tagged_item<texts, 70000>, 1234>{{{"a", "b"}}});
     CHECK(selected<"$[*]">{tagged}.values == texts{"a", "b"});
 }
 

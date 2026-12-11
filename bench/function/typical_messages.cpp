@@ -49,7 +49,7 @@ using signature = std::array<std::byte, size_of_a_signature>;
 #else
 using signature = bytes;
 #endif
-using cose_sign1_as_a_tuple = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, signature>>;
+using cose_sign1_as_a_tuple = cbor::tagged_item<std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, signature>, 18>;
 
 struct schema_signature {
     std::uint32_t key_identifier;

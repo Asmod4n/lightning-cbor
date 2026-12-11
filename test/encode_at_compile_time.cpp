@@ -33,7 +33,7 @@ struct other {
     bool on;
     constexpr bool operator==(const other &) const = default;
 };
-using label = cbor::tagged_item<2203, std::string_view>;
+using label = cbor::tagged_item<std::string_view, 2203>;
 
 }
 CBOR_DEFINE_TYPE_MEMBERS(inner, 2201);

@@ -52,7 +52,7 @@ CBOR_DEFINE_TYPE_MEMBERS(snail, 31);
 namespace
 {
 
-using code = cbor::tagged_item<3103, std::string>;
+using code = cbor::tagged_item<std::string, 3103>;
 using pet = std::variant<dog, cat, fish, bird, snail, code>;
 
 struct owner {

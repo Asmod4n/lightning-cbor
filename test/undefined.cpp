@@ -95,7 +95,7 @@ static_assert(!cbor_schema_encodes<in_a_variant> && !cbor_schema_decodes<in_a_va
 
 // The type is no struct, though it is an aggregate class: a struct is a map, and undefined is one byte. So it
 // names no tag and a cbor::tagged_item holds it.
-static_assert(it_comes_back_in_cbor_structs_and_every_cut_fails(cbor::tagged_item<1705, cbor::undefined_t>{}));
+static_assert(it_comes_back_in_cbor_structs_and_every_cut_fails(cbor::tagged_item<cbor::undefined_t, 1705>{}));
 
 template <class T> cbor::decode_result the_read_of(const std::vector<std::byte> &encoded)
 {

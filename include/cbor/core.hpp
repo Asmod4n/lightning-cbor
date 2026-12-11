@@ -156,7 +156,7 @@ constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 
 }
 
-template <std::uint64_t Number, class T>
+template <class T, std::uint64_t Number>
     requires(detail::is_a_tag_for_the_user(Number))
 struct tagged_item;
 
@@ -164,7 +164,7 @@ namespace detail
 {
 
 template <class T> inline constexpr bool is_a_tagged_item = false;
-template <std::uint64_t Number, class T> inline constexpr bool is_a_tagged_item<tagged_item<Number, T>> = true;
+template <class T, std::uint64_t Number> inline constexpr bool is_a_tagged_item<tagged_item<T, Number>> = true;
 
 #if defined(__SIZEOF_INT128__)
 __extension__ typedef __int128 signed_integer_of_128_bits;
@@ -607,16 +607,16 @@ template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
 
 }
 
-/// A tagged data item (RFC 8949, section 3.4): the tag `Number` and its content, for content that is no
-/// struct. A struct names its tag itself. A number that a type of the standard library owns, or that the
-/// registry of tags forbids, does not compile.
-template <std::uint64_t Number, class T>
+/// A tagged data item (RFC 8949, section 3.4): the content `T` and the tag `Number`, in the order of
+/// `std::array<T, N>`, for content that is no struct. A struct names its tag itself. A number that a type of the
+/// standard library owns, or that the registry of tags forbids, does not compile.
+template <class T, std::uint64_t Number>
     requires(detail::is_a_tag_for_the_user(Number))
 struct tagged_item {
     static_assert(!detail::structure<T>, "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
     T content;
     template <std::same_as<T> U>
-    constexpr bool operator==(const tagged_item<Number, U> &other) const
+    constexpr bool operator==(const tagged_item<U, Number> &other) const
     {
         return content == other.content;
     }
@@ -625,8 +625,8 @@ struct tagged_item {
 namespace detail
 {
 
-template <std::uint64_t Number, class T>
-inline constexpr bool is_a_tagged_data_item<tagged_item<Number, T>> = data_item<T>;
+template <class T, std::uint64_t Number>
+inline constexpr bool is_a_tagged_data_item<tagged_item<T, Number>> = data_item<T>;
 
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
@@ -650,7 +650,7 @@ template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant
 };
 template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {
 };
-template <std::uint64_t Number, class T> struct views_in<tagged_item<Number, T>> : views_in<T> {
+template <class T, std::uint64_t Number> struct views_in<tagged_item<T, Number>> : views_in<T> {
 };
 template <class K, class H, class E, class A> struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {
 };
@@ -2155,7 +2155,7 @@ template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uin
     return at;
 }
 
-template <byte B, std::uint64_t Number, class T> constexpr cursor<B> read(cursor<B> at, tagged_item<Number, T> &value)
+template <byte B, class T, std::uint64_t Number> constexpr cursor<B> read(cursor<B> at, tagged_item<T, Number> &value)
 {
     return read(read_the_tag_number(std::move(at), Number), value.content);
 }
@@ -2206,9 +2206,9 @@ template <byte B>
     return {place_of_the_head, errc{}};
 }
 
-template <std::uint64_t Number, class T, byte B>
+template <class T, std::uint64_t Number, byte B>
 [[gnu::cold]] constexpr decode_result find_the_error_of_a_tagged_item(std::span<const B> encoded,
-                                                                      std::type_identity<tagged_item<Number, T>>)
+                                                                      std::type_identity<tagged_item<T, Number>>)
 {
     const std::size_t place_of_the_tag = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
@@ -2499,8 +2499,8 @@ template <class... Ts> consteval std::size_t least_size_of_the_alternatives(std:
     return std::ranges::min({least_size_on_the_wire<Ts>()...});
 }
 
-template <std::uint64_t Number, class C>
-consteval std::size_t least_size_of_a_tagged_item(std::type_identity<tagged_item<Number, C>>) noexcept
+template <class C, std::uint64_t Number>
+consteval std::size_t least_size_of_a_tagged_item(std::type_identity<tagged_item<C, Number>>) noexcept
 {
     return head_in_shortest_form(major_type::tag, Number).size + least_size_on_the_wire<C>();
 }
@@ -3054,7 +3054,7 @@ template <class S, set T> constexpr void append(S &sink, const T &value)
 
 template <class S, structure T> constexpr void append(S &sink, const T &value);
 
-template <class S, std::uint64_t Number, class T> constexpr void append(S &sink, const tagged_item<Number, T> &value)
+template <class S, class T, std::uint64_t Number> constexpr void append(S &sink, const tagged_item<T, Number> &value)
 {
     sink.put(head_in_shortest_form(major_type::tag, Number).used());
     append(sink, value.content);

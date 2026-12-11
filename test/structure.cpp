@@ -238,8 +238,8 @@ struct shape {
     std::optional<their::point> centre;
     constexpr bool operator==(const shape &) const = default;
 };
-using a_tagged_number = cbor::tagged_item<40000, std::uint16_t>;
-using a_tag_around_a_tag = cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>>;
+using a_tagged_number = cbor::tagged_item<std::uint16_t, 40000>;
+using a_tag_around_a_tag = cbor::tagged_item<cbor::tagged_item<std::string, 40000>, 40001>;
 
 }
 CBOR_DEFINE_TYPE_MEMBERS(point_with_a_member_tag, 1703);
@@ -257,7 +257,7 @@ TEST_CASE("a struct that names a tag is written as the tag and then its map, in 
     cbor::structs::encode(plain, point_with_no_tag{3, -4});
     CHECK(from_outside == by_member);
 
-    cbor::tagged_item<1703, std::map<std::string, std::int32_t>> as_a_map{};
+    cbor::tagged_item<std::map<std::string, std::int32_t>, 1703> as_a_map{};
     auto r = cbor::structs::decode(from_outside, as_a_map);
     CHECK(r);
     CHECK(as_a_map.content == std::map<std::string, std::int32_t>{{"x", 3}, {"y", -4}});
@@ -355,7 +355,7 @@ TEST_CASE("a tagged item comes back, also around another tagged item, and refuse
     CHECK(r);
     CHECK(back.content == 513);
 
-    cbor::tagged_item<40001, std::uint16_t> of_another_number{7};
+    cbor::tagged_item<std::uint16_t, 40001> of_another_number{7};
     auto wrong = cbor::structs::decode(encoded, of_another_number);
     CHECK_FALSE(wrong);
     CHECK(wrong.ec == cbor::errc::incorrect_type);
@@ -373,7 +373,7 @@ TEST_CASE("a tagged item comes back, also around another tagged item, and refuse
     auto both = cbor::structs::decode(encoded, nested);
     CHECK(both);
     CHECK(nested.content.content == "inside");
-    cbor::tagged_item<40001, std::string> one_tag_only{};
+    cbor::tagged_item<std::string, 40001> one_tag_only{};
     auto inner_is_missing = cbor::structs::decode(encoded, one_tag_only);
     CHECK_FALSE(inner_is_missing);
     CHECK(inner_is_missing.ec == cbor::errc::incorrect_type);
@@ -468,7 +468,7 @@ struct views {
 };
 struct inner_with_a_tag {
     std::int16_t x;
-    cbor::tagged_item<40001, cbor::tagged_item<40000, std::string>> label;
+    cbor::tagged_item<cbor::tagged_item<std::string, 40000>, 40001> label;
     constexpr bool operator==(const inner_with_a_tag &) const = default;
 };
 struct outer_with_a_tag {
@@ -666,7 +666,7 @@ std::vector<std::byte> a_map_with_keys_of_every_type()
     pair_with_the_key(std::vector<std::string>{"a", "bc"});
     pair_with_the_key(std::vector<std::vector<std::string>>{{"a"}, {}, {"b", "c"}});
     pair_with_the_key(std::map<std::string, std::int32_t>{{"x", 1}, {"y", -2}});
-    pair_with_the_key(cbor::tagged_item<40000, std::string>{"tagged"});
+    pair_with_the_key(cbor::tagged_item<std::string, 40000>{"tagged"});
     pair_with_the_key(true);
     append_the_item(message, std::string_view{"b"});
     append_the_item(message, std::string_view{"c"});

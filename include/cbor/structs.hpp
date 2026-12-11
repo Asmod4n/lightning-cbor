@@ -34,8 +34,8 @@ struct holds_itself<T, Seen...>
 template <class T, class... Seen>
 struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {
 };
-template <std::uint64_t Number, class T, class... Seen>
-struct holds_itself<tagged_item<Number, T>, Seen...> : holds_itself<T, Seen...> {
+template <class T, std::uint64_t Number, class... Seen>
+struct holds_itself<tagged_item<T, Number>, Seen...> : holds_itself<T, Seen...> {
 };
 template <class... Ts, class... Seen>
 struct holds_itself<std::variant<Ts...>, Seen...> : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {
@@ -351,7 +351,7 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
 template <class T>
 inline constexpr bool is_selected_by_its_tag =
     struct_that_names_a_tag<T> || tagged_standard_type<T> || extended_time_or_duration<T>;
-template <std::uint64_t Number, class T> inline constexpr bool is_selected_by_its_tag<tagged_item<Number, T>> = true;
+template <class T, std::uint64_t Number> inline constexpr bool is_selected_by_its_tag<tagged_item<T, Number>> = true;
 
 template <class T> struct tag_number_of_the_alternative {
     static constexpr std::uint64_t value = tag_number_of_the_struct<T>();
@@ -362,7 +362,7 @@ template <tagged_standard_type T> struct tag_number_of_the_alternative<T> {
 template <extended_time_or_duration T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_extended_type<T>;
 };
-template <std::uint64_t Number, class T> struct tag_number_of_the_alternative<tagged_item<Number, T>> {
+template <class T, std::uint64_t Number> struct tag_number_of_the_alternative<tagged_item<T, Number>> {
     static constexpr std::uint64_t value = Number;
 };
 

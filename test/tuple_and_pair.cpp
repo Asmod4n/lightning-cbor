@@ -168,7 +168,7 @@ TEST_CASE("the views of a tuple point into the message")
 // case of a label that is an integer and a value that is a byte string.
 TEST_CASE("a tagged tuple holds an array of four different items")
 {
-    using cose_sign1 = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, bytes>>;
+    using cose_sign1 = cbor::tagged_item<std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, bytes>, 18>;
     const std::vector<std::byte> protected_header = encoded(std::map<std::int64_t, std::int64_t>{{1, -7}});
     const std::vector<std::byte> key_identifier(8, std::byte{0x31});
     const std::vector<std::byte> payload(100, std::byte{0x55});
@@ -184,7 +184,7 @@ TEST_CASE("a tagged tuple holds an array of four different items")
     CHECK(std::ranges::equal(read_signature, signature));
 
     // The same array under another tag is another type.
-    cbor::tagged_item<98, std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, bytes>> other;
+    cbor::tagged_item<std::tuple<bytes, std::map<std::int64_t, bytes>, bytes, bytes>, 98> other;
     const auto refused = cbor::structs::decode(written, other);
     CHECK_FALSE(refused);
     CHECK(refused.ec == cbor::errc::incorrect_type);

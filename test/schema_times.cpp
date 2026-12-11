@@ -125,11 +125,11 @@ TEST_CASE("cbor::structs reads the times that cbor::schema wrote")
     const time_of<nanoseconds> fine{nanoseconds{-1}};
     const milliseconds lap{-2500};
     const std::vector<std::byte> bytes_of_the_time = encoded(holds<time_of<nanoseconds>>{fine});
-    cbor::tagged_item<2101, std::vector<time_of<nanoseconds>>> read{};
+    cbor::tagged_item<std::vector<time_of<nanoseconds>>, 2101> read{};
     REQUIRE(cbor::structs::decode(bytes_of_the_time, read));
     CHECK(read.content == std::vector{fine});
     const std::vector<std::byte> bytes_of_the_duration = encoded(holds<milliseconds>{lap});
-    cbor::tagged_item<2101, std::vector<milliseconds>> read_duration{};
+    cbor::tagged_item<std::vector<milliseconds>, 2101> read_duration{};
     REQUIRE(cbor::structs::decode(bytes_of_the_duration, read_duration));
     CHECK(read_duration.content == std::vector{lap});
 }
@@ -185,7 +185,7 @@ TEST_CASE("the verified read refuses a time outside the range, and the unverifie
     REQUIRE(cbor::schema::unverified_decode(with_a_long_fraction, some));
     CHECK(some.value == time_of<nanoseconds>{seconds{two_to_the_power_33} + nanoseconds{the_greatest_fraction}});
     // cbor::structs reads the same bytes as RFC 9581 section 3.3 allows: it carries the whole seconds of the fraction.
-    cbor::tagged_item<2101, std::vector<time_of<nanoseconds>>> carried{};
+    cbor::tagged_item<std::vector<time_of<nanoseconds>>, 2101> carried{};
     REQUIRE(cbor::structs::decode(with_a_long_fraction, carried));
     CHECK(carried.content == std::vector{time_of<nanoseconds>{seconds{two_to_the_power_33} + nanoseconds{a_fraction_of_three_seconds}}});
 }

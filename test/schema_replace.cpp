@@ -30,7 +30,7 @@ struct car {
     std::array<engine, 2> spare;
     std::chrono::sys_seconds built;
     std::chrono::year_month_day sold;
-    cbor::tagged_item<3403, std::uint8_t> code;
+    cbor::tagged_item<std::uint8_t, 3403> code;
     bool operator==(const car &) const = default;
 };
 // A struct of dynamic size: fixed members stand before and after the texts in the declaration, and the last
@@ -151,7 +151,7 @@ TEST_CASE("replace_at_path overwrites each kind of member of a fixed size and ch
     CHECK(overwrites<"$.sold">(a_car, year{1999} / month{12} / day{31}, wanted));
     wanted = a_car;
     wanted.code = {200};
-    CHECK(overwrites<"$.code">(a_car, cbor::tagged_item<3403, std::uint8_t>{200}, wanted));
+    CHECK(overwrites<"$.code">(a_car, cbor::tagged_item<std::uint8_t, 3403>{200}, wanted));
 }
 
 // A struct of dynamic size: its members of a fixed size are overwritten, and the jump table, the texts and the

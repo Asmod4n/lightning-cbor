@@ -7,9 +7,9 @@ struct record {
     std::uint32_t id;
 };
 #ifdef WRONG_USE
-using item = cbor::tagged_item<1703, record>;
+using item = cbor::tagged_item<record, 1703>;
 #else
-using item = cbor::tagged_item<1703, std::uint32_t>;
+using item = cbor::tagged_item<std::uint32_t, 1703>;
 #endif
 
 bool use(const std::vector<std::byte> &encoded, item &value)

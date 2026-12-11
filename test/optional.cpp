@@ -72,8 +72,8 @@ TEST_CASE("an optional outside a struct comes back, empty and with a value")
     CHECK(comes_back(std::array<std::optional<bool>, 3>{true, std::nullopt, false}));
     CHECK(comes_back(std::tuple<bool, std::optional<double>, std::optional<std::string>>{true, std::nullopt, "x"}));
     CHECK(comes_back(std::map<std::string, std::optional<std::int32_t>>{{"a", 1}, {"b", std::nullopt}}));
-    CHECK(comes_back(cbor::tagged_item<3000, std::optional<std::uint16_t>>{std::nullopt}));
-    CHECK(comes_back(cbor::tagged_item<3000, std::optional<std::uint16_t>>{515}));
+    CHECK(comes_back(cbor::tagged_item<std::optional<std::uint16_t>, 3000>{std::nullopt}));
+    CHECK(comes_back(cbor::tagged_item<std::optional<std::uint16_t>, 3000>{515}));
 }
 
 TEST_CASE("an empty optional has the bytes of null and a full one the bytes of its value")
@@ -103,7 +103,7 @@ TEST_CASE("the null of Appendix A of RFC 8949 is read as an empty optional")
 // from the message.
 TEST_CASE("the payload of an array of four items is a byte string or null")
 {
-    using cose_sign1 = cbor::tagged_item<18, std::tuple<bytes, std::map<std::int64_t, bytes>, std::optional<bytes>, bytes>>;
+    using cose_sign1 = cbor::tagged_item<std::tuple<bytes, std::map<std::int64_t, bytes>, std::optional<bytes>, bytes>, 18>;
     const std::vector<std::byte> protected_header = encoded(std::map<std::int64_t, std::int64_t>{{1, -7}});
     const std::vector<std::byte> payload(30, std::byte{0x55});
     const std::vector<std::byte> signature(64, std::byte{0x77});
