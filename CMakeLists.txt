@@ -154,7 +154,10 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(schema_struct_with_undefined SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(simple_value_reserved SAYS "a simple value is a number from 0 to 19 or from 32 to 255")
     the_wrong_use_does_not_compile(schema_wildcard_view_into_a_temporary SAYS "deleted function" "deleted operator")
-    the_wrong_use_does_not_compile(struct_that_holds_itself SAYS "incomplete type")
+    foreach(name struct_that_holds_itself variant_that_holds_itself variant_at_the_top_that_holds_itself
+                 path_into_a_struct_that_holds_itself struct_that_holds_itself_and_a_view)
+        the_wrong_use_does_not_compile(${name} SAYS "a struct that holds itself is not read")
+    endforeach()
     the_wrong_use_does_not_compile(struct_that_holds_itself_in_a_tuple SAYS "a struct that holds itself is not read" "incomplete type")
     the_wrong_use_does_not_compile(tuple_of_a_const_element SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(tuple_of_references SAYS "no matching function for call to 'encode")
@@ -187,10 +190,6 @@ if(PROJECT_IS_TOP_LEVEL)
         the_wrong_use_does_not_compile(${name}
             SAYS "cbor: the head of an item selects the alternative of a std::variant, so no two alternatives take one head")
     endforeach()
-    # clang++-23 ends with a signal on this wrong use and gives no message, so the test is not made for it.
-    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        the_wrong_use_does_not_compile(variant_that_holds_itself SAYS "incomplete type")
-    endif()
     the_wrong_use_does_not_compile(enumeration_with_no_fixed_underlying_type
                                    SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(enumeration_over_a_character SAYS "no matching function for call to 'encode")

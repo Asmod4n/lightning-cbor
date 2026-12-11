@@ -63,7 +63,9 @@ template <class T, class Indices> struct views_in_a_member;
 template <class T, std::size_t... I>
 struct views_in_a_member<T, std::index_sequence<I...>> : std::bool_constant<(views_in<type_of_member<I, T>>::value || ...)> {
 };
-template <structure T> struct views_in<T> : views_in_a_member<T, std::make_index_sequence<count_of_members<T>>> {
+template <structure T>
+struct views_in<T> : std::conditional_t<holds_itself<T>::value, std::false_type,
+                                        views_in_a_member<T, std::make_index_sequence<count_of_members<T>>>> {
 };
 
 // The keys of a structure in the order of RFC 8949 section 4.2.1: the shorter key first, then byte by byte.
@@ -181,7 +183,6 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
-    static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
     static_assert(std::default_initializable<T>, "cbor: decode fills a T{}, so the class has a default constructor");
     if constexpr (struct_that_names_a_tag<T>) {
         const std::size_t place_of_the_tag = encoded.size() - at.remaining();
@@ -204,6 +205,7 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
+    static_assert(!holds_itself<T>::value, "cbor: a struct that holds itself is not read: its depth has no bound");
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
     const std::size_t place_of_the_map = encoded.size() - at.remaining();
