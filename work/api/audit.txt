@@ -1,0 +1,345 @@
+AUDIT OF THE PUBLIC API OF lightning-cbor (branch dev, include/cbor/), 2026-12-11
+================================================================================
+
+Measure: the owner's decision of 2026-12-11: "The public API follows one scheme: everything the library offers is
+offered in the same form, nothing is unusual, and the order of the arguments is the one a reader expects."
+
+What was checked: every declaration at namespace scope in cbor, cbor::structs and cbor::schema (not cbor::detail)
+of core.hpp, error.hpp, structs.hpp, schema.hpp, path.hpp, doc_end.hpp, members.hpp, gmp.hpp, rfc8949.hpp and
+rfc3629.hpp. A script that tracks braces and namespaces listed them (75 declarations); each was then read by
+hand. Every macro that the headers define was listed with grep. The tests were used only to see how calls are
+written (e.g. std::span{buffer}). What was not checked: nothing was compiled for this audit, so each claim below
+comes from reading the declarations. The semantics (what is checked on the wire) is in the audit only where it
+shows in the form of the API. gmp.hpp and rfc*.hpp declare nothing public (only cbor::detail): gmp.hpp adds
+mpz_class as a data item of cbor::structs and of cbor::at_path through detail specialisations.
+
+Notation: "R" = range_of_bytes R; the "view set" = the four overloads
+  (a) const R &encoded             requires !holds_a_view<value>
+  (b) const R &&encoded = delete   requires holds_a_view<value> && !view<R>
+  (c) R &encoded CBOR_CAPTURED_BY(value)   requires holds_a_view<value> && !view<R>
+  (d) R encoded CBOR_CAPTURED_BY(value)    requires holds_a_view<value> && view<R> && borrowed_range<R>
+Parts: S = cbor::structs, C = cbor::schema, P = cbor::at_path (the free function in namespace cbor).
+
+--------------------------------------------------------------------------------------------------------------
+1. LIST OF THE PUBLIC ENTRY POINTS
+--------------------------------------------------------------------------------------------------------------
+
+1.1 Types, concepts and constants (namespace cbor)
+
+core.hpp:84   template <class T> struct describe_members              customisation point (specialised by the user
+              or by CBOR_DEFINE_TYPE_MEMBERS). Members expected: static constexpr std::uint64_t tag_number;
+              optional static constexpr std::tuple pointers; std::array<std::string_view, N> names.
+              Used by: S, C, P (each struct needs it in C; in S and P only for a tag or a non-aggregate).
+core.hpp:88   template <class B> concept byte       = std::byte | unsigned char | char.             S, C, P
+core.hpp:91   template <class R> concept range_of_bytes = contiguous_range of a byte.               S, C, P
+core.hpp:96   struct undefined_t (operator== defaulted).                                            S, P (not C)
+core.hpp:101  inline constexpr undefined_t undefined.                                               S, P
+core.hpp:117  class simple_value: simple_value() noexcept; explicit simple_value(std::same_as<std::uint8_t>
+              auto number) (throws std::invalid_argument for 20..31); std::uint8_t number() const;
+              operator==.                                                                           S, P (not C)
+core.hpp:159  (declaration) and core.hpp:613 (definition)
+              template <std::uint64_t Number, class T> requires(is_a_tag_for_the_user(Number))
+              struct tagged_item { T content; operator==; }  static_assert: T is no struct.           S, C, P
+core.hpp:185  using positive_bignum = unsigned __int128 (only with __SIZEOF_INT128__).               S, P
+core.hpp:188  using negative_bignum = __int128.                                                     S, P
+core.hpp:194  struct bignum_content { bool is_negative; std::span<const std::byte> bytes; operator==; } S, P
+core.hpp:209  class bignum { using alternatives = std::variant<std::monostate, positive_bignum,
+              negative_bignum, bignum_content>; const alternatives &value() const; operator==; }
+              decode only.                                                                          S, P
+error.hpp:12  enum class errc : std::uint8_t { not_well_formed = 1, unexpected_end, incorrect_type,
+              value_out_of_range, indefinite_length, duplicate_key, path_not_found, key_not_found,
+              output_too_small, invalid_utf8 }.                                                     S, C, P
+error.hpp:26  struct [[nodiscard]] decode_result { std::size_t offset; errc ec;
+              explicit operator bool() const &; operator bool() const && = delete; }               S, C, P
+error.hpp:35  struct [[nodiscard]] encode_result { std::size_t size; errc ec; same operator bool. }  S, C
+structs.hpp:549/559  template <class T, class Bytes = std::vector<std::byte>> class owning
+              { owning(); move only; const T &operator*() const &; const T *operator->() const &;
+              rvalue forms deleted }.                                                               S only
+path.hpp:545  template <std::size_t N> struct path_expression { char text[N]; std::array<detail::segment,N>
+              segments; std::size_t count; consteval path_expression(const char (&)[N]);
+              std::string_view view() const; std::size_t count_of_arguments() const;
+              std::size_t count_of_arguments_before(std::size_t k) const;
+              std::span<const detail::segment> steps() const; bool selects_several_items() const; }
+              All members public (needed for a structural NTTP); detail::segment shows through.     C, P
+
+1.2 Functions
+
+doc_end.hpp:15   template <R> constexpr decode_result doc_end(const R &encoded) noexcept
+                 namespace cbor; for any CBOR (S and C bytes alike). offset = count of bytes of item 1.
+
+--- cbor::structs (structs.hpp) ---
+structs.hpp:647  decode  <R, T>  (const R &encoded, T &value) -> decode_result         view set (a)
+structs.hpp:655  decode  <R, T>  (const R &&encoded, T &value) = delete                    view set (b)
+structs.hpp:661  decode  <R, T>  (R &encoded CBOR_CAPTURED_BY(value), T &value)            view set (c)
+structs.hpp:670  decode  <R, T>  (R encoded CBOR_CAPTURED_BY(value), T &value)             view set (d)
+structs.hpp:679  decode  <B, A, T> (std::vector<B,A> &&encoded, owning<T, std::vector<B,A>> &value)
+                 -> decode_result                                                          into owning
+structs.hpp:692  encode  <B, N, T> (std::span<B,N> destination, const T &value) -> encode_result
+structs.hpp:715  encode  <B, A, T> (std::vector<B,A> &destination, const T &value) -> void (appends)
+structs.hpp:765  encode  <const auto &value> () noexcept
+                 -> const std::array<std::byte, size_of_the_encoded_item_of<value>> &    compile time
+                 (no decode_result/encode_result; T is not a template parameter of its own)
+
+--- cbor::schema (schema.hpp) ---
+schema.hpp:3112  encode <B, N, T fixed>   (std::span<B,N> destination, const T &value) -> encode_result
+schema.hpp:3124  encode <B, A, T fixed>   (std::vector<B,A> &destination, const T &value) -> void
+schema.hpp:3146  encode <B, N, T dynamic> (std::span<B,N> destination, const T &value) -> encode_result
+schema.hpp:3165  encode <B, A, T dynamic> (std::vector<B,A> &destination, const T &value) -> void
+schema.hpp:3181  decode <R, T fixed>   (const R &encoded, T &value) noexcept -> decode_result  (only (a))
+schema.hpp:3204  unverified_decode <R, T fixed> (const R &encoded, T &value) noexcept           (only (a))
+schema.hpp:3222/3230/3236/3244  decode <R, T dynamic>             view set (a)(b)(c)(d)
+schema.hpp:3254/3262/3267/3275  unverified_decode <R, T dynamic>  view set (a)(b)(c)(d)
+schema.hpp:3290/3299/3304/3313  at_path <T, path, R, V, Indices...> (encoded, V &value, Indices... indices)
+                                -> decode_result                       view set (a)(b)(c)(d)
+schema.hpp:3325/3334/3339/3348  unverified_at_path <T, path, R, V, Indices...> same           view set
+schema.hpp:3398/3409/3417/3428  at_path <T, path, R, F, Indices...> (encoded, F &&each, Indices...)
+                                walk (path with * or slice)            view set; (c)(d) have no
+                                CBOR_CAPTURED_BY (each is called inside only)
+schema.hpp:3441/3452/3459/3470  unverified_at_path <T, path, R, F, Indices...> walk          view set
+schema.hpp:3491  replace_at_path <T, path, B, N, V> (std::span<B,N> encoded, const V &member) -> decode_result
+schema.hpp:3519  replace_at_path <T, path, B, A, V> (std::vector<B,A> &encoded, const V &member) -> decode_result
+                 (no Indices; no unverified form)
+
+--- cbor::at_path (path.hpp, namespace cbor) ---
+path.hpp:960/971/978/989    at_path <path, R, T, Indices...> (encoded, T &value, Indices... indices)
+                            one item                                    view set (a)(b)(c)(d)
+path.hpp:1010/1020/1028/1038 at_path <first, second, more..., R, Ts...> (encoded, Ts &...values)
+                            several paths, one value each; no Indices allowed; (c)(d) without
+                            CBOR_CAPTURED_BY although the values hold views
+path.hpp:1058/1071/1079/1092 at_path <path, R, F, Indices...> (encoded, F &&each, Indices...)   walk
+path.hpp:1117/1131/1140/1154 at_path <path, second, more..., R, F, Indices...> (encoded, F &&each,
+                            Indices...)  walk with the fields of each item; second/more are relative
+                            to the selected item.
+Not offered by P: unverified forms, replace, encode (P is read only and has no "structs" namespace).
+
+1.3 Macros
+
+members.hpp:49  CBOR_DEFINE_TYPE_MEMBERS(type, tag_number_of_the_type, ...members)  the public macro.
+                type: required, first; tag number: required, second; members: optional (aggregate:
+                none; any other class: the list). Expands to template <> struct cbor::describe_members<type>.
+Helper macros that leak into the user's program (no #undef anywhere in include/cbor):
+  members.hpp:27-39  CBOR_PARENS, CBOR_EXPAND, CBOR_EXPAND1..4, CBOR_FOR_EACH, CBOR_FOR_EACH_HELPER,
+                     CBOR_FOR_EACH_AGAIN, CBOR_ONE_MORE_MEMBER, CBOR_POINTER_TO_THE_MEMBER,
+                     CBOR_NAME_OF_THE_MEMBER
+  core.hpp:50-68     CBOR_FLATTEN, CBOR_ALWAYS_INLINE, CBOR_COLD, CBOR_LIFETIMEBOUND, CBOR_CAPTURED_BY(value)
+  schema.hpp:24      CBOR_FILLS_A_STRUCT_IN_ONE_PIECE
+  include guards     CBOR_CORE_HPP, CBOR_ERROR_HPP, CBOR_STRUCTS_HPP, CBOR_SCHEMA_HPP, CBOR_PATH_HPP,
+                     CBOR_DOC_END_HPP, CBOR_MEMBERS_HPP, CBOR_GMP_HPP, CBOR_RFC8949_HPP, CBOR_RFC3629_HPP
+  CBOR_LIFETIMEBOUND (core.hpp:60) is defined and used nowhere.
+
+--------------------------------------------------------------------------------------------------------------
+2. MATRIX: OPERATIONS x PARTS
+--------------------------------------------------------------------------------------------------------------
+
+operation                 | cbor::structs              | cbor::schema                    | cbor::at_path
+--------------------------+----------------------------+---------------------------------+-----------------------------
+decode                    | decode(enc, v)  :647       | decode(enc, v)  :3181/:3222     | n/a (at_path<"$"> reads all)
+decode into a view        | view set :655-:670         | view set dynamic only :3230-:3244| view set :971-:989
+decode into owning        | decode(vec&&, owning&) :679| MISSING                         | MISSING
+unverified decode         | MISSING                    | unverified_decode :3204/:3254.. | MISSING (no unverified_at_path)
+encode into span          | encode(span, v) :692       | encode(span, v) :3112/:3146     | n/a
+                          |  -> encode_result          |  -> encode_result               |
+encode into vector        | encode(vec&, v) :715 ->void| encode(vec&, v) :3124/:3165 void| n/a
+encode at compile time    | encode<v>() :765 -> array& | MISSING                         | n/a
+at_path, one item         | (in P, not in S)           | at_path<T,path>(enc,v,idx...)   | at_path<path>(enc,v,idx...)
+                          |                            | :3290                           | :960
+unverified at_path        | -                          | unverified_at_path :3325        | MISSING
+at_path, several paths    | -                          | MISSING                         | at_path<p1,p2,...>(enc,v1,v2..)
+                          |                            |                                 | :1010 (no indices)
+walk / each item          | -                          | at_path<T,path>(enc,each,idx...)| at_path<path>(enc,each,idx...)
+                          |                            | :3398                           | :1058
+unverified walk           | -                          | unverified_at_path :3441        | MISSING
+walk with fields of item  | -                          | MISSING                         | at_path<p,f1,f2..>(enc,each,idx)
+                          |                            |                                 | :1117
+replace_at_path           | MISSING                    | replace_at_path<T,path>(enc,m)  | MISSING
+                          |                            | :3491 -> decode_result, no idx  |
+doc_end                   | cbor::doc_end :15 (works for all, stands in no part)
+simple_value, undefined_t | yes                        | NO (refused)                    | yes
+bignum (decode only)      | yes                        | no                              | yes
+struct without a tag      | yes (aggregate = plain map)| NO (static_assert)              | yes
+
+Differences of form for the same operation:
+F1  Where at_path stands: C offers cbor::schema::at_path; the reader of the bytes of S is cbor::at_path, in
+    namespace cbor and not cbor::structs::at_path. The three "parts" are two namespaces and one function.
+    (schema.hpp:3290 vs path.hpp:960)
+F2  Template parameters of at_path: C <T, path, R, V, Indices...>, P <path, R, T, Indices...>. The letter T is
+    the schema struct in C and the destination in P; the destination is V in C. The path is the 1st template
+    argument in P and the 2nd in C.
+F3  Name of the first path in P: `path` (path.hpp:960, :1058, :1117) and `first` (path.hpp:1010) for the
+    same position.
+F4  Return of a write: encode into span -> encode_result {size, ec}; encode into vector -> void; encode<v>()
+    -> const std::array&; replace_at_path (a write) -> decode_result {offset, ec}. Four forms for "write bytes".
+F5  The "too small" error: encode into span gives errc::output_too_small (structs.hpp:704, schema.hpp:3118);
+    replace_at_path into a too short span gives errc::unexpected_end (schema.hpp:3501).
+F6  Indices: at_path and the walk take Indices... in P and C; the several-paths form of P takes none
+    (path.hpp:1010); replace_at_path takes none (schema.hpp:3491).
+F7  View set: complete in every reader except schema::decode/unverified_decode of a fixed-size struct, which
+    has only (a) (sound: a fixed struct holds no view) and doc_end (no destination). The several-path forms
+    (path.hpp:1028, :1038) have no CBOR_CAPTURED_BY although their values capture views; the one-path forms
+    (path.hpp:978, :989) and structs::decode (structs.hpp:661, :670) have it.
+F8  owning: only structs::decode (structs.hpp:679). schema::decode, schema::at_path and cbor::at_path into a
+    view have no owning form. owning<T, Bytes> accepts any Bytes as a type, but only std::vector<B, A> works.
+F9  Error of a value that cannot be written: encode throws std::invalid_argument (invalid UTF-8, a date that
+    is no date, a valueless variant) and std::length_error (schema), decode gives errc::invalid_utf8. The same
+    fault is an errc in one direction and an exception in the other.
+F10 noexcept: schema::decode of a fixed struct and doc_end are noexcept; every other decode, all at_path forms
+    and encode<v>() (noexcept) differ. A reader cannot infer it from the operation.
+F11 Name of the destination: `value` (decode, at_path), `values` (several paths), `each` (walk), `member`
+    (replace_at_path); name of the bytes: `encoded` for reading AND for replace_at_path (a write), and
+    `destination` for encode.
+F12 Meaning of decode_result::offset: count of bytes of the item (decode, doc_end), place of the item (at_path),
+    place of the first array (walk), place of the item of the first path or 0 (several paths), place of the
+    member (replace_at_path), place of the error (all, after an error).
+F13 Destination types of encode: only std::span<B, N> and std::vector<B, A>&. A std::array or a C array needs
+    std::span{buf} (tests: schema_numbers_and_texts.cpp:103), while decode takes any range_of_bytes.
+F14 Meaning of "$" in P: in at_path<"$.a", "$.b">(enc, a, b) each path starts at the root; in
+    at_path<"$.x[*]", "$.a">(enc, each) the second path starts at the selected item. Same name, same syntax,
+    two meanings, chosen by whether the first path holds a wildcard (path.hpp:1010 vs :1117).
+
+--------------------------------------------------------------------------------------------------------------
+3. ORDER AGAINST THE STANDARD LIBRARY
+--------------------------------------------------------------------------------------------------------------
+
+O1  decode(encoded, value): bytes first, value second. Follows std::from_chars(first, last, value) and
+    std::ranges::copy(in, out) (input first). KEPT.
+O2  encode(destination, value): bytes first, value second. Follows std::to_chars(first, last, value) and
+    std::format_to(out, fmt, args...) (output first). Breaks std::ranges::copy(in, out) (input first), but the
+    pair decode/encode keeps one rule, "bytes first", the rule of from_chars/to_chars. KEPT.
+O3  replace_at_path(encoded, member): bytes first, value second, as std::to_chars. KEPT.
+O4  Template arguments that the user gives come first, deduced ones after: at_path<path>(...),
+    schema::at_path<T, path>(...), replace_at_path<T, path>(...). Follows std::get<I>(t), std::bit_cast<To>(from),
+    std::make_unique<T>(args...). KEPT. Within C the struct type T comes before the path; a reader of
+    std::get<I>(t) would say "the selector, then the object"; there the object is a function argument, here
+    T is a template argument because it cannot be deduced, so T-before-path reads as "the type, then the
+    selector inside it", as std::tuple_element<I, T> breaks and std::variant_alternative<I, T> breaks
+    (both: index first, type second). BREAKS the order of std::tuple_element<I, T>.
+O5  Indices... after the destination: at_path<"$.a[{}]">(encoded, value, i). In std::format(fmt, args...) and
+    std::format_to(out, fmt, args...) the arguments follow their format string at once; here the path is a
+    template argument, so the arguments of the path stand behind encoded AND the destination. The doc comment
+    itself names std::format (path.hpp:957). PARTLY breaks std::format_to(out, fmt, args...): the order
+    "out, fmt, args" would be "value, path, indices"; here it is "encoded, value, indices". Defensible (a
+    variadic pack must stand last), but the reader of format expects the arguments next to the format.
+O6  walk: (encoded, each, indices...): follows std::ranges::for_each(r, f) (range first, function second). KEPT.
+O7  several paths: at_path<p1, p2>(encoded, v1, v2): the n-th value belongs to the n-th path, as std::tie and
+    the bindings of std::get<I>. KEPT.
+O8  tagged_item<Number, T> (core.hpp:159, :613): number first, type second. BREAKS std::array<T, N>,
+    std::integral_constant<T, v>, std::span<T, Extent>, std::extents? (std::array is the closest: a type and a
+    number that qualifies it; in std the type always comes first). It also breaks the library's own macro
+    CBOR_DEFINE_TYPE_MEMBERS(type, number, ...) (members.hpp:49), which puts the type first.
+O9  owning<T, Bytes = std::vector<std::byte>>: value type first, storage second with a default. Follows
+    std::vector<T, Allocator>, std::basic_string<C, Traits, A>. KEPT.
+O10 path_expression<N>: deduced from the literal, as std::basic_fixed_string proposals and std::array via
+    CTAD. KEPT.
+O11 decode_result {offset, ec} / encode_result {size, ec}: std::from_chars_result {ptr, ec} and
+    std::to_chars_result {ptr, ec} use ONE first member name for both directions; here two names (offset,
+    size) for "where the bytes end". The member `ec` and the enum `errc` follow std. C++26 gives
+    from_chars_result an operator bool that works on a temporary; here operator bool() const && is deleted
+    (error.hpp:31, :40), so `if (!cbor::structs::decode(b, v))` does not compile. BREAKS the C++26 form of
+    std::from_chars_result::operator bool (deliberate, guarded by test does_not_compile/result_of_a_temporary.cpp).
+O12 encode into vector returns void: std::format_to returns the iterator past the end, std::ranges::copy
+    returns {in, out}; every std function that writes tells where it ended. BREAKS std::format_to.
+O13 encode<value>() returns const std::array<std::byte, N>& (structs.hpp:765): the bytes are the result, not a
+    destination; std::to_array / constexpr std::array follow that form. Same name as encode(destination, value)
+    with a different form (no destination, no result object, value as template argument). The NTTP is a
+    `const auto &` (an object of static storage), unlike std::integral_constant<T, v> (a value).
+O14 undefined_t / undefined: follows std::nullopt_t / std::nullopt. KEPT.
+O15 errc: follows std::errc; the members with "_not_found" and "_too_small" read like std (no_such_file...).
+O16 simple_value: number() accessor; bignum: value() returning a std::variant; tagged_item: public member
+    `content`; owning: operator* / operator->. Four ways to reach the thing inside a wrapper. std::optional
+    offers value() and operator*; std::pair offers public members. A reader expects tagged_item.content but
+    bignum.value() (not bignum.content or *bignum) to be the same kind of access. Mild.
+
+--------------------------------------------------------------------------------------------------------------
+4. NAMES
+--------------------------------------------------------------------------------------------------------------
+
+N1  One name for several things: `at_path` is
+      - read one item into a value (path.hpp:960, schema.hpp:3290),
+      - read several items into several values (path.hpp:1010),
+      - call a function for each item (walk) (path.hpp:1058, schema.hpp:3398),
+      - call a function with the fields of each item (path.hpp:1117).
+    The overload is chosen by the content of the path string (wildcard or not) and by the kind of the second
+    argument. std gives a read and a walk two names (std::ranges::find vs std::ranges::for_each).
+N2  One name for two things: `encode` writes into a destination (structs.hpp:692, :715) and gives a
+    compile-time array (structs.hpp:765).
+N3  One name for two things: decode_result::offset means a count of bytes, the place of an item, the place
+    of the first array, or the place of an error (see F12).
+N4  One name for two things: `cbor::byte` is a concept (core.hpp:88) whose name is the name of the type
+    std::byte; with `using namespace std; using namespace cbor;` the name `byte` is ambiguous.
+N5  One name for two things: "$" in a further path of P (F14).
+N6  Two names for one thing: count of bytes = `offset` in decode_result and `size` in encode_result
+    (error.hpp:28, :37).
+N7  Two names for one thing: the tag number is `Number` (tagged_item), `tag_number` (describe_members member),
+    `tag_number_of_the_type` (macro parameter).
+N8  Two names for one thing: the member list is "describe" in describe_members and "define ... members" in
+    CBOR_DEFINE_TYPE_MEMBERS; both also carry the tag, which neither name says.
+N9  Two names for one thing: "not there": errc::key_not_found (a member of a struct missing from a map,
+    structs.hpp:252, core.hpp:2033) and errc::path_not_found (an item of a path missing). Defensible as two
+    places, but a struct member is the item at the path "$.member".
+N10 positive_bignum (core.hpp:185) holds 0, so "non-negative"; it is plain unsigned __int128, the same type
+    the user writes; negative_bignum is __int128, which holds positive values too. The names describe the
+    role in bignum, not the type.
+N11 Abbreviation: doc_end (doc_end.hpp:15) is the only abbreviated name; every other name is spelled out
+    (unverified_decode, path_expression, replace_at_path). It also stands in namespace cbor while decode/encode
+    stand in cbor::structs / cbor::schema.
+N12 describe_members is a verb as the name of a trait; std names traits and customisation points with nouns
+    (std::formatter, std::hash, std::tuple_size).
+N13 Stale text: path.hpp:1-2 says "one value ... it refuses every other selector", while the file reads
+    wildcards, slices, several paths and walks.
+
+--------------------------------------------------------------------------------------------------------------
+5. MACROS AGAINST THE TYPE TEMPLATES
+--------------------------------------------------------------------------------------------------------------
+
+M1  Order: CBOR_DEFINE_TYPE_MEMBERS(type, number, members...) puts the type first; tagged_item<Number, T>
+    puts the number first. Same job (a tag for a type), opposite orders. std::array<T, N> agrees with the macro.
+M2  What is optional: in the macro the tag is REQUIRED and the members are optional; there is no form that
+    lists members without a tag. tagged_item needs both. describe_members by hand: tag_number required
+    (test does_not_compile/described_with_no_tag.cpp), pointers/names optional.
+M3  Tag of a struct by macro, tag of any other type by template, and the two exclude each other:
+    tagged_item<N, Struct> does not compile (core.hpp:616 static_assert). A struct cannot get a second tag or
+    a tag only at one place of use; a non-struct cannot get a tag by the macro.
+M4  Whether a struct needs the macro differs by part: cbor::structs and cbor::at_path take an aggregate with
+    no description as a plain map (no tag); cbor::schema refuses it (schema.hpp:90 struct_with_a_tag =
+    structure<T>, then members.hpp:283 static_assert); a class that is no aggregate needs the macro, and so a
+    tag, in every part. So "untagged struct" exists in S and P for aggregates only.
+M5  The macro stands outside every namespace and specialises a template in cbor (members.hpp:49-56); a
+    partial specialisation for a class template is possible only by hand (core.hpp:80). One job, two forms,
+    and the macro cannot do the one for templates.
+M6  The macro writes `::std::uint64_t` (members.hpp:51) but members.hpp/core.hpp include <cstdint>, so this
+    is sound; noted only because the helper macros (CBOR_FOR_EACH, CBOR_EXPAND...) are not #undef'd and take
+    general names in the user's macro namespace.
+
+--------------------------------------------------------------------------------------------------------------
+6. INCONSISTENCIES, ORDERED BY HOW OFTEN A USER MEETS THEM
+--------------------------------------------------------------------------------------------------------------
+ 1  at_path of S is cbor::at_path, of C cbor::schema::at_path; no cbor::structs::at_path  (path.hpp:960,
+    schema.hpp:3290). std form: one namespace per family, as std::ranges::find / std::find.
+ 2  encode into vector returns void, into span encode_result, at compile time const std::array&
+    (structs.hpp:715, :692, :765; schema.hpp:3124/3165). std form: std::format_to returns where it ended.
+ 3  decode_result.offset vs encode_result.size for the count of bytes; offset with five meanings
+    (error.hpp:28, :37). std form: from_chars_result/to_chars_result share {ptr, ec}.
+ 4  operator bool deleted on a temporary (error.hpp:31, :40). std form: C++26 from_chars_result::operator bool.
+ 5  at_path is one name for read-one, read-several, walk and walk-with-fields; "$" of a further path changes
+    meaning (path.hpp:1010 vs :1117). std form: std::ranges::find vs std::ranges::for_each.
+ 6  encode takes only std::span<B,N> or std::vector&: std::array needs std::span{} (structs.hpp:692,
+    schema.hpp:3112) while decode takes any range. std form: std::ranges::copy(in, out) takes any range.
+ 7  tagged_item<Number, T> vs CBOR_DEFINE_TYPE_MEMBERS(type, number) (core.hpp:613, members.hpp:49).
+    std form: std::array<T, N>, std::integral_constant<T, v>: type first.
+ 8  template order of at_path: C <T, path, R, V>, P <path, R, T> (schema.hpp:3290, path.hpp:960).
+    std form: std::tuple_element<I, T>, std::variant_alternative<I, T>: selector first.
+ 9  indices after the destination (path.hpp:960): std::format_to(out, fmt, args...) keeps args beside fmt.
+10  Gaps: owning only in structs::decode (structs.hpp:679); unverified only in C; encode<v>() only in S;
+    several paths and walk-with-fields only in P; replace_at_path only in C and without indices.
+11  Faults: same fault an errc on decode, an exception on encode (structs.hpp:698-702); too-small =
+    output_too_small in encode, unexpected_end in replace_at_path (schema.hpp:3501). std::to_chars reports
+    by errc, never throws.
+12  Untagged struct allowed in S/P, refused in C; tag required by the macro, members optional; struct cannot be
+    a tagged_item (members.hpp:283, core.hpp:616).
+13  Names: cbor::byte vs std::byte (core.hpp:88); doc_end abbreviated and outside the parts
+    (doc_end.hpp:15); describe_members vs CBOR_DEFINE_TYPE_MEMBERS; key_not_found vs path_not_found;
+    positive_bignum holds 0.
+14  Access to the inside of a wrapper: number(), value(), .content, operator* (core.hpp:125, :214, :617,
+    structs.hpp:584).
+15  CBOR_CAPTURED_BY missing on the several-path view overloads (path.hpp:1028, :1038); leaking helper macros
+    and the unused CBOR_LIFETIMEBOUND (core.hpp:60); stale header text of path.hpp:1-2.
