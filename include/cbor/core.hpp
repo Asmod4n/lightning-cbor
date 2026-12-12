@@ -2965,6 +2965,12 @@ template <class V> struct size_that_comes_back_after_a_throw {
     }
 };
 
+template <class R>
+concept output_range_of_bytes =
+    range_of_bytes<R> && std::ranges::sized_range<R> && std::ranges::borrowed_range<R> &&
+    std::ranges::output_range<R, std::ranges::range_value_t<R>> &&
+    !requires(std::remove_cvref_t<R> &range) { range.push_back(std::ranges::range_value_t<R>{}); };
+
 template <byte B> struct fixed_sink {
     std::span<B> destination;
     std::size_t size = 0;

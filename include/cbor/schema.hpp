@@ -3137,11 +3137,13 @@ namespace schema
 {
 
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
-/// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar.
-template <byte B, std::size_t N, detail::schema_struct_of_fixed_size T>
-[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
+/// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar. `destination` is a
+/// contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array or a
+/// `std::span`.
+template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T>
+[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
 {
-    detail::fixed_sink<B> sink{destination};
+    detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     sink.put(detail::encoded(value));
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::output_too_small};
@@ -3173,12 +3175,14 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 /// holds no value. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with the
 /// whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or more,
 /// which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
-/// `std::vector` of the same elements is; a `std::span` of elements is written and is not read.
-template <byte B, std::size_t N, detail::schema_struct_of_dynamic_size T>
-[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
+/// `std::vector` of the same elements is; a `std::span` of elements is written and is not read. `destination` is
+/// a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array or a
+/// `std::span`.
+template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size T>
+[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
-    detail::fixed_sink<B> sink{destination};
+    detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     detail::put_schema(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);

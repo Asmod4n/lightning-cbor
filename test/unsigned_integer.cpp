@@ -147,6 +147,37 @@ TEST_CASE("encode writes the same bytes into a span and into a vector")
     CHECK(refused.offset == 0);
 }
 
+// The declaration of encode takes any contiguous range of bytes of a fixed size as its destination. Each kind
+// of such a range must give the bytes of the vector form, and a range that is too small must stay an error.
+TEST_CASE("encode writes into a std::array, a C array and a std::span of each extent")
+{
+    const std::uint32_t value = 1000000;
+    std::vector<std::byte> grown;
+    cbor::structs::encode(grown, value);
+
+    std::array<std::byte, 1 + sizeof(value)> into_an_array{};
+    const cbor::encode_result by_array = cbor::structs::encode(into_an_array, value);
+    CHECK(by_array);
+    CHECK(by_array.offset == grown.size());
+    CHECK(std::ranges::equal(into_an_array, grown));
+
+    std::byte into_a_c_array[1 + sizeof(value)]{};
+    const cbor::encode_result by_c_array = cbor::structs::encode(into_a_c_array, value);
+    CHECK(by_c_array);
+    CHECK(std::ranges::equal(into_a_c_array, grown));
+
+    std::array<unsigned char, 1 + sizeof(value)> behind_a_span{};
+    const cbor::encode_result by_dynamic_span =
+        cbor::structs::encode(std::span<unsigned char>{behind_a_span}, value);
+    CHECK(by_dynamic_span);
+    CHECK(by_dynamic_span.offset == grown.size());
+
+    std::array<std::byte, sizeof(value)> too_small{};
+    const cbor::encode_result refused = cbor::structs::encode(too_small, value);
+    CHECK_FALSE(refused);
+    CHECK(refused.ec == cbor::errc::output_too_small);
+}
+
 // The result of an encode into a std::vector says where the item ends, as std::to_chars and std::format_to do.
 // The vector here holds an item before the call, so the end is not the count of the appended bytes.
 TEST_CASE("encode into a vector gives the end of the item in the vector")

@@ -931,11 +931,12 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 /// throws `std::invalid_argument`
 /// for a `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
 /// character, for a `std::chrono::year_month_day` that is no date of the
-/// calendar and for a `std::variant` that holds no value.
-template <byte B, std::size_t N, detail::data_item T>
-[[nodiscard]] constexpr encode_result encode(std::span<B, N> destination, const T &value)
+/// calendar and for a `std::variant` that holds no value. `destination` is a contiguous range of bytes of a fixed
+/// size that outlives the call, such as a `std::array`, a C array or a `std::span`.
+template <detail::output_range_of_bytes R, detail::data_item T>
+[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
 {
-    detail::fixed_sink<B> sink{destination};
+    detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     detail::append(sink, value);
     if (sink.has_invalid_utf8) [[unlikely]]
         detail::throw_invalid_argument(detail::text_is_not_utf8);
