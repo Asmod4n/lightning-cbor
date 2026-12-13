@@ -10,3 +10,10 @@ RUN apt-get update \
     nlohmann-json3-dev libcapnp-dev capnproto \
     mandoc nodejs chromium tidy vnu \
  && rm -rf /var/lib/apt/lists/*
+COPY safe-c-linux-x86_64.tar.gz /tmp/
+RUN mkdir -p /opt \
+ && tar xzf /tmp/safe-c-linux-x86_64.tar.gz -C /opt \
+ && mv /opt/safe-c-linux-x86_64 /opt/safe-c \
+ && ln -s /opt/safe-c/bin/safec++ /usr/local/bin/safec++ \
+ && ln -s /opt/safe-c/bin/safecc /usr/local/bin/safecc \
+ && rm /tmp/safe-c-linux-x86_64.tar.gz

@@ -2,13 +2,13 @@
 # Usage: images/update.sh [name...]   (default: compiler floor verification)
 # Builds each image from images/<name>/Containerfile with the current packages of Debian sid into <name>:next, and
 # tags it <name>:latest when the build succeeds. A build that fails keeps
-# the old image. A build starts only when at least 10 GB of the disk are free (owner 2026-11-21). Each log lies in
+# the old image. A file from outside the distribution stands in images/<name>/URLS as "<file> <url>" and in
+# images/<name>/SHA256SUMS with its checksum; it is downloaded into the context of the build and checked. A build starts only when at least 10 GB of the disk are free (owner 2026-11-21). Each log lies in
 # /tmp/claude-0/images-update/<name>.log. Exits 1 when a build failed or was
 # skipped.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 logs=/tmp/claude-0/images-update
-mull=https://github.com/mull-project/mull/releases/download/0.38.0
 mkdir -p "$logs"
 exec 9> /tmp/claude-0/images.lock
 flock 9
@@ -28,9 +28,9 @@ for name in ${@:-compiler floor verification}; do
   cp "$here/$name/Containerfile" "$context/"
   if [ -f "$here/$name/SHA256SUMS" ]; then
     cp "$here/$name/SHA256SUMS" "$context/"
-    for f in $(awk '{print $2}' "$here/$name/SHA256SUMS"); do
-      curl -fsSL -m 300 -o "$context/$f" "$mull/$f" >> "$logs/$name.log" 2>&1 || true
-    done
+    while read -r f url; do
+      curl -fsSL -m 900 -o "$context/$f" "$url" >> "$logs/$name.log" 2>&1 || true
+    done < "$here/$name/URLS"
     if ! (cd "$context" && sha256sum -c SHA256SUMS) >> "$logs/$name.log" 2>&1; then
       echo "$name: failed, the downloaded files do not match SHA256SUMS, see $logs/$name.log"
       status=1
