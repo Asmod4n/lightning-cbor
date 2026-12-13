@@ -418,10 +418,10 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         std::size_t which = count;
         if (key.major == major_type::text_string) {
             front_and_rest<B> content = split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
-            if (!content.rest) [[unlikely]]
+            if (!content.rest()) [[unlikely]]
                 return {};
-            which = index_of_the_member<T>(content.front, indices);
-            at = std::move(content.rest);
+            which = index_of_the_member<T>(content.front(), indices);
+            at = content.rest();
         } else {
             at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
             if (!at) [[unlikely]]

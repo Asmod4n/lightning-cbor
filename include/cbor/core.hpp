@@ -56,6 +56,12 @@
 #define CBOR_COLD
 #endif
 
+#if defined(__clang__)
+#define CBOR_VIEW [[gsl::Pointer]]
+#else
+#define CBOR_VIEW
+#endif
+
 #if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetime_capture_by)
 #define CBOR_CAPTURED_BY(value) [[clang::lifetime_capture_by(value)]]
 #else
@@ -1027,29 +1033,33 @@ constexpr bool the_room_is_less_than(std::size_t count, std::size_t capacity, st
 }
 
 template <byte B> class cursor;
+template <byte B> class front_and_rest;
 
-template <byte B> struct front_and_rest {
-    std::span<const B> front;
-    cursor<B> rest;
-};
-
-template <byte B> class cursor
+template <byte B> class [[nodiscard]] CBOR_VIEW cursor
 {
-    std::span<const B> bytes;
+    std::span<const B> bytes{};
     constexpr explicit cursor(std::span<const B> rest) noexcept : bytes{rest} {}
     template <byte C> friend constexpr cursor<C> start_at(std::span<const C> encoded) noexcept;
     template <byte C> friend constexpr front_and_rest<C> split_at(cursor<C> at, std::uint64_t count) noexcept;
 
   public:
     constexpr cursor() noexcept = default;
-    cursor(const cursor &) = delete;
-    cursor &operator=(const cursor &) = delete;
-    constexpr cursor(cursor &&) noexcept = default;
-    constexpr cursor &operator=(cursor &&) noexcept = default;
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
     constexpr bool starts_with(std::uint8_t first) const noexcept { return !bytes.empty() && to_uint8(bytes.front()) == first; }
     constexpr bool reads_the_next_head(head &found) const noexcept { return static_cast<bool>(read_head(cursor{bytes}, found)); }
+};
+
+template <byte B> class CBOR_VIEW front_and_rest
+{
+    std::span<const B> first_bytes{};
+    cursor<B> next{};
+
+  public:
+    constexpr front_and_rest() noexcept = default;
+    constexpr front_and_rest(std::span<const B> first, cursor<B> after) noexcept : first_bytes{first}, next{after} {}
+    constexpr std::span<const B> front() const noexcept { return first_bytes; }
+    constexpr cursor<B> rest() const noexcept { return next; }
 };
 
 template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexcept
@@ -1080,25 +1090,25 @@ constexpr bool is_a_reserved_two_byte_encoding_of_a_simple_value(const head &fou
 template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexcept
 {
     front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
-    if (!initial.rest) [[unlikely]]
+    if (!initial.rest()) [[unlikely]]
         return {};
-    const std::uint8_t initial_byte = to_uint8(initial.front.front());
+    const std::uint8_t initial_byte = to_uint8(initial.front().front());
     found.major = major_type{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
     found.information = static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
     if (found.information < rfc8949::least_information_with_following_bytes) {
         found.argument = found.information;
-        return std::move(initial.rest);
+        return initial.rest();
     }
     if (found.information > rfc8949::greatest_information_with_following_bytes) [[unlikely]]
         return {};
-    front_and_rest<B> following = split_at(std::move(initial.rest), count_of_following_bytes(found.information));
-    if (!following.rest) [[unlikely]]
+    front_and_rest<B> following = split_at(initial.rest(), count_of_following_bytes(found.information));
+    if (!following.rest()) [[unlikely]]
         return {};
     std::uint64_t in_network_byte_order = 0;
-    for (const B next : following.front)
+    for (const B next : following.front())
         in_network_byte_order = (in_network_byte_order << rfc8949::bits_of_a_byte) | to_uint8(next);
     found.argument = in_network_byte_order;
-    return std::move(following.rest);
+    return following.rest();
 }
 
 template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
@@ -1212,12 +1222,12 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
         return {};
     const std::size_t count_of_the_bytes_left = next.remaining();
     front_and_rest<B> all_that_is_left = split_at(std::move(next), count_of_the_bytes_left);
-    front_and_rest<B> content = split_at(start_at(all_that_is_left.front), of_the_bytes.argument);
+    front_and_rest<B> content = split_at(start_at(all_that_is_left.front()), of_the_bytes.argument);
     unsigned_integer_of_128_bits number = 0;
-    if (!content.rest || !the_content_of_the_bignum_gives_the_number(content.front, all_that_is_left.front, number) ||
+    if (!content.rest() || !the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number) ||
         !the_number_and_its_sign_give_the_value(number, is_negative, value)) [[unlikely]]
         return {};
-    return std::move(content.rest);
+    return content.rest();
 }
 
 // A basic integer and a bignum that fits fill an integer of 128 bits; every other bignum fills the content.
@@ -1242,22 +1252,22 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
         return {};
     const std::size_t count_of_the_bytes_left = next.remaining();
     front_and_rest<B> all_that_is_left = split_at(std::move(next), count_of_the_bytes_left);
-    front_and_rest<B> content = split_at(start_at(all_that_is_left.front), of_the_bytes.argument);
-    if (!content.rest) [[unlikely]]
+    front_and_rest<B> content = split_at(start_at(all_that_is_left.front()), of_the_bytes.argument);
+    if (!content.rest()) [[unlikely]]
         return {};
     positive_bignum number = 0;
-    if (the_content_of_the_bignum_gives_the_number(content.front, all_that_is_left.front, number)) [[likely]] {
+    if (the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number)) [[likely]] {
         negative_bignum negative = 0;
         if (!is_negative)
             fills_a_bignum::with(value, number);
         else if (the_number_and_its_sign_give_the_value(number, is_negative, negative))
             fills_a_bignum::with(value, negative);
         else
-            fills_a_bignum::with(value, bignum_content{is_negative, view_as<std::byte>(content.front)});
-        return std::move(content.rest);
+            fills_a_bignum::with(value, bignum_content{is_negative, view_as<std::byte>(content.front())});
+        return content.rest();
     }
-    fills_a_bignum::with(value, bignum_content{is_negative, view_as<std::byte>(content.front)});
-    return std::move(content.rest);
+    fills_a_bignum::with(value, bignum_content{is_negative, view_as<std::byte>(content.front())});
+    return content.rest();
 }
 #endif
 
@@ -1504,13 +1514,13 @@ template <byte B, character T> constexpr cursor<B> read(cursor<B> at, T &value)
     if (!after_the_head || !takes<T>(found) || found.argument > most_octets_of_one<T>) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
-    const character_and_its_octets first = first_character_of(content.front);
-    if (first.count_of_octets == 0 || first.count_of_octets != content.front.size()) [[unlikely]]
+    const character_and_its_octets first = first_character_of(content.front());
+    if (first.count_of_octets == 0 || first.count_of_octets != content.front().size()) [[unlikely]]
         return {};
     value = static_cast<T>(first.scalar_value);
-    return std::move(content.rest);
+    return content.rest();
 }
 
 #if defined(WITH_UTF8CHECKS)
@@ -1527,16 +1537,16 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     if (!after_the_head || !takes<T>(found)) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
 #if defined(WITH_UTF8CHECKS)
     if constexpr (is_a_checked_text_string<T>) {
-        if (!is_valid_utf8(content.front)) [[unlikely]]
+        if (!is_valid_utf8(content.front())) [[unlikely]]
             return {};
     }
 #endif
-    assign_string(value, content.front);
-    return std::move(content.rest);
+    assign_string(value, content.front());
+    return content.rest();
 }
 
 template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
@@ -1546,14 +1556,14 @@ template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B
     if (!after_the_head || !takes<T>(found)) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
     if consteval {
-        std::ranges::transform(content.front.template first<std::tuple_size_v<T>>(), value.begin(), cast_to<std::byte>);
+        std::ranges::transform(content.front().template first<std::tuple_size_v<T>>(), value.begin(), cast_to<std::byte>);
     } else {
-        std::ranges::copy(view_as<std::byte>(content.front).template first<std::tuple_size_v<T>>(), value.begin());
+        std::ranges::copy(view_as<std::byte>(content.front()).template first<std::tuple_size_v<T>>(), value.begin());
     }
-    return std::move(content.rest);
+    return content.rest();
 }
 
 template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(R &&whole)
@@ -1662,16 +1672,16 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
         [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
-    if (!content.rest || content.front.size() % sizeof(E) != 0) [[unlikely]]
+    if (!content.rest() || content.front().size() % sizeof(E) != 0) [[unlikely]]
         return {};
-    value.resize(content.front.size() / sizeof(E));
+    value.resize(content.front().size() / sizeof(E));
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
-        copy_the_elements_from(content.front, std::span<E>{value});
+        copy_the_elements_from(content.front(), std::span<E>{value});
     } else {
-        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front)))
+        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front())))
             element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
     }
-    return std::move(content.rest);
+    return content.rest();
 }
 
 template <number_of_a_typed_array E, byte B>
@@ -1683,7 +1693,7 @@ constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> 
         [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
-    if (!content.rest || content.front.size() % sizeof(E) != 0) [[unlikely]]
+    if (!content.rest() || content.front().size() % sizeof(E) != 0) [[unlikely]]
         return {};
     return content;
 }
@@ -1715,15 +1725,15 @@ template <byte B, std_array_of_numbers T> constexpr cursor<B> read(cursor<B> at,
         return {};
     const order_of_a_typed_array order = order_that_the_tag_states<E>(found.argument);
     front_and_rest<B> content = split_at_the_elements_that_the_tag_states<E>(std::move(next), order);
-    if (!content.rest || content.front.size() != std::span<const E>{value}.size_bytes()) [[unlikely]]
+    if (!content.rest() || content.front().size() != std::span<const E>{value}.size_bytes()) [[unlikely]]
         return {};
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
-        copy_the_elements_from(content.front, std::span<E>{value});
+        copy_the_elements_from(content.front(), std::span<E>{value});
     } else {
-        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front)))
+        for (auto [element, bytes] : std::views::zip(value, chunk<sizeof(E)>(content.front())))
             element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
     }
-    return std::move(content.rest);
+    return content.rest();
 }
 
 template <byte B, deque_or_list_of_numbers T> constexpr cursor<B> read(cursor<B> at, T &value)
@@ -1749,12 +1759,12 @@ template <byte B, deque_or_list_of_numbers T> constexpr cursor<B> read(cursor<B>
         return {};
     const order_of_a_typed_array order = order_that_the_tag_states<E>(found.argument);
     front_and_rest<B> content = split_at_the_elements_that_the_tag_states<E>(std::move(next), order);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
     value.clear();
-    for (auto bytes : chunk<sizeof(E)>(content.front))
+    for (auto bytes : chunk<sizeof(E)>(content.front()))
         value.push_back(element_in_the_order<E, B>(order, std::span<const B>{bytes}.template first<sizeof(E)>()));
-    return std::move(content.rest);
+    return content.rest();
 }
 
 template <byte B, span_that_is_written T> constexpr cursor<B> read(cursor<B>, T &)
@@ -1928,7 +1938,7 @@ constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64
                                                        Report &report) noexcept
 {
     front_and_rest<B> parts = split_at(std::move(at), count);
-    if (!parts.rest) [[unlikely]]
+    if (!parts.rest()) [[unlikely]]
         report(errc::unexpected_end, encoded.size());
     return parts;
 }
@@ -1978,7 +1988,7 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
             return {};
         --pending;
         if (found.major == major_type::byte_string || found.major == major_type::text_string) {
-            at = split_at(std::move(at), found.argument).rest;
+            at = split_at(std::move(at), found.argument).rest();
         } else if (found.major == major_type::array || found.major == major_type::map) {
             const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
             if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
@@ -2012,7 +2022,7 @@ template <byte B, class Report>
 {
     std::uint64_t pending = 0;
     if (found.major == major_type::byte_string || found.major == major_type::text_string)
-        at = split_at(std::move(at), found.argument).rest;
+        at = split_at(std::move(at), found.argument).rest();
     else if (found.major == major_type::array)
         pending = found.argument;
     else if (found.major == major_type::map)
@@ -2377,7 +2387,7 @@ template <data_item T, byte B>
         cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
         if (of_the_bytes.major != major_type::byte_string)
             return {place_of_the_bytes, errc::incorrect_type};
-        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest)
+        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest())
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, when_the_item_is_read};
     } else if constexpr (typed_array_that_is_read<T>) {
@@ -2406,7 +2416,7 @@ template <data_item T, byte B>
         cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
         if (of_the_bytes.major != major_type::byte_string)
             return {place_of_the_bytes, errc::incorrect_type};
-        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest)
+        if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest())
             return {encoded.size(), errc::unexpected_end};
         if (of_the_bytes.argument % sizeof(E) != 0)
             return {place_of_the_head, errc::incorrect_type};
@@ -2479,11 +2489,11 @@ template <data_item T, byte B>
         return {place_of_the_head, errc::not_well_formed};
     } else if constexpr (character<T>) {
         const front_and_rest<B> content = split_at(std::move(next), found.argument);
-        if (!content.rest)
+        if (!content.rest())
             return {encoded.size(), errc::unexpected_end};
-        if (content.front.size() > rfc3629::most_octets_of_a_character)
+        if (content.front().size() > rfc3629::most_octets_of_a_character)
             return {place_of_the_head, errc::value_out_of_range};
-        for (std::span<const B> left = content.front; !left.empty();) {
+        for (std::span<const B> left = content.front(); !left.empty();) {
             const character_and_its_octets first = first_character_of(left);
             if (first.count_of_octets == 0)
                 return {place_of_the_head, errc::invalid_utf8};
@@ -2491,11 +2501,11 @@ template <data_item T, byte B>
         }
         return {place_of_the_head, errc::value_out_of_range};
     } else if constexpr (string<T>) {
-        if (!split_at(std::move(next), found.argument).rest)
+        if (!split_at(std::move(next), found.argument).rest())
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, errc::invalid_utf8};
     } else if constexpr (byte_string_of_fixed_size<T>) {
-        if (!split_at(std::move(next), found.argument).rest)
+        if (!split_at(std::move(next), found.argument).rest())
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, errc::not_well_formed};
     } else {
@@ -2512,7 +2522,7 @@ template <tagged_standard_type T, byte B>
     if (of_the_head.ec != errc{})
         return of_the_head;
     head found{};
-    read_head(start_at(encoded), found);
+    static_cast<void>(read_head(start_at(encoded), found));
     const bool is_a_number = takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
     return {place_of_the_content, is_a_number ? errc::value_out_of_range : errc::incorrect_type};
 }
@@ -2551,7 +2561,7 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     } else if constexpr (structure<T>) {
         T probe{};
         report_of_the_error report;
-        read_structure(start_at(encoded), probe, encoded, report);
+        static_cast<void>(read_structure(start_at(encoded), probe, encoded, report));
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return [&]<class C, tag_of_the_type Tag>(std::type_identity<basic_tagged_item<C, Tag>>) {
@@ -2566,12 +2576,12 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     } else if constexpr (extended_time_or_duration<T>) {
         T probe{};
         report_of_the_error report;
-        read_the_extended_type(start_at(encoded), probe, encoded, report);
+        static_cast<void>(read_the_extended_type(start_at(encoded), probe, encoded, report));
         return report.found;
     } else if constexpr (is_a_variant<T>) {
         T probe{};
         report_of_the_error report;
-        read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report);
+        static_cast<void>(read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report));
         return report.found;
     } else {
         return find_the_error_of_an_item_with_no_tag<T>(encoded);

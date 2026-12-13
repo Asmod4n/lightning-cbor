@@ -1574,9 +1574,9 @@ constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &coun
 {
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> item = split_at_or_report_the_end(std::move(at), size_of_an_offset, encoded, report);
-    if (!item.rest) [[unlikely]]
+    if (!item.rest()) [[unlikely]]
         return {};
-    const std::span<const B, size_of_an_offset> all = item.front.template first<size_of_an_offset>();
+    const std::span<const B, size_of_an_offset> all = item.front().template first<size_of_an_offset>();
     if constexpr (types_are_checked) {
         if (byte_at<0>(all) != initial_byte_before_a_count_of_four_bytes<Major>) [[unlikely]] {
             report(errc::incorrect_type, place);
@@ -1584,14 +1584,25 @@ constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &coun
         }
     }
     count = argument_after_the_head_at<std::uint32_t, 0>(all);
-    return std::move(item.rest);
+    return item.rest();
 }
 
-template <byte B> struct jump_table {
+template <byte B> class CBOR_VIEW jump_table
+{
+    std::span<const B> offsets{};
+    cursor<B> next{};
+
+  public:
     std::uint32_t count = 0;
-    std::span<const B> entries;
     std::size_t place_of_the_entries = 0;
-    cursor<B> rest;
+    constexpr jump_table() noexcept = default;
+    constexpr jump_table(std::uint32_t count_of_the_entries, std::span<const B> the_entries, std::size_t place,
+                         cursor<B> after) noexcept
+        : offsets{the_entries}, next{after}, count{count_of_the_entries}, place_of_the_entries{place}
+    {
+    }
+    constexpr std::span<const B> entries() const noexcept { return offsets; }
+    constexpr cursor<B> rest() const noexcept { return next; }
 };
 
 template <bool types_are_checked, byte B, class Report>
@@ -1600,25 +1611,25 @@ constexpr jump_table<B> read_the_jump_table(cursor<B> at, std::span<const B> enc
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> initial =
         split_at_or_report_the_end(std::move(at), rfc8949::size_of_initial_byte, encoded, report);
-    if (!initial.rest) [[unlikely]]
+    if (!initial.rest()) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
-        if (to_uint8(initial.front.front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
+        if (to_uint8(initial.front().front()) != initial_byte_of_an_array_of_dynamic_elements) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
         }
     }
     std::uint32_t count = 0;
     cursor<B> after_the_count = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
-        std::move(initial.rest), count, encoded, report);
+        initial.rest(), count, encoded, report);
     if (!after_the_count) [[unlikely]]
         return {};
     const std::size_t place_of_the_entries = encoded.size() - after_the_count.remaining();
     front_and_rest<B> entries = split_at_the_items_or_report_the_end(std::move(after_the_count), count,
                                                                      size_of_an_offset, encoded, report);
-    if (!entries.rest) [[unlikely]]
+    if (!entries.rest()) [[unlikely]]
         return {};
-    return {count, entries.front, place_of_the_entries, std::move(entries.rest)};
+    return {count, entries.front(), place_of_the_entries, entries.rest()};
 }
 
 template <bool types_are_checked, major_type Major, byte B, class Report>
@@ -1648,7 +1659,7 @@ constexpr bool the_entry_names_the_start_or_report(const jump_table<B> &table, s
     if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start) [[unlikely]] {
         report(errc::incorrect_type,
                table.place_of_the_entries +
-                   static_cast<std::size_t>(std::ranges::distance(table.entries.begin(), of_the_entry.begin())));
+                   static_cast<std::size_t>(std::ranges::distance(table.entries().begin(), of_the_entry.begin())));
         return false;
     }
     return true;
@@ -1661,11 +1672,11 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     constexpr std::size_t size = encoded_size_of<T>();
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> item = split_at_or_report_the_end(std::move(at), size, encoded, report);
-    if (!item.rest) [[unlikely]]
+    if (!item.rest()) [[unlikely]]
         return {};
-    if (!load_the_fixed_part<types_are_checked>(item.front.template first<size>(), value, place, report)) [[unlikely]]
+    if (!load_the_fixed_part<types_are_checked>(item.front().template first<size>(), value, place, report)) [[unlikely]]
         return {};
-    return std::move(item.rest);
+    return item.rest();
 }
 
 #if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
@@ -1676,13 +1687,13 @@ constexpr cursor<B> read_schema(cursor<B> at, filled_in_one_piece<T> &value, std
     constexpr std::size_t size = encoded_size_of<T>();
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> item = split_at_or_report_the_end(std::move(at), size, encoded, report);
-    if (!item.rest) [[unlikely]]
+    if (!item.rest()) [[unlikely]]
         return {};
-    const std::span<const B, size> all = item.front.template first<size>();
+    const std::span<const B, size> all = item.front().template first<size>();
     if (!the_fixed_part_has_the_layout_or_report<types_are_checked, T>(all, place, report)) [[unlikely]]
         return {};
     load_in_one_piece<T, 0>(all, value.item);
-    return std::move(item.rest);
+    return item.rest();
 }
 #endif
 
@@ -1695,18 +1706,18 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if (!after_the_head) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
 #if defined(WITH_UTF8CHECKS)
     if constexpr (types_are_checked && is_a_checked_text_string<T>) {
-        if (!is_valid_utf8(content.front)) [[unlikely]] {
-            report(errc::invalid_utf8, encoded.size() - content.rest.remaining() - length - size_of_an_offset);
+        if (!is_valid_utf8(content.front())) [[unlikely]] {
+            report(errc::invalid_utf8, encoded.size() - content.rest().remaining() - length - size_of_an_offset);
             return {};
         }
     }
 #endif
-    assign_string(value, content.front);
-    return std::move(content.rest);
+    assign_string(value, content.front());
+    return content.rest();
 }
 
 template <bool types_are_checked, byte B, class T, class Report>
@@ -1723,7 +1734,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     const std::size_t place = encoded.size() - after_the_head.remaining();
     front_and_rest<B> content =
         split_at_the_items_or_report_the_end(std::move(after_the_head), count, size, encoded, report);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
     value.resize(count);
 #if defined(CBOR_SHUFFLES_THE_BYTES_OF_AN_ELEMENT)
@@ -1731,30 +1742,30 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         if !consteval {
             if (count >= least_count_of_elements_of_a_byte_shuffle) {
                 const std::size_t count_of_the_loaded = load_the_first_elements<types_are_checked>(
-                    std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front));
+                    std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front()));
                 for (auto [element, bytes] :
-                     std::views::zip(value, chunk<size>(content.front)) | std::views::drop(count_of_the_loaded)) {
+                     std::views::zip(value, chunk<size>(content.front())) | std::views::drop(count_of_the_loaded)) {
                     const std::span<const B> of_the_element{bytes};
                     const std::size_t place_of_the_element =
-                        place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
+                        place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
                     if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                                 place_of_the_element, report)) [[unlikely]]
                         return {};
                 }
-                return std::move(content.rest);
+                return content.rest();
             }
         }
     }
 #endif
-    for (auto [element, bytes] : std::views::zip(value, chunk<size>(content.front))) {
+    for (auto [element, bytes] : std::views::zip(value, chunk<size>(content.front()))) {
         const std::span<const B> of_the_element{bytes};
         const std::size_t place_of_the_element =
-            place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
+            place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
         if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                     place_of_the_element, report)) [[unlikely]]
             return {};
     }
-    return std::move(content.rest);
+    return content.rest();
 }
 
 // A typed array of RFC 8746: a tag, then one byte string that holds the elements in little endian. The
@@ -1767,10 +1778,10 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     using E = typename T::value_type;
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> tag = split_at_or_report_the_end(std::move(at), size_of_the_tag_head_of_a_typed_array, encoded, report);
-    if (!tag.rest) [[unlikely]]
+    if (!tag.rest()) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
-        const bool is_the_tag = std::ranges::equal(tag_head_of_a_typed_array<E>, tag.front, equal_bytes);
+        const bool is_the_tag = std::ranges::equal(tag_head_of_a_typed_array<E>, tag.front(), equal_bytes);
         if (!is_the_tag) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
@@ -1778,11 +1789,11 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     }
     std::uint32_t length = 0;
     cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type::byte_string>(
-        std::move(tag.rest), length, encoded, report);
+        tag.rest(), length, encoded, report);
     if (!after_the_head) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
-    if (!content.rest) [[unlikely]]
+    if (!content.rest()) [[unlikely]]
         return {};
     const std::uint32_t count = length >> shift_of_a_typed_array<E>;
     if constexpr (types_are_checked) {
@@ -1793,21 +1804,21 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     }
     if constexpr (is_a_vector<T>) {
         value.resize(count);
-        copy_the_elements_from(content.front, std::span<E>{value});
+        copy_the_elements_from(content.front(), std::span<E>{value});
     } else if constexpr (!std::ranges::random_access_range<T>) {
         value.resize(count);
-        fill_each_element_from_little_endian(content.front, value);
+        fill_each_element_from_little_endian(content.front(), value);
     } else {
         value.clear();
         std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
-        const std::span<const B> of_whole_elements = content.front.first(saturating_mul(std::size_t{count}, sizeof(E)));
+        const std::span<const B> of_whole_elements = content.front().first(saturating_mul(std::size_t{count}, sizeof(E)));
         for (auto bytes_of_a_block : chunk<count_of_elements_in_a_block_of_a_typed_array * sizeof(E)>(of_whole_elements)) {
             const std::span<E> elements_of_the_block = std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
             copy_the_elements_from(std::span<const B>{bytes_of_a_block}, elements_of_the_block);
             value.append_range(elements_of_the_block);
         }
     }
-    return std::move(content.rest);
+    return content.rest();
 }
 
 template <bool types_are_checked, byte B, class T, class Report>
@@ -1828,11 +1839,11 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     const std::size_t remaining_at_the_start = at.remaining();
     const std::size_t place = encoded.size() - remaining_at_the_start;
     jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
-    if (!table.rest) [[unlikely]]
+    if (!table.rest()) [[unlikely]]
         return {};
     const std::uint32_t count = table.count;
     cursor<B> next = read_the_count_again<types_are_checked, major_type::array>(
-        std::move(table.rest), count, encoded, report);
+        table.rest(), count, encoded, report);
     if (!next) [[unlikely]]
         return {};
     if constexpr (!is_a_std_array<T>) {
@@ -1848,7 +1859,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
         }
     }
-    for (auto [element, bytes] : std::views::zip(value, chunk<size_of_an_offset>(table.entries))) {
+    for (auto [element, bytes] : std::views::zip(value, chunk<size_of_an_offset>(table.entries()))) {
         if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                    remaining_at_the_start - next.remaining(), report)) [[unlikely]]
             return {};
@@ -1867,16 +1878,16 @@ constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, 
     constexpr std::size_t size = size_of_the_tag_head_of<basic_tagged_item<T, Tag>>();
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> head = split_at_or_report_the_end(std::move(at), size, encoded, report);
-    if (!head.rest) [[unlikely]]
+    if (!head.rest()) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
-        const heads_are_compared<B, size> heads{head.front.template first<size>()};
+        const heads_are_compared<B, size> heads{head.front().template first<size>()};
         if (!heads(tag_head_with<Tag.number>{}, place_at<0>{})) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
         }
     }
-    return read_schema<types_are_checked>(std::move(head.rest), value.content, encoded, report);
+    return read_schema<types_are_checked>(head.rest(), value.content, encoded, report);
 }
 
 // An optional is null or the item of its value. Which of the two stands there is data, so both modes compare
@@ -1885,13 +1896,13 @@ template <bool types_are_checked, byte B, class T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span<const B> encoded, Report &report)
 {
     const std::size_t left = at.remaining();
-    const std::span<const B> rest = split_at(std::move(at), left).front;
+    const std::span<const B> rest = split_at(std::move(at), left).front();
     front_and_rest<B> initial = split_at_or_report_the_end(start_at(rest), rfc8949::size_of_initial_byte, encoded, report);
-    if (!initial.rest) [[unlikely]]
+    if (!initial.rest()) [[unlikely]]
         return {};
-    if (is_the_head_of_null(initial.front.front())) {
+    if (is_the_head_of_null(initial.front().front())) {
         value.reset();
-        return std::move(initial.rest);
+        return initial.rest();
     }
     return read_schema<types_are_checked>(start_at(rest), value.emplace(), encoded, report);
 }
@@ -1921,7 +1932,7 @@ template <class... Ts, byte B> constexpr std::size_t alternative_of_the_tag_head
         using Alternative = std::tuple_element_t<I, std::tuple<Ts...>>;
         const shortest_head expected = head_in_shortest_form(major_type::tag, tag_number_of<Alternative>());
         front_and_rest<B> head = split_at(start_at(item), expected.size);
-        if (head.rest && std::ranges::equal(expected.used(), head.front, equal_bytes))
+        if (head.rest() && std::ranges::equal(expected.used(), head.front(), equal_bytes))
             selected = I;
     };
     [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -1968,10 +1979,10 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
         return behind;
     } else {
     front_and_rest<B> heads = split_at_or_report_the_end(std::move(at), size_of_the_heads_of_a_variant, encoded, report);
-    if (!heads.rest) [[unlikely]]
+    if (!heads.rest()) [[unlikely]]
         return {};
     const std::span<const B, size_of_the_heads_of_a_variant> all =
-        heads.front.template first<size_of_the_heads_of_a_variant>();
+        heads.front().template first<size_of_the_heads_of_a_variant>();
     if constexpr (types_are_checked) {
         if (byte_at<0>(all) != initial_byte_of_an_array_of_dynamic_elements ||
             byte_at<place_of_the_index_of_a_variant>(all) != head_of<std::uint8_t>()) [[unlikely]] {
@@ -1984,7 +1995,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
         report(errc::value_out_of_range, place + place_of_the_index_of_a_variant);
         return {};
     }
-    cursor<B> next = std::move(heads.rest);
+    cursor<B> next = heads.rest();
     const auto the_alternative_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
         if (index != I)
             return false;
@@ -2010,17 +2021,17 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     const auto after_the_tag_of_a_set = [&](cursor<B> from) -> cursor<B> {
         const std::size_t place_of_the_tag = encoded.size() - from.remaining();
         front_and_rest<B> tag = split_at_or_report_the_end(std::move(from), size_of_the_tag_head_of_a_set, encoded, report);
-        if (!tag.rest) [[unlikely]]
+        if (!tag.rest()) [[unlikely]]
             return {};
         if constexpr (types_are_checked) {
             const heads_are_compared<B, size_of_the_tag_head_of_a_set> heads{
-                tag.front.template first<size_of_the_tag_head_of_a_set>()};
+                tag.front().template first<size_of_the_tag_head_of_a_set>()};
             if (!heads(tag_head_with<tag_of_a_set>{}, place_at<0>{})) [[unlikely]] {
                 report(errc::incorrect_type, place_of_the_tag);
                 return {};
             }
         }
-        return std::move(tag.rest);
+        return tag.rest();
     };
     if constexpr (set_of_fixed_elements<T>) {
         constexpr std::size_t size = encoded_size_of<element_type>();
@@ -2035,13 +2046,13 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         const std::size_t place_of_the_elements = encoded.size() - after_the_head.remaining();
         front_and_rest<B> content =
             split_at_the_items_or_report_the_end(std::move(after_the_head), count, size, encoded, report);
-        if (!content.rest) [[unlikely]]
+        if (!content.rest()) [[unlikely]]
             return {};
-        for (const auto bytes : chunk<size>(content.front)) {
+        for (const auto bytes : chunk<size>(content.front())) {
             const std::span<const B> of_the_element{bytes};
             const std::size_t place_of_the_element =
                 place_of_the_elements +
-                static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_element.begin()));
+                static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
             element_type element{};
             if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                         place_of_the_element, report)) [[unlikely]]
@@ -2049,20 +2060,20 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element, report)) [[unlikely]]
                 return {};
         }
-        return std::move(content.rest);
+        return content.rest();
     } else {
         jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
-        if (!table.rest) [[unlikely]]
+        if (!table.rest()) [[unlikely]]
             return {};
         const std::uint32_t count = table.count;
-        cursor<B> at_the_second_count = after_the_tag_of_a_set(std::move(table.rest));
+        cursor<B> at_the_second_count = after_the_tag_of_a_set(table.rest());
         if (!at_the_second_count) [[unlikely]]
             return {};
         cursor<B> next = read_the_count_again<types_are_checked, major_type::array>(
             std::move(at_the_second_count), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        for (const auto bytes : chunk<size_of_an_offset>(table.entries)) {
+        for (const auto bytes : chunk<size_of_an_offset>(table.entries())) {
             if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                        remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
@@ -2098,13 +2109,13 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             return {};
         const std::size_t place = encoded.size() - after_the_head.remaining();
         front_and_rest<B> content = split_at_the_items_or_report_the_end(std::move(after_the_head), count, size_of_a_pair, encoded, report);
-        if (!content.rest) [[unlikely]]
+        if (!content.rest()) [[unlikely]]
             return {};
-        for (const auto bytes : chunk<size_of_a_pair>(content.front)) {
+        for (const auto bytes : chunk<size_of_a_pair>(content.front())) {
             const std::span<const B> of_the_pair{bytes};
             const std::span<const B, size_of_a_pair> pair = of_the_pair.template first<size_of_a_pair>();
             const std::size_t place_of_the_pair =
-                place + static_cast<std::size_t>(std::ranges::distance(content.front.begin(), of_the_pair.begin()));
+                place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_pair.begin()));
             key_type key{};
             if (!load_the_fixed_part<types_are_checked>(pair.template first<size_of_the_key>(), key, place_of_the_pair,
                                                         report)) [[unlikely]]
@@ -2116,18 +2127,18 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
                                                         place_of_the_pair + size_of_the_key, report)) [[unlikely]]
                 return {};
         }
-        return std::move(content.rest);
+        return content.rest();
     } else {
         const std::size_t remaining_at_the_start = at.remaining();
         jump_table<B> table = read_the_jump_table<types_are_checked>(std::move(at), encoded, report);
-        if (!table.rest) [[unlikely]]
+        if (!table.rest()) [[unlikely]]
             return {};
         const std::uint32_t count = table.count;
         cursor<B> next = read_the_count_again<types_are_checked, major_type::map>(
-            std::move(table.rest), count, encoded, report);
+            table.rest(), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
-        for (const auto bytes : chunk<size_of_an_offset>(table.entries)) {
+        for (const auto bytes : chunk<size_of_an_offset>(table.entries())) {
             if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
                                                                        remaining_at_the_start - next.remaining(), report)) [[unlikely]]
                 return {};
@@ -2156,16 +2167,16 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     constexpr std::size_t size = size_of_the_head_of_a_tuple<T>;
     const std::size_t place = encoded.size() - at.remaining();
     front_and_rest<B> head = split_at_or_report_the_end(std::move(at), size, encoded, report);
-    if (!head.rest) [[unlikely]]
+    if (!head.rest()) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
-        const heads_are_compared<B, size> heads{head.front.template first<size>()};
+        const heads_are_compared<B, size> heads{head.front().template first<size>()};
         if (!heads(array_of<count_of_members<T>>{}, place_at<0>{})) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
         }
     }
-    cursor<B> next = std::move(head.rest);
+    cursor<B> next = head.rest();
     const auto the_element_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
         next = read_schema<types_are_checked>(std::move(next), member<I>(value), encoded, report);
         return static_cast<bool>(next);
@@ -2186,12 +2197,12 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     const std::size_t remaining_at_the_start = at.remaining();
     const std::size_t place = encoded.size() - remaining_at_the_start;
     front_and_rest<B> fixed = split_at_or_report_the_end(std::move(at), size, encoded, report);
-    if (!fixed.rest) [[unlikely]]
+    if (!fixed.rest()) [[unlikely]]
         return {};
-    const std::span<const B, size> all = fixed.front.template first<size>();
+    const std::span<const B, size> all = fixed.front().template first<size>();
     if (!load_the_fixed_part<types_are_checked>(all, value, place, report)) [[unlikely]]
         return {};
-    cursor<B> next = std::move(fixed.rest);
+    cursor<B> next = fixed.rest();
     const auto the_member_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
         if constexpr (has_a_fixed_size<type_of_member<I, T>>) {
             return true;
@@ -2223,7 +2234,7 @@ constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
         value = T{};
         T probe{};
         report_of_the_error report;
-        read_schema<types_are_checked>(start_at(bytes), probe, bytes, report);
+        static_cast<void>(read_schema<types_are_checked>(start_at(bytes), probe, bytes, report));
         return report.found;
     }
     return {bytes.size() - end.remaining(), errc{}};
@@ -2528,14 +2539,14 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
 {
     front_and_rest<B> parts = split_at(start_at(item), offset);
-    const std::size_t left = parts.rest.remaining();
-    return split_at(std::move(parts.rest), left).front;
+    const std::size_t left = parts.rest().remaining();
+    return split_at(parts.rest(), left).front();
 }
 
 template <byte B> constexpr std::span<const B> bytes_left_at(cursor<B> at) noexcept
 {
     const std::size_t left = at.remaining();
-    return split_at(std::move(at), left).front;
+    return split_at(std::move(at), left).front();
 }
 
 // The cursor after the item of a T, with a check of its bounds and of nothing else. A path uses it to pass an
@@ -2544,16 +2555,16 @@ template <byte B> constexpr std::span<const B> bytes_left_at(cursor<B> at) noexc
 template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcept
 {
     if constexpr (has_a_fixed_size<T>) {
-        return split_at(std::move(at), encoded_size_of<T>()).rest;
+        return split_at(std::move(at), encoded_size_of<T>()).rest();
     } else if constexpr (is_a_tagged_item<T>) {
-        return skip_schema<content_of_t<T>>(split_at(std::move(at), size_of_the_tag_head_of<T>()).rest);
+        return skip_schema<content_of_t<T>>(split_at(std::move(at), size_of_the_tag_head_of<T>()).rest());
     } else if constexpr (is_an_optional<T>) {
         const std::span<const B> item = bytes_left_at(std::move(at));
         front_and_rest<B> initial = split_at(start_at(item), rfc8949::size_of_initial_byte);
-        if (!initial.rest) [[unlikely]]
+        if (!initial.rest()) [[unlikely]]
             return {};
-        if (is_the_head_of_null(initial.front.front()))
-            return std::move(initial.rest);
+        if (is_the_head_of_null(initial.front().front()))
+            return initial.rest();
         return skip_schema<typename T::value_type>(start_at(item));
     } else if constexpr (is_a_variant_selected_by_its_tags<T>) {
         const std::span<const B> item = bytes_left_at(std::move(at));
@@ -2571,11 +2582,11 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         return next;
     } else if constexpr (is_a_variant<T>) {
         front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads_of_a_variant);
-        if (!heads.rest) [[unlikely]]
+        if (!heads.rest()) [[unlikely]]
             return {};
         const std::size_t index = argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(
-            heads.front.template first<size_of_the_heads_of_a_variant>());
-        cursor<B> next = std::move(heads.rest);
+            heads.front().template first<size_of_the_heads_of_a_variant>());
+        cursor<B> next = heads.rest();
         bool is_an_alternative = false;
         const auto pass_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if (index == I) {
@@ -2599,10 +2610,10 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         constexpr std::size_t size = size_of_the_fixed_part<T>();
         const std::span<const B> item = bytes_left_at(std::move(at));
         front_and_rest<B> fixed = split_at(start_at(item), size);
-        if (!fixed.rest) [[unlikely]]
+        if (!fixed.rest()) [[unlikely]]
             return {};
-        const std::span<const B, size> all = fixed.front.template first<size>();
-        cursor<B> end = std::move(fixed.rest);
+        const std::span<const B, size> all = fixed.front().template first<size>();
+        cursor<B> end = fixed.rest();
         const auto pass_the_last_dynamic_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             constexpr bool is_the_last = !has_a_fixed_size<type_of_member<I, T>> &&
                                          size_of_the_jump_table<T>(std::make_index_sequence<I + 1>{}) ==
@@ -2629,33 +2640,33 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
                 return encoded_size_of<std::ranges::range_value_t<T>>();
         }();
         front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads);
-        if (!heads.rest) [[unlikely]]
+        if (!heads.rest()) [[unlikely]]
             return {};
         const std::uint32_t count =
-            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front.template first<size_of_the_heads>());
-        return split_at(std::move(heads.rest), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest;
+            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front().template first<size_of_the_heads>());
+        return split_at(heads.rest(), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest();
     } else {
         // A std::vector, a std::array or a map with a table of offsets: the last entry leads to the last
         // element, and the end of that element is the end of the item.
         const std::span<const B> item = bytes_left_at(std::move(at));
         front_and_rest<B> heads = split_at(start_at(item), size_before_the_table_of_an_array);
-        if (!heads.rest) [[unlikely]]
+        if (!heads.rest()) [[unlikely]]
             return {};
         const std::uint32_t count = argument_after_the_head_at<std::uint32_t, rfc8949::size_of_initial_byte>(
-            heads.front.template first<size_before_the_table_of_an_array>());
+            heads.front().template first<size_before_the_table_of_an_array>());
         const std::uint64_t size_of_the_table = saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset});
         if (count == 0)
-            return split_at(std::move(heads.rest),
+            return split_at(heads.rest(),
                             size_of_an_offset + (schema_set<T> ? size_of_the_tag_head_of_a_set : 0))
-                .rest;
+                .rest();
         front_and_rest<B> last_entry = split_at(
             start_at(bytes_from(item, saturating_add(std::uint64_t{size_before_the_table_of_an_array},
                                                      size_of_the_table - size_of_an_offset))),
             size_of_an_offset);
-        if (!last_entry.rest) [[unlikely]]
+        if (!last_entry.rest()) [[unlikely]]
             return {};
         cursor<B> at_the_last = start_at(bytes_from(
-            item, argument_after_the_head_at<std::uint32_t, 0>(last_entry.front.template first<size_of_an_offset>())));
+            item, argument_after_the_head_at<std::uint32_t, 0>(last_entry.front().template first<size_of_an_offset>())));
         if constexpr (map<T>)
             return skip_schema<typename T::mapped_type>(skip_schema<typename T::key_type>(std::move(at_the_last)));
         else
@@ -2776,9 +2787,9 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             return {place, errc{}};
     } else if constexpr (is_an_optional<Current>) {
         front_and_rest<B> initial = split_at_or_report_the_end(start_at(item), rfc8949::size_of_initial_byte, encoded, report);
-        if (!initial.rest) [[unlikely]]
+        if (!initial.rest()) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
-        if (is_the_head_of_null(initial.front.front())) [[unlikely]]
+        if (is_the_head_of_null(initial.front().front())) [[unlikely]]
             return failed(errc::path_not_found, place);
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K, typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
@@ -2794,14 +2805,14 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                       "cbor: the std::pair or the std::tuple has no element at the index of the path");
         constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
         front_and_rest<B> head = split_at_or_report_the_end(start_at(item), size_of_the_head, encoded, report);
-        if (!head.rest) [[unlikely]]
+        if (!head.rest()) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
         if constexpr (types_are_checked) {
-            const heads_are_compared<B, size_of_the_head> heads{head.front.template first<size_of_the_head>()};
+            const heads_are_compared<B, size_of_the_head> heads{head.front().template first<size_of_the_head>()};
             if (!heads(array_of<count_of_the_elements>{}, place_at<0>{})) [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
-        cursor<B> next = std::move(head.rest);
+        cursor<B> next = head.rest();
         [&]<std::size_t... J>(std::index_sequence<J...>) {
             ((next = skip_schema<type_of_member<J, Current>>(std::move(next))), ...);
         }(std::make_index_sequence<I>{});
@@ -2809,7 +2820,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             return failed(errc::unexpected_end, encoded.size());
         const std::size_t left = next.remaining();
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, type_of_member<I, Current>>(
-            split_at(std::move(next), left).front, encoded, arguments, value);
+            split_at(std::move(next), left).front(), encoded, arguments, value);
     } else if constexpr (Path.segments[K].is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
         constexpr std::size_t I = index_of_the_member<Current>(
@@ -2819,9 +2830,9 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         constexpr std::size_t size = size_of_the_fixed_part<Current>();
         constexpr std::size_t offset = offset_of_the_member<Current, I>();
         front_and_rest<B> fixed = split_at_or_report_the_end(start_at(item), size, encoded, report);
-        if (!fixed.rest) [[unlikely]]
+        if (!fixed.rest()) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
-        const std::span<const B, size> all = fixed.front.template first<size>();
+        const std::span<const B, size> all = fixed.front().template first<size>();
         if constexpr (types_are_checked) {
             const heads_are_compared<B, size> heads{all};
             if constexpr (struct_with_a_tag<Current>) {
@@ -2921,11 +2932,11 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     const std::span<const B> at_the_index =
                         bytes_from(elements, place_of_the_element<0, sizeof(E)>(before));
                     front_and_rest<B> of_the_element = split_at_or_report_the_end(start_at(at_the_index), sizeof(E), encoded, report);
-                    if (!of_the_element.rest) [[unlikely]]
+                    if (!of_the_element.rest()) [[unlikely]]
                         return failed(report.found.ec, report.found.offset);
-                    number = from_little_endian<E>(of_the_element.front.template first<sizeof(E)>());
+                    number = from_little_endian<E>(of_the_element.front().template first<sizeof(E)>());
                     if constexpr (goes_forward_only)
-                        return {encoded.size() - of_the_element.rest.remaining(), errc{}};
+                        return {encoded.size() - of_the_element.rest().remaining(), errc{}};
                     else
                         return {encoded.size() - at_the_index.size(), errc{}};
                 };
@@ -2939,9 +2950,9 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                               "cbor: the std::array has no element at the index of the path");
                 constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
                 front_and_rest<B> whole = split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
-                if (!whole.rest) [[unlikely]]
+                if (!whole.rest()) [[unlikely]]
                     return failed(report.found.ec, report.found.offset);
-                const std::span<const B, size_of_the_array> all = whole.front.template first<size_of_the_array>();
+                const std::span<const B, size_of_the_array> all = whole.front().template first<size_of_the_array>();
                 if constexpr (types_are_checked) {
                     const heads_are_compared<B, size_of_the_array> heads{all};
                     if (!heads(typed_array_of<E, count_of_the_array>{}, place_at<0>{})) [[unlikely]]
@@ -2953,10 +2964,10 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     read_the_number_in(bytes_from(item, size_of_the_heads_of_a_typed_std_array<Current>)));
             } else {
                 front_and_rest<B> before_the_elements = split_at_or_report_the_end(start_at(item), size_of_the_heads_of_a_typed_vector, encoded, report);
-                if (!before_the_elements.rest) [[unlikely]]
+                if (!before_the_elements.rest()) [[unlikely]]
                     return failed(report.found.ec, report.found.offset);
                 const std::span<const B, size_of_the_heads_of_a_typed_vector> heads =
-                    before_the_elements.front.template first<size_of_the_heads_of_a_typed_vector>();
+                    before_the_elements.front().template first<size_of_the_heads_of_a_typed_vector>();
                 if constexpr (types_are_checked) {
                     const bool is_a_typed_array =
                         std::ranges::equal(tag_head_of_a_typed_array<E>,
@@ -2972,7 +2983,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     shift_of_a_typed_array<E>;
                 std::size_t end_of_the_reads = place + size_of_the_heads_of_a_typed_vector;
                 return read_what_the_segment_selects(count, end_of_the_reads,
-                                                     read_the_number_in(bytes_left_at(std::move(before_the_elements.rest))));
+                                                     read_the_number_in(bytes_left_at(before_the_elements.rest())));
             }
         } else if constexpr (has_a_fixed_size<Current>) {
             constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
@@ -2984,10 +2995,10 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
             constexpr std::size_t size_of_the_head = size_of_the_array - count_of_the_array * encoded_size_of<E>();
             front_and_rest<B> whole = split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
-            if (!whole.rest) [[unlikely]]
+            if (!whole.rest()) [[unlikely]]
                 return failed(report.found.ec, report.found.offset);
             if constexpr (types_are_checked) {
-                const heads_are_compared<B, size_of_the_array> heads{whole.front.template first<size_of_the_array>()};
+                const heads_are_compared<B, size_of_the_array> heads{whole.front().template first<size_of_the_array>()};
                 if (!heads(array_of<count_of_the_array>{}, place_at<0>{})) [[unlikely]]
                     return failed(errc::incorrect_type, place);
             }
@@ -3003,9 +3014,9 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
             constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
             front_and_rest<B> before_the_elements = split_at_or_report_the_end(start_at(item), size_of_the_heads, encoded, report);
-            if (!before_the_elements.rest) [[unlikely]]
+            if (!before_the_elements.rest()) [[unlikely]]
                 return failed(report.found.ec, report.found.offset);
-            const std::span<const B, size_of_the_heads> heads = before_the_elements.front.template first<size_of_the_heads>();
+            const std::span<const B, size_of_the_heads> heads = before_the_elements.front().template first<size_of_the_heads>();
             if constexpr (types_are_checked) {
                 const bool has_the_first_head =
                     elements_are_fixed || byte_at<0>(heads) == initial_byte_of_an_array_of_dynamic_elements;
@@ -3033,10 +3044,10 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                             at_the_index, encoded, arguments, into);
                     } else {
                         front_and_rest<B> of_the_entry = split_at_or_report_the_end(start_at(at_the_index), size_of_an_offset, encoded, report);
-                        if (!of_the_entry.rest) [[unlikely]]
+                        if (!of_the_entry.rest()) [[unlikely]]
                             return failed(report.found.ec, report.found.offset);
                         const std::span<const B, size_of_an_offset> entry =
-                            of_the_entry.front.template first<size_of_an_offset>();
+                            of_the_entry.front().template first<size_of_an_offset>();
                         if constexpr (types_are_checked) {
                             if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
                                 return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
@@ -3222,11 +3233,11 @@ CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
     constexpr std::size_t size = detail::encoded_size_of<T>();
     const std::span<const B> bytes = detail::bytes_of(encoded);
     detail::front_and_rest<B> item = detail::split_at(detail::start_at(bytes), size);
-    if (!item.rest) [[unlikely]] {
+    if (!item.rest()) [[unlikely]] {
         value = T{};
         return {bytes.size(), errc::unexpected_end};
     }
-    const std::span<const B, size> all = item.front.template first<size>();
+    const std::span<const B, size> all = item.front().template first<size>();
     if (!detail::the_layout_is_the_one_of<T>(all)) [[unlikely]] {
         value = T{};
         return detail::find_the_error_of_the_layout<T>(all);
@@ -3245,11 +3256,11 @@ CBOR_FLATTEN constexpr decode_result unverified_decode(const R &encoded, T &valu
     constexpr std::size_t size = detail::encoded_size_of<T>();
     const std::span<const B> bytes = detail::bytes_of(encoded);
     detail::front_and_rest<B> item = detail::split_at(detail::start_at(bytes), size);
-    if (!item.rest) [[unlikely]] {
+    if (!item.rest()) [[unlikely]] {
         value = T{};
         return {bytes.size(), errc::unexpected_end};
     }
-    detail::load<T, 0>(item.front.template first<size>(), value);
+    detail::load<T, 0>(item.front().template first<size>(), value);
     return {size, errc{}};
 }
 
@@ -3534,9 +3545,9 @@ constexpr decode_result replace_at_path(std::span<B, N> encoded, const V &member
     constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
     constexpr std::size_t size_of_the_member = detail::encoded_size_of<V>();
     detail::front_and_rest<B> fixed = detail::split_at(detail::start_at(std::span<const B>{encoded}), size);
-    if (!fixed.rest) [[unlikely]]
+    if (!fixed.rest()) [[unlikely]]
         return {encoded.size(), errc::unexpected_end};
-    detail::heads_are_compared<B, size> heads{fixed.front.template first<size>()};
+    detail::heads_are_compared<B, size> heads{fixed.front().template first<size>()};
     if (!detail::visit_the_heads_on_the_way<T, path, 0, 0>(heads)) [[unlikely]] {
         detail::first_place_that_fails<detail::heads_are_compared<B, size>> first_wrong_head{heads};
         detail::visit_the_heads_on_the_way<T, path, 0, 0>(first_wrong_head);

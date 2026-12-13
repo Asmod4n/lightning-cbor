@@ -292,10 +292,10 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                     return {};
                 if (key.major == major_type::text_string) {
                     front_and_rest<B> content = split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
-                    if (!content.rest) [[unlikely]]
+                    if (!content.rest()) [[unlikely]]
                         return {};
-                    is_found = step.is_a_name && is_the_name(content.front, name);
-                    at = std::move(content.rest);
+                    is_found = step.is_a_name && is_the_name(content.front(), name);
+                    at = content.rest();
                 } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
                     is_found = !step.is_a_name && index.is_in_range && is_the_integer(key, index.index);
                 } else {
@@ -740,16 +740,16 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     std::size_t matched = no_place_in_the_tree;
                     if (key.major == major_type::text_string) {
                         front_and_rest<B> content = split_at(std::move(at), key.argument);
-                        if (!content.rest) [[unlikely]]
+                        if (!content.rest()) [[unlikely]]
                             return {};
                         for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
                             const child_of_a_node &child = node.children[c];
                             if (!is_found[c] && child.is_a_name &&
-                                is_the_name(content.front, std::span<const char>{texts[child.path_with_the_name]}.subspan(
+                                is_the_name(content.front(), std::span<const char>{texts[child.path_with_the_name]}.subspan(
                                                                child.start_of_the_name, child.size_of_the_name)))
                                 matched = c;
                         }
-                        at = std::move(content.rest);
+                        at = content.rest();
                     } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
                         for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
                             if (!is_found[c] && !node.children[c].is_a_name && is_the_integer(key, node.children[c].index))
