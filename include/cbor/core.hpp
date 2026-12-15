@@ -3134,7 +3134,7 @@ template <class S> constexpr void append(S &sink, const std::chrono::year_month_
 
 template <class S, character T> constexpr void append(S &sink, T value)
 {
-    const auto scalar_value = char32_t{value};
+    const auto scalar_value = char32_t{std::bit_cast<std::make_unsigned_t<T>>(value)};
     const std::size_t count = count_of_octets_of(scalar_value);
     if (!is_a_unicode_scalar_value(scalar_value) || count > most_octets_of_one<T>) [[unlikely]] {
         sink.has_invalid_utf8 = true;

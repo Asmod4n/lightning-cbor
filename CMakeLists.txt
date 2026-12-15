@@ -31,13 +31,17 @@ if(PROJECT_IS_TOP_LEVEL)
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("int main() { return sizeof(unsigned __int128); }" the_compiler_has_an_integer_of_128_bits)
     check_cxx_compiler_flag(-freflection the_compiler_has_reflection)
+    check_cxx_compiler_flag(-Wlifetime-safety the_compiler_has_lifetime_safety)
     if(the_compiler_has_reflection AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_STANDARD GREATER_EQUAL 26)
         add_compile_options(-freflection)
     endif()
     file(STRINGS cmake/warnings-always.txt warnings)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         file(STRINGS cmake/warnings-clang.txt warnings_of_clang)
-        list(APPEND warnings ${warnings_of_clang} -Wlifetime-safety -Wno-lifetime-safety-invalidation)
+        list(APPEND warnings ${warnings_of_clang})
+    endif()
+    if(the_compiler_has_lifetime_safety)
+        list(APPEND warnings -Wlifetime-safety -Wno-lifetime-safety-invalidation)
     endif()
     find_package(doctest REQUIRED)
 
@@ -324,7 +328,7 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(struct_with_a_base_class
                                    SAYS "cbor: a struct with a base class is not read"
                                         "both it and its base class")
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    if(the_compiler_has_lifetime_safety)
         the_wrong_use_does_not_compile(view_that_outlives_its_bytes
                                    SAYS "does not live long enough"
                                    OPTIONS -Wlifetime-safety -Wno-lifetime-safety-invalidation)
