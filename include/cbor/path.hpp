@@ -690,7 +690,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     {
         place_of[I] = encoded.size() - at.remaining();
         at = read(std::move(at), std::get<I>(destinations));
-        is_filled[I] = static_cast<bool>(at);
+        is_filled[I] = bool{at};
         if (at)
             --count_of_open_destinations;
         return at;
@@ -701,12 +701,12 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     {
         if (child.destination != no_place_in_the_tree) {
             [&]<std::size_t... I>(std::index_sequence<I...>) {
-                static_cast<void>(((child.destination == I ? (at = read_the_destination<I>(std::move(at)), true) : false) || ...));
+                std::ignore = ((child.destination == I ? (at = read_the_destination<I>(std::move(at)), true) : false) || ...);
             }(std::index_sequence_for<Ts...>{});
             return at;
         }
         [&]<std::size_t... K>(std::index_sequence<K...>) {
-            static_cast<void>(((child.node == K ? (at = pass_the_node<K>(std::move(at)), true) : false) || ...));
+            std::ignore = ((child.node == K ? (at = pass_the_node<K>(std::move(at)), true) : false) || ...);
         }(std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>>{});
         return at;
     }
@@ -870,7 +870,7 @@ constexpr cursor<B> fill_in_one_pass(cursor<B> at, std::span<const B> encoded, b
     walk.passes_the_whole_item = passes_the_whole_item;
     cursor<B> end = walk.template pass_the_node<0>(std::move(at));
     constexpr std::array<bool, count> may_be_absent{optional_item<Ts>...};
-    bool every_value_is_settled = static_cast<bool>(end);
+    bool every_value_is_settled = bool{end};
     for (std::size_t i = 0; i < count; ++i)
         every_value_is_settled = every_value_is_settled && (walk.is_filled[i] || may_be_absent[i]);
     if (!every_value_is_settled) [[unlikely]]

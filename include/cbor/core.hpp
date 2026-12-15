@@ -387,7 +387,7 @@ inline constexpr unsigned place_of_the_field_e = 2;
 
 // The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
 template <element_of_a_typed_array E>
-inline constexpr unsigned shift_of_a_typed_array = static_cast<unsigned>(std::countr_zero(sizeof(E)));
+inline constexpr unsigned shift_of_a_typed_array = unsigned{std::countr_zero(sizeof(E))};
 
 // The library writes each element wider than one byte in little endian, on every host.
 template <element_of_a_typed_array E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
@@ -932,7 +932,7 @@ constexpr std::uint64_t bits_in_a_wider_format(std::uint64_t bits, binary_format
                (significand << more_bits_of_significand);
     if (significand == 0)
         return wider_sign;
-    const auto bits_of_uint64 = static_cast<unsigned>(std::numeric_limits<std::uint64_t>::digits);
+    const auto bits_of_uint64 = unsigned{std::numeric_limits<std::uint64_t>::digits};
     const auto leading_zeros = static_cast<unsigned>(std::countl_zero(significand)) -
                                (bits_of_uint64 - from.bits_of_significand);
     const std::uint64_t normalized = (significand << (leading_zeros + 1)) & from.mask_of_significand();
@@ -964,7 +964,7 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 #if defined(__cpp_exceptions)
     throw std::invalid_argument{what};
 #else
-    static_cast<void>(what);
+    std::ignore = what;
     std::terminate();
 #endif
 }
@@ -974,7 +974,7 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 #if defined(__cpp_exceptions)
     throw std::length_error{what};
 #else
-    static_cast<void>(what);
+    std::ignore = what;
     std::terminate();
 #endif
 }
@@ -1047,7 +1047,7 @@ template <byte B> class [[nodiscard]] CBOR_VIEW cursor
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
     constexpr bool starts_with(std::uint8_t first) const noexcept { return !bytes.empty() && to_uint8(bytes.front()) == first; }
-    constexpr bool reads_the_next_head(head &found) const noexcept { return static_cast<bool>(read_head(cursor{bytes}, found)); }
+    constexpr bool reads_the_next_head(head &found) const noexcept { return bool{read_head(cursor{bytes}, found)}; }
 };
 
 template <byte B> class CBOR_VIEW front_and_rest
@@ -1150,7 +1150,7 @@ number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits> b
 {
     const std::uint64_t upper = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template first<bytes_of_64_bits>()));
     const std::uint64_t lower = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template last<bytes_of_64_bits>()));
-    return (static_cast<unsigned_integer_of_128_bits>(upper) << bits_of_64_bits) | lower;
+    return (unsigned_integer_of_128_bits{upper} << bits_of_64_bits) | lower;
 }
 
 // The number n that the content of a bignum holds. `from_the_content` starts at the content and ends where the
@@ -1279,7 +1279,7 @@ template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value
     cursor<B> next = read(std::move(at), number);
     if (!next) [[unlikely]]
         return {};
-    value = static_cast<T>(number);
+    value = T{number};
     return next;
 }
 
@@ -1356,7 +1356,7 @@ constexpr bool narrow_with_no_loss(double wide, float &narrow) noexcept
     if (!is_infinite && (wide > greatest || wide < -greatest))
         return false;
     narrow = static_cast<float>(wide);
-    return static_cast<double>(narrow) == wide;
+    return double{narrow} == wide;
 }
 
 template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
@@ -1455,9 +1455,9 @@ template <byte B, string T> constexpr void assign_string(T &value, std::span<con
 
 constexpr std::size_t count_of_octets_of(char32_t scalar_value) noexcept
 {
-    return std::size_t{1} + static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_one_octet) +
-           static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_two_octets) +
-           static_cast<std::size_t>(scalar_value > rfc3629::last_character_of_three_octets);
+    return std::size_t{1} + std::size_t{scalar_value > rfc3629::last_character_of_one_octet} +
+           std::size_t{scalar_value > rfc3629::last_character_of_two_octets} +
+           std::size_t{scalar_value > rfc3629::last_character_of_three_octets};
 }
 
 constexpr bool is_a_unicode_scalar_value(char32_t value) noexcept
@@ -1845,7 +1845,7 @@ template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &va
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        static_cast<void>(((next = read(std::move(next), std::get<I>(value)), static_cast<bool>(next)) && ...));
+        std::ignore = ((next = read(std::move(next), std::get<I>(value)), bool{next}) && ...);
     }(std::make_index_sequence<std::tuple_size_v<T>>{});
     return next;
 }
@@ -2464,10 +2464,10 @@ template <data_item T, byte B>
             next = read(std::move(next), probe);
             if (!next)
                 of_the_first_element_that_fails = find_the_error_inside<std::tuple_element_t<I, T>>(encoded, place);
-            return static_cast<bool>(next);
+            return bool{next};
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            static_cast<void>((the_element_is_read(std::in_place_index<I>) && ...));
+            std::ignore = (the_element_is_read(std::in_place_index<I>) && ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
         return of_the_first_element_that_fails;
     } else if constexpr (map<T>) {
@@ -2522,7 +2522,7 @@ template <tagged_standard_type T, byte B>
     if (of_the_head.ec != errc{})
         return of_the_head;
     head found{};
-    static_cast<void>(read_head(start_at(encoded), found));
+    std::ignore = read_head(start_at(encoded), found);
     const bool is_a_number = takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
     return {place_of_the_content, is_a_number ? errc::value_out_of_range : errc::incorrect_type};
 }
@@ -2561,7 +2561,7 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     } else if constexpr (structure<T>) {
         T probe{};
         report_of_the_error report;
-        static_cast<void>(read_structure(start_at(encoded), probe, encoded, report));
+        std::ignore = read_structure(start_at(encoded), probe, encoded, report);
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return [&]<class C, tag_of_the_type Tag>(std::type_identity<basic_tagged_item<C, Tag>>) {
@@ -2576,12 +2576,12 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     } else if constexpr (extended_time_or_duration<T>) {
         T probe{};
         report_of_the_error report;
-        static_cast<void>(read_the_extended_type(start_at(encoded), probe, encoded, report));
+        std::ignore = read_the_extended_type(start_at(encoded), probe, encoded, report);
         return report.found;
     } else if constexpr (is_a_variant<T>) {
         T probe{};
         report_of_the_error report;
-        static_cast<void>(read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report));
+        std::ignore = read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report);
         return report.found;
     } else {
         return find_the_error_of_an_item_with_no_tag<T>(encoded);
@@ -2590,10 +2590,10 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
 
 template <unsigned_integer T> constexpr std::byte initial_byte_before_the_native_width(major_type major) noexcept
 {
-    const auto information = static_cast<unsigned>(rfc8949::least_information_with_following_bytes) +
-                             static_cast<unsigned>(std::countr_zero(sizeof(T)));
+    const auto information = unsigned{rfc8949::least_information_with_following_bytes} +
+                             unsigned{std::countr_zero(sizeof(T))};
     return static_cast<std::byte>(
-        (static_cast<unsigned>(std::to_underlying(major)) << rfc8949::bits_of_additional_information) | information);
+        (unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information) | information);
 }
 
 template <unsigned_integer T>
@@ -2622,12 +2622,11 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
 {
     constexpr unsigned bits_of_a_byte = 8;
     constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
-    const unsigned shifted_major = static_cast<unsigned>(std::to_underlying(major))
-                                   << rfc8949::bits_of_additional_information;
+    const unsigned shifted_major = unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information;
     const auto bits = static_cast<unsigned>(std::bit_width(argument));
-    const unsigned doublings = static_cast<unsigned>(bits > std::numeric_limits<std::uint8_t>::digits) +
-                               static_cast<unsigned>(bits > std::numeric_limits<std::uint16_t>::digits) +
-                               static_cast<unsigned>(bits > std::numeric_limits<std::uint32_t>::digits);
+    const unsigned doublings = unsigned{bits > std::numeric_limits<std::uint8_t>::digits} +
+                               unsigned{bits > std::numeric_limits<std::uint16_t>::digits} +
+                               unsigned{bits > std::numeric_limits<std::uint32_t>::digits};
     const bool stands_in_the_initial_byte = argument < rfc8949::least_information_with_following_bytes;
     const unsigned information = stands_in_the_initial_byte
                                      ? static_cast<unsigned>(argument)
@@ -2729,12 +2728,11 @@ CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type majo
 {
     constexpr unsigned bits_of_a_byte = 8;
     constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
-    const unsigned shifted_major = static_cast<unsigned>(std::to_underlying(major))
-                                   << rfc8949::bits_of_additional_information;
+    const unsigned shifted_major = unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information;
     const auto bits = static_cast<unsigned>(std::bit_width(argument));
-    const unsigned doublings = static_cast<unsigned>(bits > std::numeric_limits<std::uint8_t>::digits) +
-                               static_cast<unsigned>(bits > std::numeric_limits<std::uint16_t>::digits) +
-                               static_cast<unsigned>(bits > std::numeric_limits<std::uint32_t>::digits);
+    const unsigned doublings = unsigned{bits > std::numeric_limits<std::uint8_t>::digits} +
+                               unsigned{bits > std::numeric_limits<std::uint16_t>::digits} +
+                               unsigned{bits > std::numeric_limits<std::uint32_t>::digits};
     const bool stands_in_the_initial_byte = argument < rfc8949::least_information_with_following_bytes;
     const unsigned information = stands_in_the_initial_byte
                                      ? static_cast<unsigned>(argument)
@@ -2806,7 +2804,7 @@ CBOR_ALWAYS_INLINE constexpr shortest_head float_in_shortest_form(std::uint64_t 
     const std::uint64_t first_at_the_top = bits << (bits_of_the_argument - bits_of_a_byte * bytes_of_the_number);
     shortest_head head{};
     head.bytes.front() = static_cast<std::byte>(
-        (static_cast<unsigned>(std::to_underlying(major_type::simple_or_float)) << rfc8949::bits_of_additional_information) |
+        (unsigned{std::to_underlying(major_type::simple_or_float)} << rfc8949::bits_of_additional_information) |
         information);
     std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
                           std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
@@ -3136,7 +3134,7 @@ template <class S> constexpr void append(S &sink, const std::chrono::year_month_
 
 template <class S, character T> constexpr void append(S &sink, T value)
 {
-    const auto scalar_value = static_cast<char32_t>(value);
+    const auto scalar_value = char32_t{value};
     const std::size_t count = count_of_octets_of(scalar_value);
     if (!is_a_unicode_scalar_value(scalar_value) || count > most_octets_of_one<T>) [[unlikely]] {
         sink.has_invalid_utf8 = true;

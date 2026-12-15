@@ -728,7 +728,7 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     if constexpr (schema_enumeration<T>) {
         std::underlying_type_t<T> integer{};
         load<std::underlying_type_t<T>, At>(all, integer);
-        value = static_cast<T>(integer);
+        value = T{integer};
     } else if constexpr (schema_unsigned<T>) {
         value = argument_after_the_head_at<T, At>(all);
     } else if constexpr (schema_signed<T>) {
@@ -2003,7 +2003,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
         return true;
     };
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        static_cast<void>((the_alternative_is_read(std::in_place_index<I>) || ...));
+        std::ignore = (the_alternative_is_read(std::in_place_index<I>) || ...);
     }(std::index_sequence_for<Ts...>{});
     return next;
     }
@@ -2179,7 +2179,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     cursor<B> next = head.rest();
     const auto the_element_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
         next = read_schema<types_are_checked>(std::move(next), member<I>(value), encoded, report);
-        return static_cast<bool>(next);
+        return bool{next};
     };
     const bool every_element_is_read = [&]<std::size_t... I>(std::index_sequence<I...>) {
         return (the_element_is_read(std::in_place_index<I>) && ...);
@@ -2214,7 +2214,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
                 return false;
             }
             next = read_schema<types_are_checked>(std::move(next), member<I>(value), encoded, report);
-            return static_cast<bool>(next);
+            return bool{next};
         }
     };
     const bool every_member_is_read = [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -2234,7 +2234,7 @@ constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
         value = T{};
         T probe{};
         report_of_the_error report;
-        static_cast<void>(read_schema<types_are_checked>(start_at(bytes), probe, bytes, report));
+        std::ignore = read_schema<types_are_checked>(start_at(bytes), probe, bytes, report);
         return report.found;
     }
     return {bytes.size() - end.remaining(), errc{}};
@@ -2800,7 +2800,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                       "because the type of the element follows from it");
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
         constexpr std::size_t I =
-            static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count_of_the_elements));
+            std::size_t{count_of_elements_before(Path.segments[K].index, count_of_the_elements)};
         static_assert(I < count_of_the_elements,
                       "cbor: the std::pair or the std::tuple has no element at the index of the path");
         constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
@@ -3101,7 +3101,7 @@ template <class E, std::size_t N, path_expression Path, std::size_t K>
 struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
     static constexpr std::size_t place =
         offset_of_the_element<std::array<E, N>,
-                              static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, N))>() +
+                              std::size_t{count_of_elements_before(Path.segments[K].index, N)}>() +
         item_at_the_path<E, Path, K + 1>::place;
 };
 
@@ -3128,7 +3128,7 @@ constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
                                           At + offset_of_the_member<Current, I>()>(give);
     } else {
         constexpr std::size_t count = std::tuple_size_v<Current>;
-        constexpr std::size_t I = static_cast<std::size_t>(count_of_elements_before(Path.segments[K].index, count));
+        constexpr std::size_t I = std::size_t{count_of_elements_before(Path.segments[K].index, count)};
         if (!give(array_of<count>{}, place_at<At>{}))
             return false;
         return visit_the_heads_on_the_way<typename Current::value_type, Path, K + 1,

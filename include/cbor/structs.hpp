@@ -7,6 +7,7 @@
 #include "members.hpp"
 
 #include <numeric>
+#include <tuple>
 #include <vector>
 
 namespace cbor
@@ -103,7 +104,7 @@ template <structure T, byte B, std::size_t... I>
 constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_sequence<I...>) noexcept
 {
     std::size_t index = sizeof...(I);
-    static_cast<void>(((is_the_name_of_the_member<T, I>(key) ? (index = I, true) : false) || ...));
+    std::ignore = ((is_the_name_of_the_member<T, I>(key) ? (index = I, true) : false) || ...);
     return index;
 }
 
@@ -196,7 +197,7 @@ constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &pla
             std::underlying_type_t<M> number{};
             at = read_member(std::move(at), number, encoded, report);
             if (at)
-                place = static_cast<M>(number);
+                place = M{number};
             return at;
         } else {
             return read_member(std::move(at), place.content, encoded, report);
@@ -279,7 +280,7 @@ constexpr cursor<B> read_the_member_at(std::size_t which, cursor<B> at, T &value
                                        Report &report, std::index_sequence<I...>)
 {
     cursor<B> next;
-    static_cast<void>(((which == I ? (next = read_the_member<I>(std::move(at), value, encoded, report), true) : false) || ...));
+    std::ignore = ((which == I ? (next = read_the_member<I>(std::move(at), value, encoded, report), true) : false) || ...);
     return next;
 }
 
@@ -301,7 +302,7 @@ template <structure T, std::size_t... I> consteval std::size_t least_size_of_the
 
 template <structure T, std::size_t... I> consteval std::size_t count_of_the_members_that_must_come(std::index_sequence<I...>) noexcept
 {
-    return (std::size_t{} + ... + static_cast<std::size_t>(!is_an_optional<type_of_member<I, T>>));
+    return (std::size_t{} + ... + std::size_t{!is_an_optional<type_of_member<I, T>>});
 }
 
 template <structure T, std::size_t... I> consteval std::size_t least_size_of_the_elements_of_a_structure(std::index_sequence<I...>) noexcept
@@ -362,7 +363,7 @@ constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::s
         return {};
     }
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        static_cast<void>(((at = read_the_member<I>(std::move(at), value, encoded, report), static_cast<bool>(at)) && ...));
+        std::ignore = ((at = read_the_member<I>(std::move(at), value, encoded, report), bool{at}) && ...);
     }(std::make_index_sequence<count_of_members<T>>{});
     return at;
 }
@@ -658,8 +659,8 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
             if (!takes_it[i])
                 continue;
             ++takers;
-            with_no_negative += static_cast<std::size_t>(holds_no_negative[i]);
-            with_a_negative += static_cast<std::size_t>(holds_a_negative[i]);
+            with_no_negative += std::size_t{holds_no_negative[i]};
+            with_a_negative += std::size_t{holds_a_negative[i]};
         }
         const bool the_rule_of_major_type_0_selects = found.major == major_type::unsigned_integer && takers == 2 &&
                                                       with_no_negative == 1 && with_a_negative == 1;
