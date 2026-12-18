@@ -11,18 +11,40 @@ def the_event():
     return json.load(sys.stdin)
 
 
+# The goals that the owner keeps in the instructions of the account (2026-12-18). They hold in every session, so the
+# state holds only the goals of this repository. A guard names one of them by its first sentence.
+safety_first = "Safety first, with no massive loss of speed."
+correct_by_construction = "Correct by construction."
+casts_that_the_compiler_proves = "A cast stands only where the compiler proves at compile time that it is safe."
+what_the_standard_library_has_is_not_built = "What the standard library has is not built again."
+measure_do_not_guess = "Measure, do not guess."
+the_owner_decides_and_green_steps_are_saved = "I decide a design, a name with no source and a question of safety."
+an_answer_is_short = "An answer is short, in German, and fits on one phone screen."
+goals_of_the_account = (safety_first, correct_by_construction, casts_that_the_compiler_proves,
+                        what_the_standard_library_has_is_not_built, measure_do_not_guess,
+                        the_owner_decides_and_green_steps_are_saved, an_answer_is_short)
+where_the_goals_of_the_account_stand = ("The goals of the account stand in the instructions of the account and hold in "
+                                        "every session; the goals of this repository stand in the state.")
+
+
+def name_of(goal):
+    if isinstance(goal, int):
+        return "goal %d" % goal
+    return "the goal of the account \"%s\"" % goal
+
+
 def send_back_to_the_goals(findings):
-    """Each finding is a pair: the number of the goal that the act does not keep, and what the guard saw. Exit code 2
-    stops the act and gives the text to the session: what it did, and the goals again, whole, so that the session
-    reads them before it goes on."""
+    """Each finding is a pair: the goal that the act does not keep (the number of a goal of this repository, or the
+    first sentence of a goal of the account), and what the guard saw. Exit code 2 stops the act and gives the text to
+    the session: what it did, and the goals again, so that the session reads them before it goes on."""
     if not findings:
         sys.exit(0)
-    for number, text in findings:
-        print("This does not keep goal %d: %s" % (number, text), file=sys.stderr)
-    print("Read the goals again before the next step, and do the work in the way that they say. A goal that this act "
-          "does not keep stands whole, each other goal with its first sentence (all of them: python3 .claude/hooks/goals.py):",
-          file=sys.stderr)
-    broken = {number for number, _ in findings}
+    for goal, text in findings:
+        print("This does not keep %s: %s" % (name_of(goal), text), file=sys.stderr)
+    print("Read the goals again before the next step, and do the work in the way that they say. " +
+          where_the_goals_of_the_account_stand + " A goal of this repository that this act does not keep stands whole, "
+          "each other goal with its first sentence (all of them: python3 .claude/hooks/goals.py):", file=sys.stderr)
+    broken = {goal for goal, _ in findings}
     for number, text in the_numbered_goals():
         print("goal %d: %s" % (number, text if number in broken else first_sentence_of(text)), file=sys.stderr)
     sys.exit(2)

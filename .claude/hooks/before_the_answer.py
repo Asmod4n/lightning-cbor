@@ -1,11 +1,11 @@
-# Runs when a session wants to end its turn. Where the answer is not the short answer that goal 6 names, it stops
+# Runs when a session wants to end its turn. Where the answer is not the short answer that the account names, it stops
 # the end of the turn and gives the goals to the session again.
 import os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard
 
-an_answer_is_short_with_its_question_last = 6
+an_answer_is_short_with_its_question_last = guard.an_answer_is_short
 event = guard.the_event()
 if event.get("stop_hook_active"):
     sys.exit(0)

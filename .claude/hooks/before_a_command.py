@@ -5,8 +5,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard
 
-owner_decides_and_green_steps_are_saved = 6
-measure_and_say_what_was_checked = 5
+owner_decides_and_green_steps_are_saved = guard.the_owner_decides_and_green_steps_are_saved
+measure_and_say_what_was_checked = guard.measure_do_not_guess
+the_branches_of_this_repository = 12
 command = guard.the_event().get("tool_input", {}).get("command", "")
 findings = []
 
@@ -17,7 +18,7 @@ for step in re.split(r"&&|\|\||;|\n", command):
         for end in ("2>&1", "|", ")"):
             arguments = arguments[:arguments.index(end)] if end in arguments else arguments
         if arguments not in (["origin", "dev"], ["origin", "state"]):
-            findings.append((owner_decides_and_green_steps_are_saved,
+            findings.append((the_branches_of_this_repository,
                              "the session pushes dev and state; every other push is a decision of the owner. This one is: "
                              "git push " + " ".join(arguments)))
         elif arguments == ["origin", "dev"]:

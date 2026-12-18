@@ -5,15 +5,16 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard
 
-correct_by_construction = 2
-what_the_standard_library_has_is_not_built = 7
+correct_by_construction = guard.correct_by_construction
+casts_that_the_compiler_proves = guard.casts_that_the_compiler_proves
+what_the_standard_library_has_is_not_built = guard.what_the_standard_library_has_is_not_built
 guard_event = guard.the_event()
 tool_input = guard_event.get("tool_input", {})
 path = tool_input.get("file_path", "")
 text = tool_input.get("content") or tool_input.get("new_string") or ""
 relative = os.path.relpath(path, guard.repository) if path else ""
 forms = (
-    (correct_by_construction, r"\b(reinterpret_cast|const_cast)\b", "a cast between types: the compiler can no longer see a wrong use"),
+    (casts_that_the_compiler_proves, r"\b(reinterpret_cast|const_cast)\b", "a cast between types: the compiler can no longer see a wrong use"),
     (correct_by_construction, r"#\s*pragma\b(?!\s+once)", "a pragma: it turns off what the compiler would say"),
     (correct_by_construction, r"\[\[maybe_unused\]\]", "[[maybe_unused]]: it turns off what the compiler would say"),
     (correct_by_construction, r"\bassert\s*\(", "an assert: a wrong use must not compile, or one function of the standard library checks it"),
