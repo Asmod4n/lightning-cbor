@@ -60,7 +60,6 @@ struct views_in<T> : std::conditional_t<holds_itself<T>::value, std::false_type,
                                         views_in_a_member<T, std::make_index_sequence<count_of_members<T>>>> {
 };
 
-// The keys of a structure in the order of RFC 8949 section 4.2.1: the shorter key first, then byte by byte.
 template <structure T>
 constexpr std::array<std::size_t, count_of_members<T>> members_in_the_order_of_their_keys()
 {
@@ -154,8 +153,6 @@ template <class S, structure T> constexpr void append_the_content_of_a_structure
 template <class M> struct item_of_the_member : std::type_identity<M> {};
 template <class M> struct item_of_the_member<std::optional<M>> : std::type_identity<M> {};
 
-// The tag that the entry gives member I. cbor::untagged takes away the tag of the member's type, so that type
-// has one: a struct, an enumeration or a cbor::tagged_item.
 template <structure T, std::size_t I>
 consteval std::optional<tag_of_the_type> checked_tag_of_the_entry() noexcept
 {
@@ -209,8 +206,6 @@ constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &pla
     }
 }
 
-// The read of member I: its item, behind the tag of its entry where it has one. An empty std::optional is
-// null with no tag.
 template <std::size_t I, structure T, byte B, class Report>
 constexpr cursor<B> read_the_member(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -244,8 +239,6 @@ constexpr void append_the_item_with_the_tag_of_its_entry(S &sink, const M &item)
     }
 }
 
-// The write of the item of member I, behind the tag of its entry where it has one. An empty std::optional is
-// null with no tag.
 template <std::size_t I, structure T, class S, class M>
 constexpr void append_the_item_of_the_member(S &sink, const M &item)
 {
@@ -353,7 +346,6 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                 Report &report);
 
-// The read of a struct as an array: the head of exactly as many items, and each member in the listed order.
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                   Report &report)
@@ -375,7 +367,6 @@ constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::s
     return at;
 }
 
-// The read of a struct from the head of its map or its array on: behind its tag, where it names one.
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                     Report &report)
@@ -402,7 +393,6 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
     return read_the_content_of_a_structure(std::move(at), value, encoded, report);
 }
 
-// The read of a struct from the head of its map on: behind its tag, where it names one.
 template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                 Report &report)
@@ -464,8 +454,6 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
 
 template <structure T> inline constexpr auto order_of_the_keys = members_in_the_order_of_their_keys<T>();
 
-// The key of member I as it stands on the wire: the head of a text string of the length of the name, and the
-// name. The compiler makes it once, so the write of a key is one copy of a known size.
 template <structure T, std::size_t I>
 inline constexpr auto key_on_the_wire = [] {
     constexpr shortest_head head = head_in_shortest_form(major_type::text_string, size_of_the_name<T, I>);
@@ -513,7 +501,6 @@ template <class S, structure T> constexpr void append(S &sink, const T &value)
     append_the_content_of_a_structure(sink, value);
 }
 
-// The write of a struct from the head of its map or its array on: behind its tag, where it names one.
 template <class S, structure T> constexpr void append_the_content_of_a_structure(S &sink, const T &value)
 {
     constexpr std::size_t count = count_of_members<T>;
@@ -532,7 +519,6 @@ template <class S, structure T> constexpr void append_the_content_of_a_structure
     }
 }
 
-// The tag of a struct, an enumeration or a cbor::tagged_item, and no tag for any other type.
 template <class T> consteval tag_of_the_type tag_of_the_alternative() noexcept
 {
     if constexpr (structure<T>)
@@ -551,8 +537,6 @@ template <class T>
 inline constexpr bool has_an_optional_tag =
     tag_of_the_alternative<T>().requirement == tag_requirement::optional_tag;
 
-// An alternative of a std::variant that its tag selects: a struct, an enumeration or a cbor::tagged_item
-// whose tag must come, or a type of the standard library that owns a tag.
 template <class T>
 inline constexpr bool is_selected_by_its_tag =
     tag_of_the_alternative<T>().requirement == tag_requirement::tag || tagged_standard_type<T> ||
@@ -589,8 +573,6 @@ inline constexpr bool holds_a_negative_number<std::optional<T>> = holds_a_negati
 
 template <class T, bool range_is_checked> constexpr bool the_alternative_takes(const head &found) noexcept;
 
-// Whether the content of an alternative with an optional tag takes an item that starts with the head: the map
-// of a struct, the integer of an enumeration, the content of a cbor::tagged_item.
 template <class T, bool range_is_checked>
 constexpr bool the_content_of_the_alternative_takes(const head &found) noexcept
 {
@@ -602,8 +584,6 @@ constexpr bool the_content_of_the_alternative_takes(const head &found) noexcept
         return the_alternative_takes<decltype(T::content), range_is_checked>(found);
 }
 
-// Whether the alternative T takes an item that starts with the head. With the range, an integer takes only
-// the values it holds; with no range, it takes every head of its major types.
 template <class T, bool range_is_checked> constexpr bool the_alternative_takes(const head &found) noexcept
 {
     if constexpr (is_selected_by_its_tag<T>)
@@ -627,8 +607,6 @@ template <class T, bool range_is_checked> constexpr bool the_alternative_takes(c
         return takes<T>(found);
 }
 
-// The index of the alternative that the head selects, or the count of the alternatives where none takes it.
-// An item of major type 0 goes first to an alternative that holds no negative number.
 template <class... Ts> constexpr std::size_t index_of_the_alternative_that_takes(const head &found) noexcept
 {
     const std::array<bool, sizeof...(Ts)> takes_it{the_alternative_takes<Ts, true>(found)...};
@@ -667,10 +645,6 @@ constexpr void add_the_numbers_that_the_alternative_names(std::vector<std::uint6
 
 inline constexpr std::uint64_t greatest_argument_of_one_byte = 255;
 
-// Whether no head is taken by two alternatives, other than an item of major type 0 that one alternative with
-// no negative number and one with negative numbers take. The heads are every initial byte with an argument of
-// its own, and every initial byte with a following argument with the arguments 0 and 255, the tag of a set
-// and each number that an alternative names.
 template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
 {
     std::vector<std::uint64_t> arguments{0, greatest_argument_of_one_byte, tag_of_a_set};
@@ -714,9 +688,6 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
     return true;
 }
 
-// Reads the head with no step and selects the alternative that takes it. A tagged alternative reads its
-// content behind the tag; every other alternative reads the whole item. A head that no alternative takes is
-// an incorrect type at its place, or a value out of range where an integer alternative takes its major type.
 template <byte B, class... Ts, class Report>
 constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
                                                                std::span<const B> encoded, Report &report)
@@ -736,8 +707,6 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
                place_of_the_head);
         return {};
     }
-    // Where the variant already holds the selected alternative, the read fills it as it stands, so a text
-    // or a std::vector in it keeps its memory.
     const auto read_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
         using Alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
         if (selected != I)
@@ -799,7 +768,6 @@ constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
     return read_the_alternative_that_the_head_selects(std::move(at), value, std::span<const B>{}, report);
 }
 
-// Writes the item of the alternative that the variant holds.
 template <class S, class... Ts>
     requires data_item<std::variant<Ts...>>
 constexpr void append(S &sink, const std::variant<Ts...> &value)

@@ -243,7 +243,6 @@ consteval bool every_pointer_is_the_address_of_a_public_member(const std::tuple<
 
 #endif
 
-// The checks that hold for every description, with a list of members and with none.
 template <has_a_description T> struct checked_description_of {
     static constexpr tag_of_the_type tag = tag_of_the_description<T>();
     static_assert(
@@ -367,7 +366,6 @@ template <std::size_t I, class... Ts>
 struct member_type<I, std::tuple<Ts...>> : std::tuple_element<I, std::tuple<Ts...>> {};
 template <std::size_t I, class T> using type_of_member = typename member_type<I, T>::type;
 
-// The tag that the entry (member, tag) gives member I, or none where the member stands with no entry.
 template <class T, std::size_t I> consteval std::optional<tag_of_the_type> tag_of_the_entry() noexcept
 {
     if constexpr (lists_its_members<T> && requires { cbor::describe_members<T>::tags; })
@@ -430,7 +428,6 @@ template <class T> constexpr std::array<std::string_view, count_of_members<T>> n
 
 #endif
 
-// The tag of a struct: the one of its description, or no tag where it has none.
 template <structure T> consteval tag_of_the_type tag_of_the_struct() noexcept
 {
     if constexpr (has_a_description<T>) {
@@ -445,7 +442,6 @@ template <class T>
 concept struct_that_names_a_tag =
     structure<T> && tag_of_the_struct<T>().requirement != tag_requirement::not_a_tag;
 
-// The tag number of a struct where a tag must stand: cbor::schema reads every struct behind its tag.
 template <structure T> constexpr std::uint64_t tag_number_of_the_struct() noexcept
 {
     static_assert(has_a_description<T>,

@@ -24,17 +24,13 @@ struct segment {
     std::size_t start_of_the_name;
     std::size_t size_of_the_name;
     std::int64_t index;
-    // The index comes from an argument of the call: the query holds a pair of braces in its place.
     bool takes_an_argument = false;
-    // The array slice selector of RFC 9535 section 2.3.4, start:end:step: `index` holds the start. The
-    // wildcard selector of section 2.3.2 is the slice with no start, no end and the step one.
     bool is_a_slice = false;
     bool has_an_end = false;
     std::int64_t end = 0;
     std::int64_t step = 1;
 };
 
-// An index that a call gives at run time. An integer that an int64 does not hold names no element.
 struct path_argument {
     std::int64_t index;
     bool is_in_range;
@@ -80,7 +76,6 @@ constexpr bool is_a_name_first(char c) noexcept
            static_cast<unsigned char>(c) >= static_cast<unsigned char>(first_byte_outside_ascii);
 }
 
-// RFC 9535 section 2.1: an integer of a query lies within the range of exact integers of I-JSON.
 inline constexpr std::int64_t greatest_integer_of_a_query = 9007199254740991;
 inline constexpr std::int64_t base_of_decimal = 10;
 
@@ -149,8 +144,6 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                 const auto an_integer_starts = [&] {
                     return at < text.size() && (text[at] == '-' || is_a_digit(text[at]));
                 };
-                // RFC 9535 section 2.1: int = "0" / (["-"] DIGIT1 *DIGIT), within the exact integers of
-                // I-JSON.
                 const auto read_an_integer = [&](std::int64_t &integer) {
                     const bool is_negative = text[at] == '-';
                     if (is_negative)
@@ -179,7 +172,6 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                     skip_blanks();
                 }
                 if (at < text.size() && text[at] == ':') {
-                    // RFC 9535 section 2.3.4.1: slice-selector = [start S] ":" S [end S] [":" [S step]]
                     found.is_a_slice = true;
                     ++at;
                     skip_blanks();
@@ -232,12 +224,9 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
     return key.major == major_type::negative_integer && key.argument == static_cast<std::uint64_t>(~index);
 }
 
-// RFC 9535 section 2.3.3.2: a negative index counts from the end of the array. Gives `count` for an index
-// that names no element.
 constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64_t count) noexcept
 {
     const bool counts_from_the_end = index < 0;
-    // The negation of an unsigned number is defined for every value, also for the least int64.
     const std::uint64_t distance = counts_from_the_end ? std::uint64_t{0} - static_cast<std::uint64_t>(index)
                                                        : static_cast<std::uint64_t>(index);
     const bool is_inside = counts_from_the_end ? distance <= count : distance < count;
@@ -246,8 +235,6 @@ constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64
     return counts_from_the_end ? count - distance : distance;
 }
 
-// The same for an index that a call gives. An index of an unsigned type counts from the start only, so one
-// compare with the count answers it.
 template <index_argument T>
 constexpr std::uint64_t count_of_elements_before_an_argument(T index, std::uint64_t count) noexcept
 {
@@ -257,18 +244,11 @@ constexpr std::uint64_t count_of_elements_before_an_argument(T index, std::uint6
         return count_of_elements_before(std::int64_t{index}, count);
 }
 
-// What follow_from found beside the cursor that it gives.
 struct found_by_a_follow {
-    // The count of data items that stand behind the found item inside the item at which the follow started.
     std::uint64_t pending = 0;
-    // A map did not hold the key, or an array did not hold the index. The cursor then stands behind that
-    // map or array, and `pending` counts from there.
     bool is_absent = false;
 };
 
-// Follows the segments, none of which is a slice, from the item at `at` to the one item that they name, and
-// gives the cursor at that item. Where `absent_is_an_outcome` is false, an item that is not there is the
-// error path_not_found, and the items behind it are not passed.
 template <byte B, class Report>
 constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<const segment> segments,
                                 std::span<const path_argument> arguments, std::span<const B> encoded,
@@ -355,7 +335,6 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
     return at;
 }
 
-// Follows the segments from the root to the one item that they name, and gives the cursor at that item.
 template <byte B, class Report>
 constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments,
                            std::span<const path_argument> arguments, std::span<const B> encoded,
@@ -365,8 +344,6 @@ constexpr cursor<B> follow(std::string_view text, std::span<const segment> segme
     return follow_from(start_at(encoded), text, segments, arguments, encoded, report, false, found);
 }
 
-// RFC 9535 section 2.3.4.2.2 for a step above zero: a bound of a slice as a count of elements between zero
-// and `count`. A negative bound counts from the end. No signed arithmetic touches the count.
 constexpr std::uint64_t bound_of_a_slice(std::int64_t bound, std::uint64_t count) noexcept
 {
     if (bound >= 0)
@@ -380,14 +357,11 @@ constexpr std::size_t count_of_arguments_of(std::span<const segment> segments) n
     return static_cast<std::size_t>(std::ranges::count_if(segments, &segment::takes_an_argument));
 }
 
-// The type of the one parameter of a function, from the signature that the deduction guide of std::function
-// gives.
 template <class Signature> struct parameter_of_the_signature;
 template <class R, class A> struct parameter_of_the_signature<std::function<R(A)>> : std::remove_cvref<A> {};
 template <class F>
 using parameter_of = typename parameter_of_the_signature<decltype(std::function{std::declval<F &>()})>::type;
 
-// The types of every parameter of a function, from the same signature.
 template <class Signature> struct parameters_of_the_signature;
 template <class R, class... A> struct parameters_of_the_signature<std::function<R(A...)>> {
     using type = std::tuple<std::remove_cvref_t<A>...>;
@@ -397,7 +371,6 @@ template <class R, class... A> struct parameters_of_the_signature<std::function<
 template <class F>
 using signature_of = parameters_of_the_signature<decltype(std::function{std::declval<F &>()})>;
 
-// The values that several paths name inside one item that a wildcard or a slice selected.
 template <class Paths, class... Ts> struct fields_of_a_selected_item;
 template <class T> inline constexpr bool is_the_fields_of_a_selected_item = false;
 template <class Paths, class... Ts>
@@ -412,9 +385,6 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
     std::size_t place_of_the_first_array = 0;
     bool an_array_was_entered = false;
 
-    // Calls `each` with every item that the segments select in the item at `at`, in the order of the bytes.
-    // Gives the cursor behind the item at `at` where `passes_the_rest` is true, and else a cursor that only
-    // says that no error happened.
     constexpr cursor<B> call_for_each_selected_item(cursor<B> at, std::span<const segment> segments,
                                                     std::span<const path_argument> arguments,
                                                     bool is_the_root, bool passes_the_rest)
@@ -433,8 +403,6 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         if (before_the_slice == segments.size()) {
             const std::size_t place = encoded.size() - at.remaining();
             if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
-                // Each selected item gets values of its own, so that no value of the item before reaches a
-                // call.
                 leaf = Leaf{};
                 at = leaf.fill_in_one_pass(std::move(at), encoded);
                 if (!at) [[unlikely]] {
@@ -603,7 +571,6 @@ enum class fault_of_several_paths : std::uint8_t {
     a_path_names_the_root
 };
 
-// A selector of a path as a child of a node: it leads to another node, or to the destination of a path.
 struct child_of_a_node {
     bool is_a_name = false;
     std::size_t path_with_the_name = 0;
@@ -689,7 +656,6 @@ inline constexpr auto tree_of_the_paths = [] {
     return tree;
 }();
 
-// One walk over an item that fills the destinations of several paths. `tree` is the tree of those paths.
 template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_of_several_paths {
     std::span<const B> encoded;
     std::array<std::string_view, Paths> texts;
@@ -709,7 +675,6 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         return at;
     }
 
-    // Reads the item at `at` as what the child states: the destination of a path, or a node of the tree.
     constexpr cursor<B> take_the_child(cursor<B> at, const child_of_a_node &child)
     {
         if (child.destination != no_place_in_the_tree) {
@@ -726,10 +691,6 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         return at;
     }
 
-    // Passes the item at `at`, which the node `Node` of the tree describes, and fills what stands in it.
-    // Where no destination is open any more, it ends at once, and the cursor it gives only says that no error
-    // happened. Gives no cursor where the item is not well-formed, is no container, or holds an item of
-    // another kind than a destination; the single reads then decide.
     template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
     {
         const node_of_several_paths<Paths> &node = tree.nodes[Node];
@@ -786,8 +747,6 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
             return at;
         }
         if (container.major == major_type::array) {
-            // An index from the end and an index from the start can name one element, and the pass reads
-            // an element once; so the single reads take an array that a path enters from its end.
             for (std::size_t c = 0; c < node.count; ++c)
                 if (!node.children[c].is_a_name && node.children[c].index < 0) [[unlikely]]
                     return {};
@@ -828,9 +787,6 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     }
 };
 
-// The single read of each path into its destination, in the order of the paths, with the first error. A
-// destination that is a std::optional becomes empty where its path is not found. After an error every
-// destination holds its empty value.
 template <byte B, path_expression... paths, class... Ts>
 [[gnu::cold]] constexpr decode_result the_single_reads_decide(std::span<const B> encoded, Ts &...values)
 {
@@ -871,9 +827,6 @@ template <path_expression... paths> constexpr void the_paths_stand_together() no
                   "cbor: among several paths no path names the root");
 }
 
-// Fills the values from the item at `at` in one pass. Gives a cursor where every value is filled or is a
-// std::optional whose item is not there, which is then empty; the cursor stands behind the item where
-// `passes_the_whole_item` is true. Gives no cursor in every other case; the single reads then decide.
 template <path_expression... paths, byte B, class... Ts>
 constexpr cursor<B> fill_in_one_pass(cursor<B> at, std::span<const B> encoded, bool passes_the_whole_item,
                                      std::size_t &place_of_the_first, Ts &...values)
@@ -928,7 +881,6 @@ struct fields_of_a_selected_item<paths_inside_a_selected_item<paths...>, Ts...> 
             },
             values);
     }
-    // The single read of each path in the bytes that start with the selected item.
     template <byte B> constexpr decode_result fill_by_the_single_reads(std::span<const B> from_the_item)
     {
         return std::apply(
@@ -947,7 +899,6 @@ template <class... Ts> inline constexpr bool each_is_a_data_item<std::tuple<Ts..
 template <class Parameters> inline constexpr bool one_holds_a_view = false;
 template <class... Ts> inline constexpr bool one_holds_a_view<std::tuple<Ts...>> = (holds_a_view<Ts> || ...);
 
-// A function object that takes one item for each of `Count` paths, each as a value or a reference to const.
 template <class F, std::size_t Count>
 concept takes_an_item_for_each_path =
     requires { typename signature_of<F>::type; } &&

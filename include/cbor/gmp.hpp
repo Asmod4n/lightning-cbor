@@ -43,8 +43,6 @@ inline std::array<std::byte, bytes_of_a_limb> bytes_in_network_byte_order_of_the
         std::endian::native == std::endian::little ? std::byteswap(limb) : limb);
 }
 
-// GMP gives its limbs as a pointer and counts them itself; these two functions are the one place that makes a
-// std::span of them.
 #if defined(__clang__)
 #pragma clang unsafe_buffer_usage begin
 #endif
@@ -62,8 +60,6 @@ inline std::span<const mp_limb_t> limbs_of(const mpz_class &number) noexcept
 #pragma clang unsafe_buffer_usage end
 #endif
 
-// The limbs of the number are filled from its bytes, the least significant limb from the last bytes. GMP
-// takes the leading limbs that are zero away. A number with more limbs than GMP counts does not fill it.
 inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::byte> content,
                                                          mpz_class &number) noexcept
 {
@@ -89,7 +85,6 @@ inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::by
     return true;
 }
 
-// The value -1 - n is the complement of n (RFC 8949, section 3.4.3).
 struct fills_an_mpz_class {
     mpz_class &destination;
     bool operator()(std::monostate) const noexcept { return false; }
@@ -125,8 +120,6 @@ template <byte B> cursor<B> read(cursor<B> at, mpz_class &value) noexcept
     return next;
 }
 
-// A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949,
-// sections 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
 template <class S> void append(S &sink, const mpz_class &value)
 {
     const bool is_negative = mpz_sgn(value.get_mpz_t()) < 0;

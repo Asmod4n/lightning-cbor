@@ -158,10 +158,6 @@ using rfc8949::major_type;
 
 inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
 
-// The numbers that a struct, a class and a cbor::tagged_item do not take: the tags that a type of the
-// standard library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed
-// arrays 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
-// numbers that the IANA registry calls always invalid.
 constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 {
     constexpr auto taken = std::to_array<std::uint64_t>(
@@ -174,7 +170,6 @@ constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
            (number < first_of_the_typed_arrays || number > last_of_the_typed_arrays);
 }
 
-// The three requirements of a tag, in the words of QCBOR.
 enum class tag_requirement : std::uint8_t { tag, optional_tag, not_a_tag };
 
 struct tag_of_the_type {
@@ -187,8 +182,6 @@ template <class A>
 concept kind_of_tag_argument = (std::integral<A> && !std::same_as<A, bool>) ||
                                std::same_as<A, cbor::optional_tag> || std::same_as<A, cbor::untagged_t>;
 
-// The one check of a tag argument: a number of 0 or more that the user may take, an optional tag of such a
-// number, or no tag.
 template <class A> constexpr bool is_a_tag_argument(const A &argument) noexcept
 {
     if constexpr (std::same_as<A, cbor::optional_tag>)
@@ -202,7 +195,6 @@ template <class A> constexpr bool is_a_tag_argument(const A &argument) noexcept
         return false;
 }
 
-// A cbor::tagged_item with no tag is its content alone, so it takes every tag argument but cbor::untagged.
 template <class A> constexpr bool is_a_tag_of_an_item(const A &argument) noexcept
 {
     return !std::same_as<A, cbor::untagged_t> && is_a_tag_argument(argument);
@@ -336,8 +328,6 @@ inline constexpr bool is_a_copied_text_string<std::basic_string<char, Traits, A>
 template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char8_t, Traits, A>> = true;
 
-// A text whose content the library checks to be UTF-8, at the read and at the write. A build with no
-// WITH_UTF8CHECKS has no such text, and a std::u8string passes as a std::string does.
 template <class T> inline constexpr bool is_a_checked_text_string = false;
 #if defined(WITH_UTF8CHECKS)
 template <class Traits, class A>
@@ -386,13 +376,11 @@ concept element_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || f
 #endif
     ;
 
-// RFC 8746 section 2.1: the low eight bits of the tag are the fields 0b010, f, s, e and ll.
 inline constexpr unsigned constant_bits_of_a_typed_array = 0b010U << 5U;
 inline constexpr unsigned place_of_the_field_f = 4;
 inline constexpr unsigned place_of_the_field_s = 3;
 inline constexpr unsigned place_of_the_field_e = 2;
 
-// The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
 template <element_of_a_typed_array E>
 inline constexpr unsigned shift_of_a_typed_array = unsigned{std::countr_zero(sizeof(E))};
 
@@ -402,7 +390,6 @@ constexpr bool the_bytes_hold_whole_elements(std::uint64_t count_of_bytes) noexc
     return count_of_bytes % sizeof(E) == 0;
 }
 
-// The library writes each element wider than one byte in little endian, on every host.
 template <element_of_a_typed_array E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
 {
     const unsigned f = std::floating_point<E> ? 1 : 0;
@@ -456,8 +443,6 @@ concept enumeration =
     enumeration_with_a_fixed_underlying_type<T> &&
     (unsigned_integer<std::underlying_type_t<T>> || signed_integer<std::underlying_type_t<T>>);
 
-// A type of the standard library that owns a tag: a point in time in whole seconds (tag 1, RFC 8949 section
-// 3.4.2) and a calendar date (tag 100, RFC 8943).
 template <class T>
 concept tagged_standard_type =
     std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
@@ -471,7 +456,6 @@ inline constexpr std::uint64_t tag_of_the_standard_type =
 static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >=
               std::numeric_limits<std::int64_t>::digits);
 
-// The durations that an extended time and a duration of RFC 9581 hold in this library.
 template <class D>
 concept duration_of_rfc9581 =
     std::same_as<D, std::chrono::seconds> || std::same_as<D, std::chrono::milliseconds> ||
@@ -488,7 +472,6 @@ template <duration_of_rfc9581 D>
     requires(!std::same_as<D, std::chrono::seconds>)
 inline constexpr bool is_an_extended_time<std::chrono::sys_time<D>> = true;
 
-// A point in time finer than a second (tag 1001, RFC 9581 section 3) and a duration (tag 1002, section 4).
 template <class T>
 concept extended_time_or_duration = is_an_extended_time<T> || duration_of_rfc9581<T>;
 
@@ -501,7 +484,6 @@ inline constexpr std::uint64_t tag_of_the_extended_type =
 template <class T> struct duration_of_the_extended_type : std::type_identity<T> {};
 template <class D> struct duration_of_the_extended_type<std::chrono::sys_time<D>> : std::type_identity<D> {};
 
-// The counts of days that a std::chrono::year_month_day holds.
 inline constexpr std::int64_t least_days_of_a_date =
     std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
 inline constexpr std::int64_t greatest_days_of_a_date =
@@ -514,7 +496,6 @@ static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
 inline constexpr const char *date_is_not_valid =
     "cbor: a std::chrono::year_month_day is no date of the calendar";
 
-// The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
 template <std::size_t N>
 constexpr bool no_two_numbers_are_equal(std::array<std::uint64_t, N> numbers) noexcept
 {
@@ -579,7 +560,6 @@ template <class First, class Second>
 inline constexpr bool is_a_pair_or_a_tuple<std::pair<First, Second>> = true;
 template <class... Ts> inline constexpr bool is_a_pair_or_a_tuple<std::tuple<Ts...>> = true;
 
-// An element that is an object of its own: no reference, no const type, and not the type of std::ignore.
 template <class E>
 concept element_that_a_tuple_owns =
     std::same_as<E, std::remove_cvref_t<E>> && !std::same_as<E, std::remove_cvref_t<decltype(std::ignore)>>;
@@ -607,12 +587,9 @@ inline constexpr bool is_an_item_or_null<std::optional<V>> =
     element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V> &&
     is_a_data_item<V>::value;
 
-// A std::optional outside a struct: the item, or null where it is empty. A value type that is null itself, or
-// that is a std::optional, would give null two meanings.
 template <class T>
 concept optional_item = is_an_optional<T> && is_an_item_or_null<T>;
 
-// A std::pair or a std::tuple: an array of as many items as it has elements, each of its own type.
 template <class T>
 concept tuple_of_items =
     is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T> && each_element_is_a_data_item<T>;
@@ -649,7 +626,6 @@ template <class T>
 concept has_a_description = sizeof(cbor::describe_members<T>) != 0 &&
                             !requires { typename cbor::describe_members<T>::is_the_primary_template; };
 
-// A description that lists the members of a struct as the elements of an array, in the listed order.
 template <class T>
 concept lists_its_elements = has_a_description<T> && requires { cbor::describe_members<T>::elements; };
 
@@ -657,7 +633,6 @@ template <class T>
 concept lists_its_members =
     has_a_description<T> && (requires { cbor::describe_members<T>::pointers; } || lists_its_elements<T>);
 
-// The checks of the tag that a description names, for a class and for an enumeration.
 template <has_a_description T> consteval tag_of_the_type tag_of_the_description() noexcept
 {
     static_assert(
@@ -695,12 +670,10 @@ template <class T> consteval tag_of_the_type tag_of_the_enumeration() noexcept
     }
 }
 
-// An enumeration that CBOR_DEFINE_TYPE gives a tag: the tag and then the integer of its underlying type.
 template <class T>
 concept enumeration_that_names_a_tag = enumeration<T> && has_a_description<T> &&
                                        tag_of_the_enumeration<T>().requirement != tag_requirement::not_a_tag;
 
-// The types that CBOR_DEFINE_TYPE takes: an enumeration, and an aggregate that is no range and no tuple.
 template <class T>
 concept enumeration_or_aggregate =
     enumeration<T> || (std::is_class_v<T> && std::is_aggregate_v<T> && !std::ranges::range<T> &&
@@ -829,8 +802,6 @@ template <unsigned_integer T> constexpr bool takes(const head &found) noexcept
 inline constexpr std::uint64_t tag_of_an_unsigned_bignum = 2;
 inline constexpr std::uint64_t tag_of_a_negative_bignum = 3;
 
-// An integer of 128 bits takes a basic integer, which the preferred serialization writes for every value that
-// fits 64 bits, and a bignum (RFC 8949, section 3.4.3). The unsigned type takes no negative value.
 constexpr bool is_the_tag_of_a_bignum(const head &found) noexcept
 {
     return found.major == major_type::tag &&
@@ -1211,10 +1182,6 @@ number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits> b
     return (unsigned_integer_of_128_bits{upper} << bits_of_64_bits) | lower;
 }
 
-// The number n that the content of a bignum holds. `from_the_content` starts at the content and ends where
-// the input ends. Where 16 bytes stand there, they are loaded as one piece and the bytes behind the content
-// are shifted out. A content of more than 16 bytes is a number of 128 bits only when the bytes before its
-// last 16 are zero.
 template <byte B>
 constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> content,
                                                           std::span<const B> from_the_content,
@@ -1246,8 +1213,6 @@ constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> con
     return true;
 }
 
-// The value of the number n with its sign: n, or -1 - n, which is the bitwise not of n. The signed type holds
-// it when n is below 2^127.
 template <integer_of_128_bits T>
 constexpr bool the_number_and_its_sign_give_the_value(unsigned_integer_of_128_bits number, bool is_negative,
                                                       T &value) noexcept
@@ -1296,7 +1261,6 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     return content.rest();
 }
 
-// A basic integer and a bignum that fits fill an integer of 128 bits; every other bignum fills the content.
 template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
 {
     head found{};
@@ -1442,7 +1406,6 @@ template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &va
     return next;
 }
 
-// The whole seconds that a floating-point number holds: no fraction, and inside the range of std::int64_t.
 constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds) noexcept
 {
     constexpr double two_to_the_63 = -static_cast<double>(std::numeric_limits<std::int64_t>::min());
@@ -1452,8 +1415,6 @@ constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds)
     return static_cast<double>(seconds) == wide;
 }
 
-// Reads the content of tag 1 (RFC 8949, section 3.4.2): an integer, or a floating-point number with no
-// fraction.
 template <byte B>
 constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &value) noexcept
 {
@@ -1473,7 +1434,6 @@ constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &
     return next;
 }
 
-// Reads the content of tag 100 (RFC 8943): the days since 1970-01-01, inside the dates that the type holds.
 template <byte B>
 constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_day &value) noexcept
 {
@@ -1550,8 +1510,6 @@ struct character_and_its_octets {
     std::size_t count_of_octets;
 };
 
-// The first character of `content` by the grammar of RFC 3629, section 4. A count of zero says that the
-// content does not start with a character.
 template <byte B> constexpr character_and_its_octets first_character_of(std::span<const B> content) noexcept
 {
     if (content.empty()) [[unlikely]]
@@ -1652,8 +1610,6 @@ template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(
                [all](std::size_t i) { return all | std::views::drop(i * Size) | std::views::take(Size); });
 }
 
-// Fills each element from its bytes in little endian. `content` holds at least as many bytes as the elements
-// take.
 template <std::ranges::range R, byte B>
 constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
 {
@@ -1669,8 +1625,6 @@ constexpr void put_each_element_in_little_endian(S &sink, const R &elements)
         sink.put(little_endian_bytes_of(element));
 }
 
-// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements
-// take.
 template <element_of_a_typed_array E, byte B>
 constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
 {
@@ -2143,8 +2097,6 @@ template <byte B, class Report>
     return skip_data_items(std::move(at), pending, encoded, report);
 }
 
-// The keys of the map of an extended time (RFC 9581, sections 3.1, 3.3 and 3.4). A negative key -n has the
-// argument n - 1 on the wire.
 inline constexpr std::uint64_t key_of_the_base_time = 1;
 inline constexpr std::uint64_t key_of_the_critical_timescale = 13;
 inline constexpr std::uint64_t argument_of_the_key_of_the_timescale = 0;
@@ -2163,16 +2115,12 @@ constexpr std::uint64_t ten_to_the(unsigned digits) noexcept
     return power;
 }
 
-// What the map of an extended time gave: the whole seconds of key 1, and the fraction of one of the keys -3
-// to -18 with the count of decimal digits of that key; zero digits where no such key stood.
 struct parts_of_an_extended_time {
     std::int64_t seconds = 0;
     std::uint64_t fraction = 0;
     unsigned digits_of_the_fraction = 0;
 };
 
-// Reads the map of tag 1001 or 1002. An unsigned key that is not implemented is an error, and every other
-// negative key and every text key is passed with its value (RFC 9581, section 3).
 template <byte B, class Report>
 constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_extended_time &parts,
                                                      std::span<const B> encoded, Report &report) noexcept
@@ -2283,8 +2231,6 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
     return at;
 }
 
-// The duration that the seconds and the fraction give, where it lies inside D with no loss. No step
-// overflows: the pair is compared with the pairs of the ends of D before any product.
 template <duration_of_rfc9581 D>
 constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &parts, D &value) noexcept
 {
@@ -2326,7 +2272,6 @@ constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &part
     return true;
 }
 
-// Reads the content of tag 1001 or 1002 into a time or a duration of the standard library.
 template <byte B, extended_time_or_duration T, class Report>
 constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::span<const B> encoded,
                                                    Report &report) noexcept
@@ -2389,8 +2334,6 @@ template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uin
     return at;
 }
 
-// The one read of the tag of a type: a tag that must come, an optional tag, or no tag. An optional tag is
-// passed where the next head is that tag; any other head stays for the content.
 template <byte B> constexpr cursor<B> read_the_tag(cursor<B> at, tag_of_the_type tag) noexcept
 {
     if (tag.requirement == tag_requirement::tag)
@@ -2457,7 +2400,6 @@ template <byte B>
     return {place_of_the_head, errc{}};
 }
 
-// The error of an item that is a tag of the type and then its content T.
 template <class T, byte B>
 [[gnu::cold]] constexpr decode_result find_the_error_behind_the_tag_of_the_type(std::span<const B> encoded,
                                                                                 tag_of_the_type tag)
@@ -2626,7 +2568,6 @@ template <data_item T, byte B>
     }
 }
 
-// The error of the content of tag 1 or tag 100, which starts at the start of `encoded`.
 template <tagged_standard_type T, byte B>
 [[gnu::cold]] constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded)
 {
@@ -2733,8 +2674,6 @@ struct shortest_head {
     constexpr std::span<const std::byte> used() const noexcept { return std::span{bytes}.first(size); }
 };
 
-// The head with the shortest argument (RFC 8949, section 3). The count of following bytes comes from the
-// count of bits of the argument with no chain of branches, and the bytes of the argument are stored whole.
 CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type major,
                                                                  std::uint64_t argument) noexcept
 {
@@ -2762,14 +2701,12 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
     return head;
 }
 
-// The one write of the tag of a type: an optional tag is written as a tag that must come.
 template <class S> constexpr void append_the_tag(S &sink, tag_of_the_type tag)
 {
     if (tag.requirement != tag_requirement::not_a_tag)
         sink.put(head_in_shortest_form(major_type::tag, tag.number).used());
 }
 
-// The least count of bytes of the tag of a type on the wire: an optional tag can be absent.
 constexpr std::size_t least_size_of_the_tag(tag_of_the_type tag) noexcept
 {
     if (tag.requirement == tag_requirement::tag)
@@ -2879,9 +2816,6 @@ CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type majo
             rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings)};
 }
 
-// The bits of a floating-point number in a narrower format, where that format has a number of the same class;
-// zero where it has none. Its caller accepts the bits only where bits_in_a_wider_format gives the number
-// again.
 constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_format from,
                                                   binary_format to) noexcept
 {
@@ -2909,8 +2843,6 @@ constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_for
            ((with_the_leading_one >> fewer_bits_of_significand) >> places_below_the_normal_numbers);
 }
 
-// The shortest floating-point encoding that preserves the value (RFC 8949, section 4.1). A number with a bit
-// in the part of its significand that a narrower format drops keeps its width after one test of those bits.
 CBOR_ALWAYS_INLINE constexpr shortest_head
 float_in_shortest_form(std::uint64_t bits_of_double_precision) noexcept
 {
@@ -3043,13 +2975,8 @@ template <byte B, class A> struct growing_sink {
     }
 };
 
-// A sink that gathers small pieces in a block of a fixed size and appends the block to the std::vector when
-// it is full, so that a head costs one store into the block and no growth of the std::vector. Its user calls
-// flush() before it reads the std::vector.
 inline constexpr std::size_t size_of_the_block_of_a_sink = 256;
 
-// Copies bytes of one byte type to the start of bytes of another: one copy of the whole at run time, and one
-// cast for each byte where the compiler evaluates it.
 template <byte To, byte From> constexpr void copy_as(std::span<const From> from, std::span<To> to) noexcept
 {
     if consteval {
@@ -3194,8 +3121,6 @@ bytes_in_network_byte_order_of(unsigned_integer_of_128_bits number) noexcept
     return std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
 }
 
-// A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949,
-// sections 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
 template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
 {
     bool is_negative = false;
@@ -3234,8 +3159,6 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
     append(sink, std::int64_t{value.time_since_epoch().count()});
 }
 
-// Writes tag 1001 or 1002 with a map: key 1 with the whole seconds, and for a type finer than a second the
-// key of its unit with the fraction, which is never negative (RFC 9581, section 3.3).
 template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
 {
     using D = typename duration_of_the_extended_type<T>::type;

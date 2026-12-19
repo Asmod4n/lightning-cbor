@@ -58,8 +58,6 @@ concept schema_signed = one_of<T, std::int8_t, std::int16_t, std::int32_t, std::
 template <class T>
 concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::monostate>;
 
-// An enumeration whose underlying type is fixed, so that every value of that type is a value of the
-// enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
 concept schema_enumeration =
     enumeration_with_a_fixed_underlying_type<T> && !enumeration_that_names_a_tag<T> &&
@@ -84,11 +82,9 @@ template <class T>
 concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> ||
                       schema_null<T> || schema_enumeration<T>;
 
-// Every struct and every class names a tag. A type with no tag does not compile where its tag number is read.
 template <class T>
 concept struct_with_a_tag = structure<T>;
 
-// A type that is a tag and then its content, where the content is another type.
 template <class T>
 concept tagged_wrapper = is_a_tagged_item<T> || tagged_standard_type<T>;
 
@@ -113,7 +109,6 @@ template <class T> constexpr std::uint64_t tag_number_of() noexcept
     }
 }
 
-// The count of bytes of the tag head before the item of T; zero for a type with no tag.
 template <class T> constexpr std::size_t size_of_the_tag_head_of() noexcept
 {
     if constexpr (struct_with_a_tag<T> || tagged_wrapper<T>)
@@ -125,8 +120,6 @@ template <class T> constexpr std::size_t size_of_the_tag_head_of() noexcept
 template <std::uint64_t Number> struct tag_head_with {};
 struct days_of_a_date {};
 
-// A duration of RFC 9581 as it stands on the wire: its whole seconds, rounded down, and the rest as a count
-// of its unit, which is never negative (RFC 9581, section 3.3).
 struct seconds_and_fraction {
     std::int64_t seconds = 0;
     std::int64_t fraction = 0;
@@ -154,8 +147,6 @@ inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_an
 template <duration_of_rfc9581 D>
 inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
 
-// The duration of seconds and a fraction that lie between the least and the greatest of D: no product and no
-// sum leaves the range of the count of D.
 template <duration_of_rfc9581 D>
 constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
 {
@@ -165,8 +156,6 @@ constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts
                               : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
 }
 
-// The key of the fraction of D: -3 for milliseconds, -6 for microseconds, -9 for nanoseconds (RFC 9581,
-// section 3.3). A negative key -n has the argument n - 1 on the wire.
 template <duration_of_rfc9581 D>
 inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
     static_cast<std::uint64_t>(
@@ -175,9 +164,6 @@ inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
                               }))) -
     1;
 
-// The layout of a time and of a duration of RFC 9581 (tags 1001 and 1002): the tag, a map that starts with
-// the key of the base time, the whole seconds in 8 bytes, and for a unit finer than a second the key of the
-// fraction and the fraction in 4 bytes. Each item has a fixed width, so the item has a fixed size.
 template <std::size_t Pairs> struct map_that_starts_with_the_base_time {};
 template <class D> struct key_of_the_fraction_of_rfc9581 {};
 template <class D> struct seconds_and_fraction_of_rfc9581 {};
@@ -221,7 +207,6 @@ constexpr bool every_member_has_a_fixed_size(std::index_sequence<I...>) noexcept
 {
     return (has_a_fixed_size<type_of_member<I, T>> && ...);
 }
-// A struct of the user, a std::pair or a std::tuple: a type with members that have a count and types.
 template <class T>
 concept record = structure<T> || is_a_pair_or_a_tuple<T>;
 
@@ -258,30 +243,21 @@ inline constexpr bool is_a_schema_type<std::list<E, A>> =
 template <class E>
 inline constexpr bool is_a_schema_type<std::span<const E>> = !std::same_as<E, bool> && is_a_schema_type<E>;
 
-// A std::vector, a std::deque, a std::list or a std::span of const elements: an array whose count the type
-// does not state. They have one form on the wire.
 template <class T>
 inline constexpr bool is_a_sequence_of_any_count =
     is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_span_of_const<T>;
 
-// An optional is null or its value, so the value itself must not be null or an optional.
 template <class T>
 inline constexpr bool is_a_schema_type<std::optional<T>> =
     is_a_schema_type<T> && !is_an_optional<T> && !schema_null<T>;
-// The index of the alternative stands on the wire as a uint8.
 template <class... Ts>
 inline constexpr bool is_a_schema_type<std::variant<Ts...>> =
     (is_a_schema_type<Ts> && ...) && std::in_range<std::uint8_t>(sizeof...(Ts));
-// A NaN breaks the order that a sorted map requires, and 0.0 and -0.0 are two keys on the wire and one in
-// C++, so a key is no floating-point number.
 template <map T>
 inline constexpr bool is_a_schema_type<T> =
     is_a_schema_type<typename T::key_type> && is_a_schema_type<typename T::mapped_type> &&
     !schema_floating<typename T::key_type>;
 
-// A set of the standard library whose insert says whether the element is new. A set over a sorted
-// container is not taken: a fill of one element at a time takes quadratic time for an input in descending
-// order.
 template <class T>
 concept schema_set = requires(T &value, typename T::key_type key) {
     requires std::same_as<typename T::key_type, typename T::value_type>;
@@ -304,8 +280,6 @@ template <class T>
 concept map_of_fixed_pairs =
     map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
 
-// A std::vector, a std::deque, a std::list or a std::array whose elements have a dynamic size: a pair of a
-// table of offsets and the elements. A std::span is written in this form and is not read.
 template <class T>
 concept sequence_of_dynamic_elements =
     (is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_std_array<T>) && !byte_string<T> &&
@@ -330,9 +304,6 @@ inline constexpr bool is_a_schema_type<T> =
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
 
-// A std::pair or a std::tuple with an element of dynamic size: an array of its elements in the order of
-// their declaration, with no table. A bench showed this layout to be the faster one for a few elements, and
-// the layout with a jump table to be the faster one for a struct of many members.
 template <class T>
 concept tuple_in_order = is_a_pair_or_a_tuple<T> && !has_a_fixed_size<T>;
 
@@ -346,7 +317,6 @@ template <std::size_t Count> struct array_of {};
 
 inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte + sizeof(std::uint32_t);
 
-// The element of a typed array of RFC 8746: an integer of a fixed width, a float or a double.
 template <class E>
 concept typed_array_element = schema_unsigned<E> || schema_signed<E> || schema_floating<E>;
 
@@ -356,9 +326,6 @@ concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::v
 template <class T>
 concept typed_vector = is_a_sequence_of_any_count<T> && typed_array_element<typename T::value_type>;
 
-// A std::deque of numbers is read and written through a block of this many elements, so that the sink takes
-// many elements in one piece. A std::list keeps its nodes over a read and is read and written one element at
-// a time: a bench showed the block to be the slower form for it.
 inline constexpr std::size_t count_of_elements_in_a_block_of_a_typed_array = 256;
 
 template <class E, std::size_t Count> struct typed_array_of {};
@@ -420,7 +387,6 @@ constexpr std::size_t count_of_dynamic_members(std::index_sequence<I...>) noexce
     return (std::size_t{0} + ... + (has_a_fixed_size<type_of_member<I, T>> ? 0 : 1));
 }
 
-// A dynamic member is two items of the array of its struct: its entry in the jump table and the member.
 template <class T> constexpr std::size_t count_of_items_of_the_struct() noexcept
 {
     return count_of_members<T> + count_of_dynamic_members<T>(std::make_index_sequence<count_of_members<T>>{});
@@ -431,8 +397,6 @@ template <class T> constexpr std::size_t size_of_the_head_of_the_array() noexcep
     return head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>()).size;
 }
 
-// The head of the array, the fixed members and the jump table of a struct: the bytes whose places the
-// compiler knows.
 template <class T> constexpr std::size_t size_of_the_fixed_part() noexcept
 {
     const auto every_member = std::make_index_sequence<count_of_members<T>>{};
@@ -477,7 +441,6 @@ template <class T, std::size_t I> constexpr std::size_t offset_of_the_element() 
            I * encoded_size_of<typename T::value_type>();
 }
 
-// The place of a fixed member, or the place of the entry of a dynamic member in the jump table.
 template <class T, std::size_t I> constexpr std::size_t offset_of_the_member() noexcept
 {
     const std::size_t heads = size_of_the_tag_head_of<T>() + size_of_the_head_of_the_array<T>();
@@ -492,8 +455,6 @@ template <class T, std::size_t I> constexpr std::size_t offset_of_the_member() n
 
 template <std::size_t At> using place_at = std::integral_constant<std::size_t, At>;
 
-// Calls give(what, place) for the head of each array, for each leaf and for each entry of a jump table in the
-// fixed part of T, in the order of the members, and stops at the first call that gives false.
 template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(Give &give)
 {
     if constexpr (schema_leaf<T>) {
@@ -600,8 +561,6 @@ template <byte B> constexpr bool is_the_head_of_null(B initial_byte) noexcept
     return to_uint8(initial_byte) == head_of<std::nullptr_t>();
 }
 
-// The bits of the head that are the same for every value of T. A signed integer has the head of major type 0
-// or 1, and a bool is false or true, so one bit of each is free.
 template <schema_leaf T> constexpr std::uint8_t mask_of_the_head_of() noexcept
 {
     if constexpr (schema_signed<type_on_the_wire_t<T>>)
@@ -681,7 +640,6 @@ template <byte B, std::size_t N> struct heads_are_compared {
 template <class T, std::size_t At, byte B, std::size_t N>
 constexpr void load(std::span<const B, N> all, T &value) noexcept;
 
-// The whole seconds and the fraction of an item of RFC 9581 as they stand in the bytes, with no check.
 template <duration_of_rfc9581 D, std::size_t At, byte B, std::size_t N>
 constexpr seconds_and_fraction seconds_and_fraction_at(std::span<const B, N> all) noexcept
 {
@@ -755,7 +713,6 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     }
 };
 
-// Wraps a check so that the place of the first item that fails it is kept.
 template <class Check> struct first_place_that_fails {
     Check check;
     std::size_t found = 0;
@@ -793,7 +750,6 @@ constexpr void load(std::span<const B, N> all, T &value) noexcept
         load<std::int64_t, At + size_of_the_tag_head_of<T>()>(all, seconds);
         value = T{std::chrono::seconds{seconds}};
     } else if constexpr (std::same_as<T, std::chrono::year_month_day>) {
-        // The checked mode has refused a count outside of the dates; the trusted mode gives the nearest date.
         std::int32_t days{};
         load<std::int32_t, At + size_of_the_tag_head_of<T>()>(all, days);
         value = T{std::chrono::sys_days{std::chrono::days{saturating_days(days)}}};
@@ -1506,9 +1462,6 @@ template <class T, byte B, std::size_t N>
     return {arguments.found, errc::result_out_of_range};
 }
 
-// For each byte of a layout: the bits that every item of the layout has there, and their value. The bytes of
-// a head are whole; the head of a signed integer is without the bit of the negative major type, and the first
-// byte of its argument has the bit that no number of the type has; a bool is without its last bit.
 template <std::size_t N> struct bits_of_a_layout {
     std::array<std::uint8_t, N> bits{};
     std::array<std::uint8_t, N> value{};
@@ -1600,8 +1553,6 @@ inline constexpr bits_of_a_layout<N> bits_of_the_layout_of = [] {
 inline constexpr std::size_t bytes_of_a_compared_word = sizeof(std::uint64_t);
 inline constexpr std::size_t least_size_of_a_layout_that_is_compared_in_words = 12;
 
-// The layout is compared in words of eight bytes; the last word ends with the layout and can lie over the
-// word before it.
 template <std::size_t N, std::size_t W>
 inline constexpr std::size_t place_of_the_compared_word =
     std::min(W * bytes_of_a_compared_word, N - bytes_of_a_compared_word);
@@ -1662,8 +1613,6 @@ constexpr bool the_fixed_part_has_the_layout_or_report(std::span<const B, N> all
     return true;
 }
 
-// Loads the fixed members of T from the fixed part `all`, which starts at `place` of the message. Where
-// the types are checked, it loads nothing when a head or a signed number is not the one that T states.
 template <bool types_are_checked, class T, byte B, std::size_t N, class Report>
 constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::size_t place,
                                    Report &report) noexcept
@@ -1686,7 +1635,6 @@ inline constexpr std::size_t size_before_the_table_of_an_array =
 inline constexpr std::size_t size_of_the_heads_of_an_array_of_dynamic_elements =
     size_before_the_table_of_an_array + size_of_an_offset;
 
-// Reads the head of a text or of an array, whose length or count has four bytes.
 template <bool types_are_checked, major_type Major, byte B, class Report>
 constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &count, std::span<const B> encoded,
                                                Report &report) noexcept
@@ -1896,9 +1844,6 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return content.rest();
 }
 
-// A typed array of RFC 8746: a tag, then one byte string that holds the elements in little endian. The
-// checked mode refuses a length that is no whole count of elements. The trusted mode takes the whole length
-// with the bounds check and reads the elements that fit.
 template <bool types_are_checked, byte B, class T, class Report>
     requires typed_vector<T> && (!is_a_span_of_const<T>)
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
@@ -1964,9 +1909,6 @@ constexpr cursor<B> read_schema(cursor<B>, T &, std::span<const B>, Report &)
     return {};
 }
 
-// Both modes demand that each element starts where the element before it ended. So a full read takes each
-// byte of the message once, and a small message never fills a large value. A std::array has a count that the
-// type states, and both modes demand it, because the array has that many places.
 template <bool types_are_checked, byte B, sequence_of_dynamic_elements T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -2006,7 +1948,6 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return next;
 }
 
-// A tagged item whose content has a dynamic size: the tag head, then the content.
 template <bool types_are_checked, byte B, class T, tag_of_the_type Tag, class Report>
     requires(!has_a_fixed_size<T>)
 constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, std::span<const B> encoded,
@@ -2027,8 +1968,6 @@ constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, 
     return read_schema<types_are_checked>(head.rest(), value.content, encoded, report);
 }
 
-// An optional is null or the item of its value. Which of the two stands there is data, so both modes compare
-// the first byte with null.
 template <bool types_are_checked, byte B, class T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span<const B> encoded,
                                 Report &report)
@@ -2046,9 +1985,6 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
     return read_schema<types_are_checked>(start_at(rest), value.emplace(), encoded, report);
 }
 
-// A variant whose alternative its tag selects: every alternative is a struct or a cbor::tagged_item. It
-// stands on the wire as the item of its alternative alone. A variant with another alternative (a number, a
-// text, a type that the library tags itself) is an array of two with the index of the alternative.
 template <class T> inline constexpr bool is_a_variant_selected_by_its_tags = false;
 template <class... Ts>
 inline constexpr bool is_a_variant_selected_by_its_tags<std::variant<Ts...>> =
@@ -2062,8 +1998,6 @@ template <class... Ts> constexpr bool the_tags_of_the_alternatives_differ() noex
 template <class... Ts>
 inline constexpr std::size_t size_of_the_longest_tag_head = std::max({size_of_the_tag_head_of<Ts>()...});
 
-// The index of the alternative whose tag head, in its shortest form, the bytes start with, or the count of
-// the alternatives where they start with none. Each compare first checks its bounds.
 template <class... Ts, byte B>
 constexpr std::size_t alternative_of_the_tag_head(std::span<const B> item) noexcept
 {
@@ -2085,8 +2019,6 @@ inline constexpr std::size_t size_of_the_heads_of_a_variant =
     rfc8949::size_of_initial_byte + rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
 inline constexpr std::size_t place_of_the_index_of_a_variant = rfc8949::size_of_initial_byte;
 
-// A variant is an array of two: the index of its alternative as a uint8, and the item of the alternative.
-// The index selects the read that runs, so both modes refuse an index that the type does not have.
 template <bool types_are_checked, byte B, class... Ts, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded,
                                 Report &report)
@@ -2096,9 +2028,6 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
         static_assert(the_tags_of_the_alternatives_differ<Ts...>(),
                       "cbor: the tag selects the alternative of a std::variant, so no two alternatives have "
                       "one tag number");
-        // The tag selects the read that runs, so both modes compare it. An item that starts with the tag head
-        // of no alternative is an incorrect type; bytes that end inside every tag head are the end of the
-        // bytes.
         const std::span<const B> item = bytes_left_at(std::move(at));
         const std::size_t selected = alternative_of_the_tag_head<Ts...>(item);
         if (selected == sizeof...(Ts)) [[unlikely]] {
@@ -2155,9 +2084,6 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
     }
 }
 
-// A set is tag 258 on an array. With elements of fixed size the tag stands first; with elements of dynamic
-// size the set is a pair of a table of offsets and the tagged array, as an array of dynamic elements is. An
-// element that the set already holds is refused in both modes.
 template <bool types_are_checked, byte B, schema_set T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -2239,9 +2165,6 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     }
 }
 
-// A map of pairs of fixed size is a CBOR map whose pair i stands at a product. Any other map is a pair of a
-// table of offsets and the CBOR map, as an array of dynamic elements is; both modes demand that each key
-// starts where the pair before it ended. A key that the map already holds is refused in both modes.
 template <bool types_are_checked, byte B, map T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -2344,7 +2267,6 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     return next;
 }
 
-// Both modes demand that each dynamic member starts where the bytes before it ended.
 template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
@@ -2511,8 +2433,6 @@ constexpr void put_the_head_in_native_width_into(S &sink, major_type major, T ar
     }
 }
 
-// The caller has checked that the size of the whole message is a uint32, so each count and each offset
-// inside it is one too.
 template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 {
     if constexpr (has_a_fixed_size<T>) {
@@ -2713,8 +2633,6 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     }
 }
 
-// The bytes of `item` from `offset` on. For an offset outside of `item` it gives no bytes, and the read that
-// follows finds the end of the message.
 template <byte B>
 constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
 {
@@ -2729,9 +2647,6 @@ template <byte B> constexpr std::span<const B> bytes_left_at(cursor<B> at) noexc
     return split_at(std::move(at), left).front();
 }
 
-// The cursor after the item of a T, with a check of its bounds and of nothing else. A path uses it to pass an
-// item that stands before the one it reads. It reads no element of a container: the size of an item is fixed,
-// or stands in its head, or follows from the last entry of its table.
 template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcept
 {
     if constexpr (has_a_fixed_size<T>) {
@@ -2829,8 +2744,6 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         return split_at(heads.rest(), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one}))
             .rest();
     } else {
-        // A std::vector, a std::array or a map with a table of offsets: the last entry leads to the last
-        // element, and the end of that element is the end of the item.
         const std::span<const B> item = bytes_left_at(std::move(at));
         front_and_rest<B> heads = split_at(start_at(item), size_before_the_table_of_an_array);
         if (!heads.rest()) [[unlikely]]
@@ -2866,10 +2779,6 @@ template <class T> constexpr std::size_t index_of_the_member(std::string_view na
     return static_cast<std::size_t>(std::ranges::distance(names.begin(), std::ranges::find(names, name)));
 }
 
-// The place of an element from the start of its container: the size of the heads and the product of the
-// count of elements before it and the size of one. The count of elements before it is less than a count of
-// 32 bits, and both sizes are constants of less than 31 bits, so the sum has no overflow in 64 bits and
-// needs no check at run time.
 template <std::size_t SizeOfTheHeads, std::size_t SizeOfOne>
 constexpr std::uint64_t place_of_the_element(std::uint64_t count_before) noexcept
 {
@@ -2887,8 +2796,6 @@ concept is_read_as = std::same_as<Named, V> ||
                       !is_a_checked_text_string<V>) ||
                      (byte_string<Named> && byte_string<V>);
 
-// The type of the item that the segments of Path from segment K on name in a Current. A std::optional on the
-// way is passed, as the read passes it.
 template <class Current, path_expression Path, std::size_t K> struct type_at_the_schema_path {};
 template <class Current, path_expression Path, std::size_t K>
     requires(K == Path.count && !is_an_optional<Current>)
@@ -2915,16 +2822,12 @@ template <class Current, path_expression Path, std::size_t K>
 struct type_at_the_schema_path<Current, Path, K>
     : type_at_the_schema_path<std::ranges::range_value_t<Current>, Path, K + 1> {};
 
-// As what a walk gives an item of the type L to the function of the user: a text and a byte string as a view
-// of the bytes, every other type as itself. A std::u8string stays itself, because its read checks UTF-8.
 template <class L> struct given_by_a_walk : std::type_identity<L> {};
 template <text_string L>
     requires(!is_a_checked_text_string<L>)
 struct given_by_a_walk<L> : std::type_identity<std::string_view> {};
 template <byte_string L> struct given_by_a_walk<L> : std::type_identity<std::span<const std::byte>> {};
 
-// The value of a path with a selector: the function of the user, the one object that is filled for each item,
-// and the place of the first array that a selector stands on.
 template <class F, class Leaf> struct walk_of_a_schema {
     F &each;
     Leaf leaf{};
@@ -2939,9 +2842,6 @@ template <path_expression Path, std::size_t K> constexpr bool a_selector_stands_
     return std::ranges::any_of(Path.steps().subspan(K + 1), &segment::is_a_slice);
 }
 
-// Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
-// where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
-// dynamic size on the way costs one load from a jump table.
 template <bool types_are_checked, bool goes_forward_only, path_expression Path, std::size_t K, class Current,
           byte B, class V, class Arguments>
 CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item,
@@ -3056,8 +2956,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         using E = std::ranges::range_value_t<Current>;
         constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
         constexpr bool is_a_slice = Path.segments[K].is_a_slice;
-        // The count of elements before the one that the index names, or `count` where it names none. The
-        // type of an argument is known here, so an index of an unsigned type costs one compare.
         const auto count_before_the_index = [&](std::uint64_t count) -> std::uint64_t {
             if constexpr (takes_an_argument)
                 return count_of_elements_before_an_argument(
@@ -3065,11 +2963,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             else
                 return count_of_elements_before(Path.segments[K].index, count);
         };
-        // The heads of the container were read, and it holds `count` elements. For an index: reads the one
-        // element that it names. For a selector: calls the function of the user for each element that it
-        // selects, in the order of the bytes. `read_the_element` reads the element with a given count of
-        // elements before it into a given value. `end_of_the_reads` is the place behind the last byte that
-        // was read, which a selector moves forward with each element.
         const auto read_what_the_segment_selects = [&](std::uint64_t count, std::size_t &end_of_the_reads,
                                                        const auto &read_the_element) -> decode_result {
             if constexpr (!is_a_slice) {
@@ -3103,7 +2996,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                                 value.each(std::as_const(value.leaf));
                         }
                     }
-                    // An element that does not hold the item selects nothing (RFC 9535, section 2.1.2).
                     if (of_the_element.ec == errc{}) [[likely]]
                         end_of_the_reads = of_the_element.offset;
                     else if (of_the_element.ec != errc::path_not_found)
@@ -3118,7 +3010,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                           "cbor: an element of a container of numbers is the end of a path");
             static_assert(is_a_slice || std::same_as<E, V>,
                           "cbor: the value has the type of the element that the path names");
-            // `elements` starts at the first element and ends where the message ends.
             const auto read_the_number_in = [&](std::span<const B> elements) {
                 return [&, elements](std::uint64_t before, E &number) -> decode_result {
                     const std::span<const B> at_the_index =
@@ -3239,9 +3130,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
             constexpr std::size_t size_of_one =
                 elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
-            // Behind the heads, and for elements of dynamic size also behind the table and the second count:
-            // the first place at which an element of dynamic size may start. The count has 32 bits and the
-            // sizes are constants, so the sum has no overflow in 64 bits.
             const std::uint64_t size_before_the_first_element =
                 elements_are_fixed ? std::uint64_t{size_of_the_heads}
                                    : place_of_the_element<size_of_the_heads_of_an_array_of_dynamic_elements,
@@ -3269,8 +3157,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                         const std::uint64_t start_of_the_element =
                             argument_after_the_head_at<std::uint32_t, 0>(entry);
                         if constexpr (goes_forward_only) {
-                            // The walk goes forward only: an element starts at or behind the end of the
-                            // last read.
                             if (start_of_the_element < end_of_the_reads - place) [[unlikely]]
                                 return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
                         }
@@ -3282,9 +3168,6 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
     }
 }
 
-// The item of fixed place that a path names in a type of fixed size: its type, and its place from the first
-// byte of the encoding. A name selects a member of a struct; a written index selects an element of a
-// std::array of items. A path that names no such item has no `type` here.
 template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {};
 template <class Current, path_expression Path, std::size_t K>
     requires(K == Path.count && has_a_fixed_size<Current>)
@@ -3328,9 +3211,6 @@ struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K
 template <class T, auto Path>
 concept names_an_item_of_fixed_place = requires { typename item_at_the_path<T, Path, 0>::type; };
 
-// Gives to `give` the heads that the checked read of the path compares: of each struct and std::array on the
-// way, and every head of the item that the path names. `At` is the place of the Current. It stops at the
-// first call that gives false.
 template <class Current, path_expression Path, std::size_t K, std::size_t At, class Give>
 constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
 {
