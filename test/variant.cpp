@@ -2,7 +2,9 @@
 #include <cbor/structs.hpp>
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <map>
 #include <optional>
@@ -10,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -190,4 +193,34 @@ TEST_CASE("a variant refuses an item with no tag and a tag that no alternative h
     CHECK(in_a_member.ec == cbor::errc::incorrect_type);
     const std::vector<std::byte> a_fish = encoded(fish{1});
     CHECK(in_a_member.offset == with_a_fish.size() - a_fish.size());
+}
+
+// The declaration of encode says that it throws std::invalid_argument for a std::variant that holds no value, and
+// that a std::vector keeps what it held before. A variant holds no value after an exception in emplace: here a
+// std::deque longer than its max_size throws std::length_error. libstdc++ keeps the old value where the new
+// alternative is a std::string or a std::vector, so the alternative is a std::deque.
+TEST_CASE("encode throws for a variant that holds no value and leaves the destination as it was")
+{
+    using texts = std::deque<std::string>;
+    std::variant<std::uint8_t, texts> empty{std::uint8_t{1}};
+    CHECK_THROWS_AS(empty.emplace<1>(texts{}.max_size() + 1), std::length_error);
+    REQUIRE(empty.valueless_by_exception());
+
+    const std::vector<std::byte> before = encoded(std::string{"before"});
+    std::vector<std::byte> grown = before;
+    CHECK_THROWS_AS(std::ignore = cbor::structs::encode(grown, empty), std::invalid_argument);
+    CHECK(grown == before);
+    std::array<std::byte, 16> fixed{};
+    CHECK_THROWS_AS(std::ignore = cbor::structs::encode(fixed, empty), std::invalid_argument);
+
+    // In a struct, the variant is a member, and the vector keeps what it held before too.
+    struct holder {
+        std::string name;
+        std::variant<std::uint8_t, texts> value;
+    };
+    holder with_an_empty_member{"name", std::uint8_t{2}};
+    CHECK_THROWS_AS(with_an_empty_member.value.emplace<1>(texts{}.max_size() + 1), std::length_error);
+    REQUIRE(with_an_empty_member.value.valueless_by_exception());
+    CHECK_THROWS_AS(std::ignore = cbor::structs::encode(grown, with_an_empty_member), std::invalid_argument);
+    CHECK(grown == before);
 }

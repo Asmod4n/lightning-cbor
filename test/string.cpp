@@ -162,6 +162,17 @@ TEST_CASE("an owning keeps the bytes that its view points into")
     cbor::owning<std::string_view, std::vector<char>> second = std::move(first);
     CHECK(*second == text);
     CHECK(first->empty());
+    // A move assignment to an owning that holds a value takes the bytes and the view as the move constructor
+    // does.
+    const std::string_view other = "another text that is longer than a small string holds";
+    {
+        std::vector<char> encoded;
+        cbor::structs::encode(encoded, other);
+        REQUIRE(cbor::structs::decode(std::move(encoded), first));
+    }
+    second = std::move(first);
+    CHECK(*second == other);
+    CHECK(first->empty());
 
     SUBCASE("after an error the value is empty")
     {

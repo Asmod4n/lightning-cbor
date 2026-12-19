@@ -221,6 +221,24 @@ TEST_CASE("a NaN keeps its sign and its payload")
     CHECK(std::bit_cast<std::uint32_t>(back) == quiet_nan_with_a_payload_and_a_sign);
 }
 
+// A float takes a double only with no loss, and a NaN is no exception. The lowest bit of the payload of this
+// NaN has no place in binary32, so the write keeps eight bytes and the read into a float refuses it.
+TEST_CASE("a float refuses a NaN whose payload loses bits")
+{
+    const double nan_with_the_lowest_payload_bit =
+        std::bit_cast<double>(std::bit_cast<std::uint64_t>(std::numeric_limits<double>::quiet_NaN()) | std::uint64_t{1});
+    std::vector<std::byte> encoded;
+    cbor::structs::encode(encoded, nan_with_the_lowest_payload_bit);
+    const std::size_t size_of_a_double_with_its_head = 1 + sizeof(double);
+    CHECK(encoded.size() == size_of_a_double_with_its_head);
+    float narrow = 7;
+    auto r = cbor::structs::decode(encoded, narrow);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::result_out_of_range);
+    CHECK(r.offset == 0);
+    CHECK(std::bit_cast<std::uint32_t>(narrow) == 0);
+}
+
 TEST_CASE("decode reads false, true and null of RFC 8949 Appendix A")
 {
     std::size_t rows = 0;

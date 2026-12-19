@@ -8,6 +8,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -113,6 +114,54 @@ TEST_CASE("a plain array of numbers is read into a std::vector of a number type"
     auto of_another_type = cbor::structs::decode(items, floats);
     CHECK_FALSE(of_another_type);
     CHECK(of_another_type.ec == cbor::errc::incorrect_type);
+}
+
+// The plain array of another library is read item by item, so each error of an item has its own place. The
+// inputs are tuples of the library: an array of three numbers, the same cut behind its head, an array whose
+// second item is a text, and a text in the place of the array.
+TEST_CASE("a plain array of numbers gives each error at its place")
+{
+    const std::vector<std::byte> three = encoded(std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>{1, 2, 300});
+    std::vector<std::uint16_t> read;
+    auto whole = cbor::structs::decode(three, read);
+    REQUIRE(whole);
+    CHECK(whole.offset == three.size());
+    CHECK(read == std::vector<std::uint16_t>{1, 2, 300});
+
+    const std::size_t size_of_the_head = 1;
+    std::vector<std::uint16_t> cut{5};
+    auto of_the_cut = cbor::structs::decode(std::span{three}.first(size_of_the_head), cut);
+    CHECK_FALSE(of_the_cut);
+    CHECK(of_the_cut.ec == cbor::errc::unexpected_end);
+    CHECK(of_the_cut.offset == size_of_the_head);
+    CHECK(cut.empty());
+
+    const std::vector<std::byte> with_a_text = encoded(std::tuple<std::uint16_t, std::string>{1, "a"});
+    auto of_the_text = cbor::structs::decode(with_a_text, read);
+    CHECK_FALSE(of_the_text);
+    CHECK(of_the_text.ec == cbor::errc::incorrect_type);
+    CHECK(of_the_text.offset == size_of_the_head + encoded(std::uint16_t{1}).size());
+
+    auto of_no_array = cbor::structs::decode(encoded(std::string{"ab"}), read);
+    CHECK_FALSE(of_no_array);
+    CHECK(of_no_array.ec == cbor::errc::incorrect_type);
+    CHECK(of_no_array.offset == 0);
+}
+
+// RFC 8746, section 2: the content of the tag of a typed array is a byte string. A text behind the tag is
+// another type, and the error stands at the text. The input is a typed array of two uint16 with the head of
+// its byte string changed to the head of a text of four octets.
+TEST_CASE("a text behind the tag of a typed array is an incorrect type at the text")
+{
+    std::vector<std::byte> bytes = encoded(std::vector<std::uint16_t>{1, 2});
+    const std::size_t place_of_the_bytes = encoded(std::vector<std::uint16_t>{}).size() - 1;
+    bytes.at(place_of_the_bytes) = encoded(std::string{"abcd"}).front();
+    std::vector<std::uint16_t> read{5};
+    auto r = cbor::structs::decode(bytes, read);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == place_of_the_bytes);
+    CHECK(read.empty());
 }
 
 // RFC 8746 has a tag for each element type and for each byte order. The typed array of another element type

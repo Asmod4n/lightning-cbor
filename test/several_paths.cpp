@@ -246,6 +246,27 @@ TEST_CASE("bytes behind the last item of several paths are not read")
     CHECK(more.ec == cbor::errc::unexpected_end);
 }
 
+// The declaration says that bytes after the last item that a path names are not read. Here the last item is an
+// element inside an array, and the bytes end behind it, before the last element of the array.
+TEST_CASE("bytes behind the last element that several paths name in an array are not read")
+{
+    std::vector<std::byte> bytes = encoded(a_tweet());
+    std::string second;
+    const auto of_the_second = cbor::structs::at_path<"$.tags[1]">(bytes, second);
+    REQUIRE(of_the_second);
+    std::string first;
+    const auto of_the_first = cbor::structs::at_path<"$.tags[0]">(bytes, first);
+    REQUIRE(of_the_first);
+    bytes.resize(of_the_second.offset + encoded(second).size());
+    first.clear();
+    second.clear();
+    const auto cut = cbor::structs::at_path<"$.tags[0]", "$.tags[1]">(bytes, first, second);
+    REQUIRE(cut);
+    CHECK(cut.offset == of_the_first.offset);
+    CHECK(first == "x");
+    CHECK(second == "yy");
+}
+
 TEST_CASE("the values of several paths point into the message where they are views")
 {
     const std::vector<std::byte> bytes = encoded(a_tweet());
@@ -480,6 +501,22 @@ TEST_CASE("the parameters of the function point into the message where they are 
     REQUIRE(cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(
         bytes, [&](std::string_view text, std::string_view name) { all.append(text).append(name); }));
     CHECK(all == "firstAnnsecondBobthirdCyfourthDi");
+    // The same calls from a view of the bytes: each parameter points into the bytes that the view points at.
+    const std::span<const std::byte> view{bytes};
+    const auto points_into_the_bytes = [&](std::string_view text) {
+        return static_cast<const void *>(text.data()) > static_cast<const void *>(view.data()) &&
+               static_cast<const void *>(text.data()) <= static_cast<const void *>(&view.back());
+    };
+    std::string again;
+    bool each_points_into_the_bytes = true;
+    const auto from_the_view = cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(
+        view, [&](std::string_view text, std::string_view name) {
+            again.append(text).append(name);
+            each_points_into_the_bytes = each_points_into_the_bytes && points_into_the_bytes(text) && points_into_the_bytes(name);
+        });
+    REQUIRE(from_the_view);
+    CHECK(again == all);
+    CHECK(each_points_into_the_bytes);
 }
 
 namespace

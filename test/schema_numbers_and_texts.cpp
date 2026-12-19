@@ -410,3 +410,127 @@ TEST_CASE("encode of a struct of dynamic size into a span of each size that is t
     CHECK(exact == whole);
 }
 
+// The declaration of encode into a range of a fixed size says that it writes the item to the start of the
+// range. A std::array of exactly the size of the item gets the bytes that the encode into a vector gives.
+TEST_CASE("encode of a struct of fixed size into a std::array of its size gives the bytes of the vector")
+{
+    constexpr std::size_t size_of_the_item = [] {
+        std::vector<std::byte> bytes;
+        cbor::schema::encode(bytes, one_value);
+        return bytes.size();
+    }();
+    std::vector<std::byte> in_a_vector;
+    cbor::schema::encode(in_a_vector, one_value);
+    std::array<std::byte, size_of_the_item> in_an_array{};
+    auto written = cbor::schema::encode(in_an_array, one_value);
+    CHECK(written);
+    CHECK(written.offset == size_of_the_item);
+    CHECK(std::ranges::equal(in_an_array, in_a_vector));
+}
+
+namespace
+{
+
+struct holds_a_variant_of_a_deque {
+    std::variant<std::uint8_t, std::deque<std::uint16_t>> one;
+    std::uint8_t after;
+};
+
+}
+CBOR_DEFINE_TYPE(holds_a_variant_of_a_deque, 2009);
+
+// The declaration of encode says that it throws std::invalid_argument for a std::variant that holds no value,
+// and that a std::vector then holds what it held before. An emplace whose construction throws leaves the
+// variant with no value: a deque longer than its greatest size throws std::length_error. The standard
+// library of GCC keeps the old value of a variant whose alternative is a std::string or a std::vector, so the
+// alternative is a std::deque. The std::array only gets the throw, because its declaration says nothing of its
+// bytes after a throw.
+TEST_CASE("encode of a variant that holds no value throws and keeps the vector as it was")
+{
+    holds_a_variant_of_a_deque value{std::uint8_t{1}, 2};
+    CHECK_THROWS_AS(value.one.emplace<1>(std::deque<std::uint16_t>{}.max_size() + 1, std::uint16_t{0}), std::length_error);
+    REQUIRE(value.one.valueless_by_exception());
+    std::vector<std::byte> destination;
+    cbor::schema::encode(destination, holds_a_text{"before"});
+    const std::vector<std::byte> as_it_was = destination;
+    CHECK_THROWS_AS(cbor::schema::encode(destination, value), std::invalid_argument);
+    CHECK(destination == as_it_was);
+    std::array<std::byte, 64> fixed{};
+    CHECK_THROWS_AS(std::ignore = cbor::schema::encode(fixed, value), std::invalid_argument);
+}
+
+namespace
+{
+
+struct holds_views_of_texts {
+    std::vector<std::string_view> texts;
+};
+
+}
+CBOR_DEFINE_TYPE(holds_views_of_texts, 2008);
+
+// The declaration of encode says that it throws std::length_error for an item of more bytes than a
+// std::uint32_t counts, and that a std::vector then holds what it held before. 65537 views of one text of
+// 65536 bytes are more than 2^32 bytes on the wire and take about 1 MB of memory.
+TEST_CASE("encode of an item of more bytes than a uint32 counts throws a length error")
+{
+    const std::string one_text(65536, 'x');
+    const holds_views_of_texts value{std::vector<std::string_view>(65537, std::string_view{one_text})};
+    std::vector<std::byte> destination;
+    cbor::schema::encode(destination, holds_a_text{"before"});
+    const std::vector<std::byte> as_it_was = destination;
+    CHECK_THROWS_AS(cbor::schema::encode(destination, value), std::length_error);
+    CHECK(destination == as_it_was);
+    std::array<std::byte, 64> fixed{};
+    CHECK_THROWS_AS(std::ignore = cbor::schema::encode(fixed, value), std::length_error);
+}
+
+// The declarations of decode, of at_path and of their trusted forms take a view of bytes as well as a
+// container that outlives the value. A std::span of the bytes gives the same values, and each view points into
+// the bytes.
+TEST_CASE("each read into a view takes a std::span of the bytes")
+{
+    std::vector<char> encoded;
+    cbor::schema::encode(encoded, holds_a_text{"a text"});
+    const std::span<const char> bytes{encoded};
+    const auto points_into_the_bytes = [&](std::string_view text) {
+        return text == "a text" && text.data() >= encoded.data() &&
+               std::to_address(text.end()) <= std::to_address(encoded.end());
+    };
+    holds_a_view from_a_span{}, trusted_from_a_vector{}, trusted_from_a_span{};
+    CHECK(cbor::schema::decode(bytes, from_a_span));
+    CHECK(cbor::schema::unverified_decode(encoded, trusted_from_a_vector));
+    CHECK(cbor::schema::unverified_decode(bytes, trusted_from_a_span));
+    CHECK(points_into_the_bytes(from_a_span.value));
+    CHECK(points_into_the_bytes(trusted_from_a_vector.value));
+    CHECK(points_into_the_bytes(trusted_from_a_span.value));
+
+    std::string_view by_a_path, by_a_trusted_path;
+    CHECK(cbor::schema::at_path<"$.value", holds_a_text>(bytes, by_a_path));
+    CHECK(cbor::schema::unverified_at_path<"$.value", holds_a_text>(bytes, by_a_trusted_path));
+    CHECK(points_into_the_bytes(by_a_path));
+    CHECK(points_into_the_bytes(by_a_trusted_path));
+}
+
+// The declarations of the walk take a view of bytes as well as a container that outlives the call. A walk
+// over a std::span and the trusted walk over the vector and over the span give each make of the lot.
+TEST_CASE("a walk that gives a view takes a std::span of the bytes, in both modes")
+{
+    const lot value = a_lot();
+    std::vector<char> encoded;
+    cbor::schema::encode(encoded, value);
+    const std::span<const char> bytes{encoded};
+    std::vector<std::string> wanted;
+    for (const car &each : value.cars)
+        wanted.push_back(each.make);
+    std::vector<std::string> from_a_span, trusted_from_a_vector, trusted_from_a_span;
+    CHECK(cbor::schema::at_path<"$.cars[*].make", lot>(bytes, [&](std::string_view make) { from_a_span.emplace_back(make); }));
+    CHECK(cbor::schema::unverified_at_path<"$.cars[*].make", lot>(
+        encoded, [&](std::string_view make) { trusted_from_a_vector.emplace_back(make); }));
+    CHECK(cbor::schema::unverified_at_path<"$.cars[*].make", lot>(
+        bytes, [&](std::string_view make) { trusted_from_a_span.emplace_back(make); }));
+    CHECK(from_a_span == wanted);
+    CHECK(trusted_from_a_vector == wanted);
+    CHECK(trusted_from_a_span == wanted);
+}
+

@@ -28,21 +28,24 @@ TEST_CASE("a pair where a tuple of three stands is refused by the checked mode")
 
 // A path into a std::tuple passes the elements before its index and reads none of their content. The last
 // element stands behind an element of each kind of dynamic size: an array of texts, a full and an empty
-// optional, a variant, a map with texts, a struct with texts, an array of arrays, a std::array of texts and a
-// tuple with a text. A std::map is no constant expression at C++23, so this runs as a test.
+// optional, a variant, a map with texts, a struct with texts, an array of arrays, a std::array of texts, a
+// tuple with a text, a tagged item with a text and a variant that its tags select. The full value holds the
+// alternative of that variant with a text, and the empty value holds the alternative of fixed size. A
+// std::map is no constant expression at C++23, so this runs as a test.
 TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
 {
     std::vector<std::byte> encoded, with_empty_containers;
     cbor::schema::encode(encoded,
                          holds_a_tuple_with_every_kind{{{"a", "bc"}, "full", {}, std::string{"chosen"}, {{"k", 1}, {"l", 2}},
-                                                        {"x", "yz"}, {{1, 2}, {}, {3}}, {"p", "q"}, {"inner", 5}, 4660},
+                                                        {"x", "yz"}, {{1, 2}, {}, {3}}, {"p", "q"}, {"inner", 5}, {"tagged"},
+                                                        tagged_with_a_text{"chosen by its tag", 3}, 4660},
                                                        9});
     cbor::schema::encode(with_empty_containers,
-                         holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
+                         holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
     std::uint16_t last = 0, last_trusted = 0, last_behind_empty = 0;
-    auto r1 = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(encoded, last);
+    auto r1 = cbor::schema::at_path<"$.all[11]", holds_a_tuple_with_every_kind>(encoded, last);
     auto r2 = cbor::schema::unverified_at_path<"$.all[-1]", holds_a_tuple_with_every_kind>(encoded, last_trusted);
-    auto r3 = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(with_empty_containers, last_behind_empty);
+    auto r3 = cbor::schema::at_path<"$.all[11]", holds_a_tuple_with_every_kind>(with_empty_containers, last_behind_empty);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -53,10 +56,98 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
     // Every cut of the bytes before the last element must end the read with no read outside of them.
     for (std::size_t kept = 0; kept + 4 < encoded.size(); ++kept) {
         std::uint16_t cut = 7;
-        auto r = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(std::span{encoded}.first(kept), cut);
+        auto r = cbor::schema::at_path<"$.all[11]", holds_a_tuple_with_every_kind>(std::span{encoded}.first(kept), cut);
         CHECK_FALSE(r);
         CHECK(cut == 0);
     }
+}
+
+namespace
+{
+
+holds_a_tuple_with_every_kind a_tuple_with_every_kind()
+{
+    return {{{"a"}, "full", {}, std::string{"chosen"}, {{"k", 1}}, {"x", "yz"}, {{1}}, {"p", "q"}, {"inner", 5}, {"tagged"},
+             tagged_point{1, 2}, 4660},
+            9};
+}
+
+// The place of element 3 of the tuple, the variant of a number and a text.
+std::size_t place_of_the_variant_in(const std::vector<std::byte> &encoded)
+{
+    std::variant<std::uint8_t, std::string> variant;
+    auto r = cbor::schema::at_path<"$.all[3]", holds_a_tuple_with_every_kind>(encoded, variant);
+    REQUIRE(r);
+    return r.offset;
+}
+
+}
+
+// A path passes a variant of a number and a text by the index in its heads. An index that names no
+// alternative gives no end of the variant, so the path cannot read the element behind it. Today the path
+// gives unexpected_end for this. The heads are an array of two and a uint8 of two bytes (RFC 8949, section
+// 3), so the argument of the index is the third byte. The new index is the last byte of an encoded uint8.
+TEST_CASE("a path does not pass a variant whose index names no alternative")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_tuple_with_every_kind());
+    std::vector<std::byte> of_a_nine;
+    cbor::schema::encode(of_a_nine, holds_a_uint8{9});
+    constexpr std::size_t place_of_the_index = 2;
+    encoded[place_of_the_variant_in(encoded) + place_of_the_index] = of_a_nine.back();
+    for (const bool is_verified : {true, false}) {
+        CAPTURE(is_verified);
+        std::uint16_t last = 7;
+        auto r = is_verified ? cbor::schema::at_path<"$.all[11]", holds_a_tuple_with_every_kind>(encoded, last)
+                             : cbor::schema::unverified_at_path<"$.all[11]", holds_a_tuple_with_every_kind>(encoded, last);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::unexpected_end);
+        CHECK(r.offset == encoded.size());
+        CHECK(last == 0);
+    }
+}
+
+// The declaration of at_path says that it checks the type of each item that it reads. The head of a tuple
+// states its count of elements. The tuple gets the head of a tuple of one element, and the checked path
+// refuses it at the place of the tuple.
+TEST_CASE("a tuple on the way with the head of another count is refused by the checked path")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, a_tuple_with_every_kind());
+    decltype(holds_a_tuple_with_every_kind::all) tuple;
+    auto of_the_tuple = cbor::schema::at_path<"$.all", holds_a_tuple_with_every_kind>(encoded, tuple);
+    REQUIRE(of_the_tuple);
+    std::vector<std::byte> of_one_element;
+    cbor::structs::encode(of_one_element, std::tuple<std::uint8_t>{1});
+    encoded[of_the_tuple.offset] = of_one_element.front();
+    std::uint16_t last = 7;
+    auto r = cbor::schema::at_path<"$.all[11]", holds_a_tuple_with_every_kind>(encoded, last);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == of_the_tuple.offset);
+    CHECK(last == 0);
+}
+
+// The declaration of decode says that it checks each length. A tagged item with a text starts with its tag
+// head. Bytes that end one byte behind the start of that head end inside the head, in both modes.
+TEST_CASE("a cut inside the tag head of a tagged item with a text is the end of the bytes in both modes")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_tagged_items{{70000}, {"t"}, 6});
+    cbor::tagged_item<std::string, 4294967296> text;
+    auto of_the_text = cbor::schema::at_path<"$.text", holds_tagged_items>(encoded, text);
+    REQUIRE(of_the_text);
+    const std::span<const std::byte> cut = std::span{encoded}.first(of_the_text.offset + 1);
+    holds_tagged_items checked{{1}, {"kept"}, 1}, unverified{{1}, {"kept"}, 1};
+    auto first = cbor::schema::decode(cut, checked);
+    auto second = cbor::schema::unverified_decode(cut, unverified);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::unexpected_end);
+    CHECK(second.ec == cbor::errc::unexpected_end);
+    CHECK(first.offset == cut.size());
+    CHECK(checked == holds_tagged_items{});
+    CHECK(unverified == holds_tagged_items{});
 }
 
 // A struct with a tag, a tagged item, a time and a date come back, and every cut fails, in both modes. The
@@ -287,6 +378,26 @@ TEST_CASE("an array with no tag of a set is refused by the checked mode")
     CHECK_FALSE(r);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(r.offset == size_of_the_tag_head + 1 + size_of_a_count);
+    CHECK(value.numbers.empty());
+}
+
+// The declaration of the checked mode says that it compares each head. An element of a set of uint16 gets the
+// head of a negative number of two bytes, and the checked mode refuses it at the place of the element.
+TEST_CASE("an element of another type in a set of numbers is refused by the checked mode at its place")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_a_set_of_numbers{{1, 2}});
+    // The head of the struct, its entry, the tag of a set and the head of the array.
+    const std::size_t size_of_the_tag = 3;
+    const std::size_t place_of_the_elements = size_of_the_tag_head + 1 + size_of_a_count + size_of_the_tag + size_of_a_count;
+    std::vector<std::byte> of_a_negative_number;
+    cbor::structs::encode(of_a_negative_number, std::int16_t{-1000});
+    encoded[place_of_the_elements] = of_a_negative_number.front();
+    holds_a_set_of_numbers value{{9}};
+    auto r = cbor::schema::decode(encoded, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == place_of_the_elements);
     CHECK(value.numbers.empty());
 }
 

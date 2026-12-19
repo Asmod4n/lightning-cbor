@@ -694,20 +694,6 @@ constexpr bool a_path_reads_an_element_of_a_tuple()
 namespace
 {
 
-struct holds_a_tuple_with_every_kind {
-    std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
-               std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
-               std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>,
-               std::tuple<std::string, std::uint8_t>, std::uint16_t>
-        all;
-    std::uint8_t after;
-};
-
-}
-CBOR_DEFINE_TYPE(holds_a_tuple_with_every_kind, 2001);
-namespace
-{
-
 struct tagged_point {
     std::int16_t x;
     std::int16_t y;
@@ -765,6 +751,21 @@ CBOR_DEFINE_TYPE(holds_a_time_and_a_date, 2001);
 CBOR_DEFINE_TYPE(holds_a_date, 2001);
 CBOR_DEFINE_TYPE(holds_an_int32, 2001);
 CBOR_DEFINE_TYPE(holds_a_date_and_a_text, 2001);
+namespace
+{
+
+struct holds_a_tuple_with_every_kind {
+    std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
+               std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
+               std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>,
+               std::tuple<std::string, std::uint8_t>, cbor::tagged_item<std::string, 3700>,
+               std::variant<tagged_point, tagged_with_a_text>, std::uint16_t>
+        all;
+    std::uint8_t after;
+};
+
+}
+CBOR_DEFINE_TYPE(holds_a_tuple_with_every_kind, 2001);
 namespace
 {
 

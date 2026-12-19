@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -290,4 +291,49 @@ TEST_CASE("a time and a date are alternatives of a variant that the tag selects"
     auto with_a_fraction = cbor::structs::decode(under_tag_one(2.5), read);
     CHECK(with_a_fraction.ec == cbor::errc::result_out_of_range);
     CHECK(with_a_fraction.offset == tag_head_of(sys_seconds{}, std::int64_t{0}).size());
+}
+
+namespace
+{
+
+// The head of tag 55799 of self-described CBOR (RFC 8949, section 3.4.6). A cbor::tagged_item does not take that
+// number, so the head is the head of tag 55798 with one added to its last byte.
+std::vector<std::byte> head_of_the_tag_of_self_described_cbor()
+{
+    std::vector<std::byte> head = tag_head_of(cbor::tagged_item<std::uint32_t, 55798>{7}, std::uint32_t{7});
+    head.back() = static_cast<std::byte>(std::to_integer<unsigned>(head.back()) + 1);
+    return head;
+}
+
+}
+
+// The declaration of decode says that it passes tag 55799 of self-described CBOR at the start of the input and
+// reads the item behind it. A peer can put the tag once or more. The result gives the size of the whole input,
+// and an error behind the tag stands at its place in the whole input.
+TEST_CASE("decode passes the tag of self-described CBOR at the start")
+{
+    const std::vector<std::byte> head = head_of_the_tag_of_self_described_cbor();
+    std::vector<std::byte> once = head;
+    once.append_range(encoded(std::uint32_t{7}));
+    std::uint32_t value = 0;
+    auto r = cbor::structs::decode(once, value);
+    REQUIRE(r);
+    CHECK(r.offset == once.size());
+    CHECK(value == 7);
+
+    std::vector<std::byte> twice = head;
+    twice.append_range(once);
+    value = 0;
+    auto of_two_tags = cbor::structs::decode(twice, value);
+    REQUIRE(of_two_tags);
+    CHECK(of_two_tags.offset == twice.size());
+    CHECK(value == 7);
+
+    std::vector<std::byte> a_text = head;
+    a_text.append_range(encoded(std::string{"a"}));
+    value = 5;
+    auto of_a_text = cbor::structs::decode(a_text, value);
+    CHECK(of_a_text.ec == cbor::errc::incorrect_type);
+    CHECK(of_a_text.offset == head.size());
+    CHECK(value == 0);
 }

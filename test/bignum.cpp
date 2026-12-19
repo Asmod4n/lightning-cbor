@@ -313,3 +313,62 @@ TEST_CASE("a bignum is a member of a struct, an element of a vector, and lives i
     REQUIRE(content != nullptr);
     CHECK(content->bytes.size() == 17);
 }
+
+// RFC 8949, section 3.4.3: the byte string of a bignum can be empty, and its value is then zero. A peer can
+// send this form. The input is the bignum of 2^64 with the head of an empty byte string and no content.
+TEST_CASE("a bignum with an empty byte string is zero")
+{
+    std::vector<std::byte> bytes = encoded(two_to_the_power_64);
+    const std::size_t size_of_the_two_heads = 2;
+    *std::next(bytes.begin()) = head_of_a_string_of<std::vector<std::byte>>(0);
+    bytes.resize(size_of_the_two_heads);
+    unsigned_128 value = 7;
+    auto r = cbor::structs::decode(bytes, value);
+    REQUIRE(r);
+    CHECK(r.offset == bytes.size());
+    CHECK(value == 0);
+    cbor::bignum number;
+    REQUIRE(cbor::structs::decode(bytes, number));
+    REQUIRE(std::holds_alternative<cbor::unsigned_bignum>(number.value()));
+    CHECK(std::get<cbor::unsigned_bignum>(number.value()) == 0);
+}
+
+// A negative bignum with an n of 2^127 or more is below the least signed integer of 128 bits. The declaration
+// of cbor::bignum says that it then holds the content with the sign. The input is the bignum of 2^128 - 1 with
+// the tag of a negative bignum.
+TEST_CASE("a negative bignum below the least integer of 128 bits gives its bytes and its sign")
+{
+    std::vector<std::byte> bytes = encoded(greatest_unsigned);
+    bytes.front() = encoded(least_signed).front();
+    cbor::bignum number;
+    auto r = cbor::structs::decode(bytes, number);
+    REQUIRE(r);
+    CHECK(r.offset == bytes.size());
+    const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&number.value());
+    REQUIRE(content != nullptr);
+    CHECK(content->is_negative);
+    const std::size_t size_of_the_two_heads = 2;
+    CHECK(std::ranges::equal(content->bytes, std::span{bytes}.subspan(size_of_the_two_heads)));
+}
+
+// A program compares two bignums that it read. Two numbers above 128 bits are equal when the sign and the bytes
+// are equal, also when the bytes stand in two buffers. The same bytes with the other sign are another number.
+TEST_CASE("two bignums above 128 bits compare by their sign and their bytes")
+{
+    const std::size_t size_of_the_two_heads = 2;
+    std::vector<std::byte> positive = encoded(greatest_unsigned);
+    *std::next(positive.begin()) = head_of_a_string_of<std::vector<std::byte>>(positive.size() - size_of_the_two_heads + 1);
+    positive.insert(std::next(positive.begin(), size_of_the_two_heads), positive.back());
+    const std::vector<std::byte> same_number = positive;
+    std::vector<std::byte> negative = positive;
+    negative.front() = encoded(least_signed).front();
+    cbor::bignum a;
+    cbor::bignum b;
+    cbor::bignum c;
+    REQUIRE(cbor::structs::decode(positive, a));
+    REQUIRE(cbor::structs::decode(same_number, b));
+    REQUIRE(cbor::structs::decode(negative, c));
+    REQUIRE(std::holds_alternative<cbor::bignum_content>(a.value()));
+    CHECK(a == b);
+    CHECK(a != c);
+}

@@ -241,3 +241,52 @@ TEST_CASE("a variant is the key of a map")
     REQUIRE(cbor::structs::decode(encoded(written), read));
     CHECK(read == written);
 }
+
+// An alternative that is a std::optional takes null and every head that its value takes. An alternative that
+// is a std::variant takes every head that one of its alternatives takes. The head selects them as it selects
+// every other alternative.
+TEST_CASE("the head selects an alternative that is an optional or a variant")
+{
+    using with_an_optional = std::variant<std::optional<std::string>, std::uint8_t>;
+    with_an_optional maybe{std::uint8_t{3}};
+    REQUIRE(cbor::structs::decode(encoded(nullptr), maybe));
+    CHECK(maybe == with_an_optional{std::optional<std::string>{}});
+    REQUIRE(cbor::structs::decode(encoded(std::string{"a"}), maybe));
+    CHECK(maybe == with_an_optional{std::optional<std::string>{"a"}});
+    REQUIRE(cbor::structs::decode(encoded(std::uint8_t{7}), maybe));
+    CHECK(maybe == with_an_optional{std::uint8_t{7}});
+
+    using nested = std::variant<std::variant<std::string, bool>, std::uint8_t>;
+    nested read{std::uint8_t{3}};
+    REQUIRE(cbor::structs::decode(encoded(true), read));
+    CHECK(read == nested{std::variant<std::string, bool>{true}});
+    REQUIRE(cbor::structs::decode(encoded(std::string{"b"}), read));
+    CHECK(read == nested{std::variant<std::string, bool>{std::string{"b"}}});
+}
+
+// The head of the item selects the alternative, so the head must be whole. Bytes that end inside the head are
+// an unexpected end at the end of the bytes. The input is the integer 70000, which has a head of five bytes,
+// cut to two bytes.
+TEST_CASE("a variant with no tags gives an unexpected end where the bytes end inside the head")
+{
+    const std::vector<std::byte> whole = encoded(std::uint32_t{70000});
+    const std::size_t kept = 2;
+    std::variant<std::uint32_t, std::string> read{std::string{"set before the call"}};
+    auto r = cbor::structs::decode(std::span{whole}.first(kept), read);
+    CHECK(r.ec == cbor::errc::unexpected_end);
+    CHECK(r.offset == kept);
+    CHECK(read == std::variant<std::uint32_t, std::string>{});
+}
+
+// The tag of a cbor::tagged_item selects it. Content of another type behind that tag is an incorrect type at the
+// place of the content, behind the tag head.
+TEST_CASE("a tagged item of a variant with no tags reports an error of its content at the content")
+{
+    using tagged_text = cbor::tagged_item<std::string, 3700>;
+    const std::vector<std::byte> bytes = encoded(cbor::tagged_item<std::uint8_t, 3700>{5});
+    std::variant<tagged_text, std::uint8_t> read{std::uint8_t{3}};
+    auto r = cbor::structs::decode(bytes, read);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == bytes.size() - encoded(std::uint8_t{5}).size());
+    CHECK(read == std::variant<tagged_text, std::uint8_t>{});
+}

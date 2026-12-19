@@ -160,6 +160,13 @@ TEST_CASE("a walk nests selectors, takes an index of the call and gives a view")
     const std::span<const std::byte> all{encoded};
     CHECK(static_cast<const void *>(views.front().data()) > static_cast<const void *>(all.data()));
     CHECK(static_cast<const void *>(views.back().data()) <= static_cast<const void *>(&all.back()));
+    // The same walk from a view of the bytes gives views into the bytes that the view points at.
+    std::vector<std::string_view> from_the_view;
+    auto of_the_view = cbor::structs::at_path<"$[2][*]">(all, [&](std::string_view text) { from_the_view.push_back(text); });
+    REQUIRE(of_the_view);
+    CHECK(of_the_view.offset == viewed.offset);
+    CHECK(from_the_view == views);
+    CHECK(from_the_view.front().data() == views.front().data());
     std::vector<texts> whole_rows;
     auto of_rows = cbor::structs::at_path<"$[*]">(encoded, [&](const texts &row) { whole_rows.push_back(row); });
     REQUIRE(of_rows);

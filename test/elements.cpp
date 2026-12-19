@@ -158,6 +158,21 @@ TEST_CASE("an array of another count or a map is not a struct with elements")
     CHECK(r.offset == map_with_its_tag.size() - encoded(std::map<std::string, std::uint32_t>{{"first", 7}}).size());
 }
 
+// A struct with elements and no tag starts with the head of its array. Input with no bytes has no head, and the
+// error is an unexpected end at the place of the head.
+TEST_CASE("a struct with elements and no tag gives an unexpected end for input with no bytes")
+{
+    sig_structure read{"set before the call", {}, {}, {}};
+    auto of_no_bytes = cbor::structs::decode(std::span<const std::byte>{}, read);
+    CHECK(of_no_bytes.ec == cbor::errc::unexpected_end);
+    CHECK(of_no_bytes.offset == 0);
+    CHECK(read == sig_structure{});
+    const std::vector<std::byte> whole = encoded(sig_structure{"Signature1", {}, {}, {}});
+    auto of_the_cut = cbor::structs::decode(std::span{whole}.first(0), read);
+    CHECK(of_the_cut.ec == cbor::errc::unexpected_end);
+    CHECK(of_the_cut.offset == 0);
+}
+
 TEST_CASE("cbor::structs::at_path reads an element of a struct with elements by its index")
 {
     const cose_sign1 message = a_message(bytes(100, std::byte{0x55}));

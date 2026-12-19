@@ -546,3 +546,133 @@ TEST_CASE("two counts of a container that differ are refused at the second count
     SUBCASE("a set of texts") { two_counts_that_differ_are_refused_at_the_second<std::set<std::string>>({"a", "bc"}); }
 }
 
+namespace
+{
+
+// A std::array that stands in an optional is a member of dynamic size, so its bytes lie behind the fixed part
+// of the struct, and a cut can end inside them.
+struct arrays_behind_optionals {
+    std::optional<std::array<std::uint32_t, 3>> fixed_numbers;
+    std::optional<std::array<fixed_element<std::uint16_t>, 2>> corners;
+    std::vector<std::uint16_t> numbers;
+};
+
+}
+CBOR_DEFINE_TYPE(arrays_behind_optionals, 2007);
+namespace
+{
+
+const arrays_behind_optionals some_arrays_behind_optionals{{{7, 8, 9}}, {{{{1, 10}, {2, 20}}}}, {258, 772, 1286}};
+
+// The places of the three members, from the paths that read them.
+struct places_of_the_members {
+    std::size_t fixed_numbers;
+    std::size_t corners;
+    std::size_t numbers;
+};
+places_of_the_members places_in(const std::vector<std::byte> &encoded)
+{
+    std::optional<std::array<std::uint32_t, 3>> fixed_numbers;
+    std::optional<std::array<fixed_element<std::uint16_t>, 2>> corners;
+    std::vector<std::uint16_t> numbers;
+    auto a = cbor::schema::at_path<"$.fixed_numbers", arrays_behind_optionals>(encoded, fixed_numbers);
+    auto b = cbor::schema::at_path<"$.corners", arrays_behind_optionals>(encoded, corners);
+    auto c = cbor::schema::at_path<"$.numbers", arrays_behind_optionals>(encoded, numbers);
+    REQUIRE(a);
+    REQUIRE(b);
+    REQUIRE(c);
+    return {a.offset, b.offset, c.offset};
+}
+
+}
+
+// The bytes as they are: each path reads its element. The tests below change these bytes.
+TEST_CASE("a path reads an element of a std::array behind an optional and of a typed vector")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, some_arrays_behind_optionals);
+    std::uint32_t fixed_number = 0;
+    std::uint16_t number_of_a_corner = 0, number = 0;
+    CHECK(cbor::schema::at_path<"$.fixed_numbers[1]", arrays_behind_optionals>(encoded, fixed_number));
+    CHECK(cbor::schema::at_path<"$.corners[1].number", arrays_behind_optionals>(encoded, number_of_a_corner));
+    CHECK(cbor::schema::at_path<"$.numbers[2]", arrays_behind_optionals>(encoded, number));
+    CHECK(fixed_number == 8);
+    CHECK(number_of_a_corner == 20);
+    CHECK(number == 1286);
+}
+
+// The declaration of at_path says that each place lies inside the bytes, in both modes. Bytes that end at the
+// first byte of an optional on the way, or one byte inside a std::array of numbers, a std::array of structs
+// or a typed vector on the way, end each path with unexpected_end at the end of the bytes.
+TEST_CASE("a path whose bytes end inside an optional or a container on the way gives unexpected_end")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, some_arrays_behind_optionals);
+    const places_of_the_members places = places_in(encoded);
+    const std::span<const std::byte> all{encoded};
+    for (const std::size_t kept : {places.fixed_numbers, places.fixed_numbers + 1}) {
+        CAPTURE(kept);
+        std::uint32_t fixed_number = 5;
+        auto checked = cbor::schema::at_path<"$.fixed_numbers[1]", arrays_behind_optionals>(all.first(kept), fixed_number);
+        auto unverified = cbor::schema::unverified_at_path<"$.fixed_numbers[1]", arrays_behind_optionals>(all.first(kept), fixed_number);
+        CHECK(checked.ec == cbor::errc::unexpected_end);
+        CHECK(unverified.ec == cbor::errc::unexpected_end);
+        CHECK(checked.offset == kept);
+        CHECK(fixed_number == 0);
+    }
+    for (const std::size_t kept : {places.corners, places.corners + 1}) {
+        CAPTURE(kept);
+        std::uint16_t number_of_a_corner = 5;
+        auto checked = cbor::schema::at_path<"$.corners[1].number", arrays_behind_optionals>(all.first(kept), number_of_a_corner);
+        auto unverified =
+            cbor::schema::unverified_at_path<"$.corners[1].number", arrays_behind_optionals>(all.first(kept), number_of_a_corner);
+        CHECK(checked.ec == cbor::errc::unexpected_end);
+        CHECK(unverified.ec == cbor::errc::unexpected_end);
+        CHECK(checked.offset == kept);
+        CHECK(number_of_a_corner == 0);
+    }
+    std::uint16_t number = 5;
+    auto checked = cbor::schema::at_path<"$.numbers[2]", arrays_behind_optionals>(all.first(places.numbers + 1), number);
+    auto unverified = cbor::schema::unverified_at_path<"$.numbers[2]", arrays_behind_optionals>(all.first(places.numbers + 1), number);
+    CHECK(checked.ec == cbor::errc::unexpected_end);
+    CHECK(unverified.ec == cbor::errc::unexpected_end);
+    CHECK(checked.offset == places.numbers + 1);
+    CHECK(number == 0);
+}
+
+// The declaration of at_path says that it checks the type of each item that it reads. The first head of a
+// std::array of numbers, of a std::array of structs and of a typed vector gets the first byte of an encoded
+// true, and the checked path refuses it at the place of that container.
+TEST_CASE("a container on the way with another first head is refused by the checked path at its place")
+{
+    std::vector<std::byte> of_true;
+    cbor::structs::encode(of_true, true);
+    std::vector<std::byte> good;
+    cbor::schema::encode(good, some_arrays_behind_optionals);
+    const places_of_the_members places = places_in(good);
+
+    std::vector<std::byte> encoded = good;
+    encoded[places.fixed_numbers] = of_true.front();
+    std::uint32_t fixed_number = 5;
+    auto a = cbor::schema::at_path<"$.fixed_numbers[1]", arrays_behind_optionals>(encoded, fixed_number);
+    CHECK(a.ec == cbor::errc::incorrect_type);
+    CHECK(a.offset == places.fixed_numbers);
+    CHECK(fixed_number == 0);
+
+    encoded = good;
+    encoded[places.corners] = of_true.front();
+    std::uint16_t number_of_a_corner = 5;
+    auto b = cbor::schema::at_path<"$.corners[1].number", arrays_behind_optionals>(encoded, number_of_a_corner);
+    CHECK(b.ec == cbor::errc::incorrect_type);
+    CHECK(b.offset == places.corners);
+    CHECK(number_of_a_corner == 0);
+
+    encoded = good;
+    encoded[places.numbers] = of_true.front();
+    std::uint16_t number = 5;
+    auto c = cbor::schema::at_path<"$.numbers[2]", arrays_behind_optionals>(encoded, number);
+    CHECK(c.ec == cbor::errc::incorrect_type);
+    CHECK(c.offset == places.numbers);
+    CHECK(number == 0);
+}
+

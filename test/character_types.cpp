@@ -218,3 +218,16 @@ TEST_CASE("a text that is not UTF-8 gives invalid_utf8")
     for (const std::string_view text : {"\xc0\xaf", "\xed\xa0\x80", "\x80", "\xe2\x82", "a\x80"})
         CHECK(cbor::structs::decode(encoded(std::string{text}), any).ec == cbor::errc::invalid_utf8);
 }
+
+// RFC 3629, section 4: each octet after the first octet of a character is a tail octet. A text of two octets
+// whose second octet is an ASCII character is no character. The input is the text "é" with its last octet
+// changed to the octet of the text "a".
+TEST_CASE("a first octet before an octet that is no tail octet gives invalid_utf8")
+{
+    std::vector<std::byte> text = encoded(std::string{"é"});
+    text.back() = encoded(std::string{"a"}).back();
+    char32_t any{};
+    const auto r = cbor::structs::decode(text, any);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::invalid_utf8);
+}

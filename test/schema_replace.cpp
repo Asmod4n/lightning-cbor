@@ -227,6 +227,42 @@ TEST_CASE("replace_at_path refuses a cut, another struct and another head, and w
     CHECK(before_the_wrong_one);
 }
 
+// The declaration says: it checks the heads of each struct and std::array on the way, and after an error
+// nothing was written. The tag of the motor stays, and the head of the array behind that tag gets the first
+// byte of a number. The head of the std::array of spare engines gets the same byte. The tag number of an
+// engine needs two bytes after the initial byte (RFC 8949, section 3).
+TEST_CASE("replace_at_path refuses another array head of a struct and of a std::array on the way")
+{
+    constexpr std::size_t size_of_the_tag_head_of_an_engine = 3;
+    const std::vector<std::byte> good = encoded(a_car);
+    engine motor{};
+    std::array<engine, 2> spare{};
+    std::uint16_t id = 0;
+    auto of_the_motor = cbor::schema::at_path<"$.motor", car>(good, motor);
+    auto of_the_spare = cbor::schema::at_path<"$.spare", car>(good, spare);
+    auto of_the_id = cbor::schema::at_path<"$.id", car>(good, id);
+    REQUIRE(of_the_motor);
+    REQUIRE(of_the_spare);
+    REQUIRE(of_the_id);
+
+    std::vector<std::byte> with_a_wrong_array_of_the_motor = good;
+    const std::size_t place_of_the_array = of_the_motor.offset + size_of_the_tag_head_of_an_engine;
+    with_a_wrong_array_of_the_motor[place_of_the_array] = good[of_the_id.offset];
+    const std::vector<std::byte> the_motor_as_it_was = with_a_wrong_array_of_the_motor;
+    auto in_the_motor = cbor::schema::replace_at_path<"$.motor.turbo", car>(with_a_wrong_array_of_the_motor, false);
+    CHECK(in_the_motor.ec == cbor::errc::incorrect_type);
+    CHECK(in_the_motor.offset == place_of_the_array);
+    CHECK(with_a_wrong_array_of_the_motor == the_motor_as_it_was);
+
+    std::vector<std::byte> with_a_wrong_spare = good;
+    with_a_wrong_spare[of_the_spare.offset] = good[of_the_id.offset];
+    const std::vector<std::byte> the_spare_as_it_was = with_a_wrong_spare;
+    auto in_the_spare = cbor::schema::replace_at_path<"$.spare[1].cc", car>(with_a_wrong_spare, std::uint32_t{1});
+    CHECK(in_the_spare.ec == cbor::errc::incorrect_type);
+    CHECK(in_the_spare.offset == of_the_spare.offset);
+    CHECK(with_a_wrong_spare == the_spare_as_it_was);
+}
+
 // The declaration says: it throws for a date that is no date of the calendar, and then nothing was written.
 TEST_CASE("replace_at_path throws for a date that is no date and writes nothing")
 {

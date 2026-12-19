@@ -240,6 +240,75 @@ TEST_CASE("an index of a variant that the type does not have is refused in both 
     CHECK(trusted == holds_a_variant_of_two{});
 }
 
+namespace
+{
+
+// The variant stands after the head of the struct and its two entries.
+constexpr std::size_t place_of_the_variant_of_two = size_of_the_tag_head + 1 + 2 * size_of_a_count;
+
+}
+
+// The declaration of decode says that it checks each length. The heads of a variant are an array of two and
+// the index. Bytes that end one byte behind the start of the variant end inside these heads, in both modes.
+TEST_CASE("a cut inside the heads of a variant is the end of the bytes in both modes")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_a_variant_of_two{std::string{"a text"}, {true}});
+    const std::span<const std::byte> cut = std::span{encoded}.first(place_of_the_variant_of_two + 1);
+    holds_a_variant_of_two checked{std::string{"kept"}, {true}}, trusted{std::string{"kept"}, {true}};
+    auto first = cbor::schema::decode(cut, checked);
+    auto second = cbor::schema::unverified_decode(cut, trusted);
+    CHECK_FALSE(first);
+    CHECK_FALSE(second);
+    CHECK(first.ec == cbor::errc::unexpected_end);
+    CHECK(second.ec == cbor::errc::unexpected_end);
+    CHECK(first.offset == cut.size());
+    CHECK(checked == holds_a_variant_of_two{});
+    CHECK(trusted == holds_a_variant_of_two{});
+}
+
+// The declaration of the checked mode says that it compares each head. A variant is an array of two with a
+// uint8 index first. The checked mode refuses another first head and another head of the index at the place
+// of the variant. The new head is the first byte of an encoded true, which is no array and no uint8.
+TEST_CASE("a variant with another head or another head of its index is refused by the checked mode")
+{
+    std::vector<std::byte> of_true;
+    cbor::structs::encode(of_true, true);
+    for (const std::size_t changed : {std::size_t{0}, std::size_t{1}}) {
+        CAPTURE(changed);
+        std::vector<std::byte> encoded;
+        cbor::schema::encode(encoded, holds_a_variant_of_two{std::string{"a text"}, {true}});
+        encoded[place_of_the_variant_of_two + changed] = of_true.front();
+        holds_a_variant_of_two value{std::string{"kept"}, {true}};
+        auto r = cbor::schema::decode(encoded, value);
+        CHECK_FALSE(r);
+        CHECK(r.ec == cbor::errc::incorrect_type);
+        CHECK(r.offset == place_of_the_variant_of_two);
+        CHECK(value == holds_a_variant_of_two{});
+    }
+}
+
+// The declaration of the checked mode says that it compares each head. An array of texts is a pair of a jump
+// table and the texts, and the pair starts with the head of an array of two. The checked mode refuses another
+// head at the place of the array. The new head is the first byte of an encoded true.
+TEST_CASE("an array of texts with another first head is refused by the checked mode at its place")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_texts{7, {"a", "b"}});
+    std::vector<std::string> texts;
+    auto of_the_texts = cbor::schema::at_path<"$.texts", holds_texts>(encoded, texts);
+    REQUIRE(of_the_texts);
+    std::vector<std::byte> of_true;
+    cbor::structs::encode(of_true, true);
+    encoded[of_the_texts.offset] = of_true.front();
+    holds_texts value{1, {"kept"}};
+    auto r = cbor::schema::decode(encoded, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == of_the_texts.offset);
+    CHECK(value == holds_texts{});
+}
+
 // A map of the standard library is no constant expression at C++23, so the maps run as a test: a map of
 // fixed pairs, a map with texts, a hashed map and a flat map, each full and each empty.
 TEST_CASE("each kind of map comes back, and every cut of its bytes fails in both modes")
@@ -297,6 +366,25 @@ TEST_CASE("a repeated key of a map is refused in both modes")
         CHECK(checked.pairs.empty());
         CHECK(trusted.pairs.empty());
     }
+}
+
+// The declaration of the checked mode says that it compares each head. The first key of a map of uint16 gets
+// the head of a negative number of two bytes, and the checked mode refuses it at the place of the pair.
+TEST_CASE("a key of another type in a map of fixed pairs is refused by the checked mode at its pair")
+{
+    std::vector<std::byte> encoded;
+    cbor::schema::encode(encoded, holds_a_fixed_map{{{1, 10}, {2, 20}}});
+    // The head of the struct, its entry and the head of the map.
+    const std::size_t place_of_the_pairs = size_of_the_tag_head + 1 + size_of_a_count + size_of_a_count;
+    std::vector<std::byte> of_a_negative_number;
+    cbor::structs::encode(of_a_negative_number, std::int16_t{-1000});
+    encoded[place_of_the_pairs] = of_a_negative_number.front();
+    holds_a_fixed_map value{{{9, 9}}};
+    auto r = cbor::schema::decode(encoded, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == place_of_the_pairs);
+    CHECK(value.pairs.empty());
 }
 
 namespace

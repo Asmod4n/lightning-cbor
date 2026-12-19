@@ -171,6 +171,12 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     the_wrong_use_does_not_compile(function_with_a_path_that_names_one_item
                                    SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(slice_with_a_negative_step SAYS "no matching function for call to 'at_path")
+    foreach(path_that_is_no_query no_root_identifier a_descendant_segment a_filter_selector two_selectors_in_one_bracket
+            an_open_bracket an_index_and_no_bracket_end an_escape_in_a_name a_name_that_has_no_end
+            an_index_out_of_range a_leading_zero a_segment_with_no_start)
+        the_wrong_use_does_not_compile(path_with_${path_that_is_no_query}
+                                       SAYS "no matching function for call to 'at_path")
+    endforeach()
     the_wrong_use_does_not_compile(function_with_a_generic_parameter SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(wildcard_view_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(schema_path_with_a_wildcard SAYS "no matching function for call to 'at_path")

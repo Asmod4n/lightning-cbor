@@ -3,12 +3,16 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <span>
 #include <string>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -247,6 +251,76 @@ TEST_CASE("an extended time refuses a count without its pairs and every cut")
         CHECK(of_the_cut.offset == kept);
         CHECK(read == sample{});
     }
+}
+
+// RFC 9581, section 3: the content of tag 1001 is a map. An array behind the tag is another type, and the error
+// stands at the array. The input is a time of the library with its map head changed to the head of an array of
+// two items.
+TEST_CASE("an extended time refuses an array behind its tag")
+{
+    std::vector<std::byte> bytes = under_the_tag_of<sys<milliseconds>>({a_pair(base, std::int64_t{1}), a_pair(milli, std::uint8_t{1})});
+    const std::size_t place_of_the_map = under_the_tag_of<sys<milliseconds>>({}).size() - head_of_a_map_of(0).size();
+    bytes.at(place_of_the_map) = encoded(std::tuple<std::uint8_t, std::uint8_t>{}).front();
+    sys<milliseconds> at{milliseconds{5}};
+    auto r = cbor::structs::decode(bytes, at);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    CHECK(r.offset == place_of_the_map);
+    CHECK(at == sys<milliseconds>{});
+}
+
+// The bytes can end inside the value of the timescale, inside a text key that is passed, and inside the value of
+// a negative key that is passed. Each cut is an error at the end of the bytes. The base time of five bytes
+// keeps the count of pairs within the bytes, so the error comes from the pair that the cut breaks.
+TEST_CASE("an extended time gives each cut inside a pair at the end of the bytes")
+{
+    const std::vector<std::byte> base_time = a_pair(base, std::uint32_t{1000000});
+    const std::size_t octets_after_the_cut = 3;
+    std::vector<std::byte> in_the_timescale = under_the_tag_of<sys<milliseconds>>({base_time, a_pair(std::uint8_t{13}, std::uint8_t{0})});
+    in_the_timescale.pop_back();
+    std::vector<std::byte> in_a_text_key = under_the_tag_of<sys<milliseconds>>({base_time, a_pair(std::string{"abcdef"}, true)});
+    in_a_text_key.resize(in_a_text_key.size() - octets_after_the_cut);
+    std::vector<std::byte> in_a_passed_value =
+        under_the_tag_of<sys<milliseconds>>({base_time, a_pair(std::int8_t{-2}, std::string{"abcdef"})});
+    in_a_passed_value.resize(in_a_passed_value.size() - octets_after_the_cut);
+    for (const std::vector<std::byte> &cut : {in_the_timescale, in_a_text_key, in_a_passed_value}) {
+        sys<milliseconds> at{milliseconds{5}};
+        auto r = cbor::structs::decode(cut, at);
+        CHECK(r.ec == cbor::errc::unexpected_end);
+        CHECK(r.offset == cut.size());
+        CHECK(at == sys<milliseconds>{});
+    }
+}
+
+// encode into a destination of fixed size writes the heads of an extended time through another sink than the
+// encode into a std::vector. Both must write the same bytes, also for a time before the epoch.
+TEST_CASE("an extended time writes the same bytes into a std::array and into a std::vector")
+{
+    const sys<milliseconds> before_the_epoch{milliseconds{-1500}};
+    std::array<std::byte, 32> fixed{};
+    const auto r = cbor::structs::encode(fixed, before_the_epoch);
+    REQUIRE(r);
+    const std::vector<std::byte> grown = encoded(before_the_epoch);
+    CHECK(r.offset == grown.size());
+    CHECK(std::ranges::equal(std::span{fixed}.first(r.offset), grown));
+    sys<milliseconds> read{};
+    REQUIRE(cbor::structs::decode(std::span{fixed}.first(r.offset), read));
+    CHECK(read == before_the_epoch);
+}
+
+// The encode into a std::vector collects the bytes in blocks. A list of many times is longer than one block,
+// so a head of a time falls where the block is full. The list must come back whole.
+TEST_CASE("a list of times longer than a block of the encode comes back")
+{
+    std::vector<sys<milliseconds>> times;
+    const std::int64_t count_of_times = 100;
+    for (std::int64_t i = 0; i < count_of_times; ++i)
+        times.emplace_back(milliseconds{(i - count_of_times / 2) * 1000003});
+    const std::vector<std::byte> bytes = encoded(times);
+    std::vector<sys<milliseconds>> read;
+    auto r = cbor::structs::decode(bytes, read);
+    REQUIRE(r);
+    CHECK(r.offset == bytes.size());
+    CHECK(read == times);
 }
 
 // Both kinds stand where a data item stands, and each is an alternative of a variant that its tag selects; a

@@ -8,9 +8,11 @@
 #include <deque>
 #include <iterator>
 #include <list>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -66,6 +68,13 @@ struct shelf {
     std::unordered_map<std::string, std::uint32_t> counts;
     bool operator==(const shelf &) const = default;
 };
+
+template <class T> std::vector<std::byte> item_of(const T &value)
+{
+    std::vector<std::byte> bytes;
+    cbor::structs::encode(bytes, value);
+    return bytes;
+}
 
 }
 
@@ -203,6 +212,83 @@ TEST_CASE("a container of numbers that is no vector is a typed array too")
     CHECK(!r);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(r.offset == 0);
+}
+
+// Other libraries write a list of numbers as a plain array. Each container of numbers reads it item by item,
+// so it gives the numbers, and each error of an item stands at its place. A std::array refuses another count
+// at the head. The inputs are tuples of the library.
+TEST_CASE("a container of numbers that is no vector reads a plain array and gives each error at its place")
+{
+    const std::vector<std::byte> two = item_of(std::tuple<std::uint16_t, std::uint16_t>{1, 300});
+    const std::vector<std::byte> with_a_text = item_of(std::tuple<std::uint16_t, std::string>{1, "a"});
+    const std::size_t size_of_the_head = 1;
+    const std::size_t place_of_the_text = size_of_the_head + item_of(std::uint16_t{1}).size();
+    const std::vector<std::byte> a_text = item_of(std::string{"ab"});
+
+    std::deque<std::uint16_t> queue{7};
+    REQUIRE(cbor::structs::decode(two, queue));
+    CHECK(queue == std::deque<std::uint16_t>{1, 300});
+    std::list<std::uint16_t> chain{7};
+    REQUIRE(cbor::structs::decode(two, chain));
+    CHECK(chain == std::list<std::uint16_t>{1, 300});
+
+    auto cut_queue = cbor::structs::decode(std::span{two}.first(size_of_the_head), queue);
+    CHECK(cut_queue.ec == cbor::errc::unexpected_end);
+    CHECK(cut_queue.offset == size_of_the_head);
+    auto cut_chain = cbor::structs::decode(std::span{two}.first(size_of_the_head), chain);
+    CHECK(cut_chain.ec == cbor::errc::unexpected_end);
+    CHECK(cut_chain.offset == size_of_the_head);
+
+    auto text_in_the_queue = cbor::structs::decode(with_a_text, queue);
+    CHECK(text_in_the_queue.ec == cbor::errc::incorrect_type);
+    CHECK(text_in_the_queue.offset == place_of_the_text);
+    auto text_in_the_chain = cbor::structs::decode(with_a_text, chain);
+    CHECK(text_in_the_chain.ec == cbor::errc::incorrect_type);
+    CHECK(text_in_the_chain.offset == place_of_the_text);
+
+    auto queue_of_a_text = cbor::structs::decode(a_text, queue);
+    CHECK(queue_of_a_text.ec == cbor::errc::incorrect_type);
+    CHECK(queue_of_a_text.offset == 0);
+    auto chain_of_a_text = cbor::structs::decode(a_text, chain);
+    CHECK(chain_of_a_text.ec == cbor::errc::incorrect_type);
+    CHECK(chain_of_a_text.offset == 0);
+    CHECK(queue.empty());
+    CHECK(chain.empty());
+
+    std::array<std::uint16_t, 3> fixed{};
+    const std::vector<std::byte> three = item_of(std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>{1, 2, 300});
+    REQUIRE(cbor::structs::decode(three, fixed));
+    CHECK(fixed == std::array<std::uint16_t, 3>{1, 2, 300});
+    const std::vector<std::byte> four = item_of(std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>{1, 2, 3, 4});
+    auto of_four = cbor::structs::decode(four, fixed);
+    CHECK(of_four.ec == cbor::errc::incorrect_type);
+    CHECK(of_four.offset == 0);
+    const std::vector<std::byte> third_a_text = item_of(std::tuple<std::uint16_t, std::uint16_t, std::string>{1, 2, "a"});
+    auto of_the_third = cbor::structs::decode(third_a_text, fixed);
+    CHECK(of_the_third.ec == cbor::errc::incorrect_type);
+    CHECK(of_the_third.offset == third_a_text.size() - item_of(std::string{"a"}).size());
+    CHECK(fixed == std::array<std::uint16_t, 3>{});
+}
+
+// The IANA registry of CBOR tags gives tag 258 to a set, and its content is an array. A set takes an array with
+// this tag or with no tag. Another tag before the array is another type at the tag. A map behind tag 258 is
+// another type at the map.
+TEST_CASE("a set refuses another tag and an item behind its tag that is no array")
+{
+    std::set<std::uint8_t> numbers{9};
+    const std::vector<std::byte> another_tag = item_of(cbor::tagged_item<std::tuple<std::uint8_t>, 3700>{{1}});
+    auto of_another_tag = cbor::structs::decode(another_tag, numbers);
+    CHECK(of_another_tag.ec == cbor::errc::incorrect_type);
+    CHECK(of_another_tag.offset == 0);
+
+    // The array head behind the tag is changed to the head of a map of one pair.
+    std::vector<std::byte> map_behind_the_tag = item_of(std::set<std::uint8_t>{1, 2});
+    const std::size_t place_of_the_array = item_of(std::set<std::uint8_t>{}).size() - 1;
+    map_behind_the_tag.at(place_of_the_array) = item_of(std::map<std::uint8_t, std::uint8_t>{{1, 2}}).front();
+    auto of_a_map = cbor::structs::decode(map_behind_the_tag, numbers);
+    CHECK(of_a_map.ec == cbor::errc::incorrect_type);
+    CHECK(of_a_map.offset == place_of_the_array);
+    CHECK(numbers.empty());
 }
 
 // The tag of the other byte order differs in one bit of the tag number (RFC 8746, section 2.1, the field e).
