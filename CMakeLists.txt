@@ -48,7 +48,8 @@ write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-conf
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 
-if(PROJECT_IS_TOP_LEVEL)
+option(BUILD_TESTING "The tests are built; they need doctest and nlohmann_json" ${PROJECT_IS_TOP_LEVEL})
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     enable_testing()
     include(CheckCXXCompilerFlag)
     include(CheckCXXSourceCompiles)

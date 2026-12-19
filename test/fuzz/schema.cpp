@@ -77,6 +77,10 @@ template <class T> void read_and_write_again(const std::vector<std::byte> &input
     const cbor::decode_result read_again = cbor::schema::decode(written, again);
     if (!read_again)
         std::abort();
+    std::vector<std::byte> written_again;
+    cbor::schema::encode(written_again, again);
+    if (written_again != written)
+        std::abort();
 }
 
 void read_the_views(const std::vector<std::byte> &input)
@@ -112,6 +116,7 @@ void replace_at_paths(const std::vector<std::byte> &input)
     std::ignore = cbor::schema::replace_at_path<"$.id", fixed>(copy, std::uint32_t{7});
     std::ignore = cbor::schema::replace_at_path<"$.front", fixed>(copy, wheel{1, 2});
     std::ignore = cbor::schema::replace_at_path<"$.seats", car>(copy, std::uint8_t{4});
+    std::ignore = cbor::schema::replace_at_path<"$.real", fixed>(std::span<std::byte>{copy}, 2.5);
 }
 
 }

@@ -12,7 +12,7 @@ Version 0.1.0. The API can still change before 1.0.
 |---|---|
 | `cbor::structs` | A struct is a CBOR map with the names of its members as keys. It writes the preferred serialization and reads CBOR from any encoder. |
 | `cbor::structs::at_path` | A JSONPath query ([RFC 9535](https://www.rfc-editor.org/rfc/rfc9535)) reads items out of a message without decoding the whole message. |
-| `cbor::schema` | Two programs that share a struct exchange it as CBOR with fixed widths. Each member stands at a place that is known at compile time. |
+| `cbor::schema` | Two programs that share a struct exchange it as CBOR with fixed widths. Each member of fixed size stands at a place that is known at compile time. Members of dynamic size, such as strings and vectors, stand at the end behind a table of their places. |
 
 ## Example
 
@@ -99,15 +99,20 @@ target_link_libraries(your_target PRIVATE lightning-cbor::cbor)
 
 | Option | Effect |
 |---|---|
-| `WITH_UTF8CHECKS` | A `std::u8string` is checked to be UTF-8 when it is read and written, with simdutf. |
+| `WITH_UTF8CHECKS` | A `std::u8string` is checked to be UTF-8 when it is read and written, with simdutf. simdutf is then built as a static library, so the library is no longer header-only. |
 | `WITH_GMP` | The `mpz_class` of GMP is a data item. |
+
+The target defines `_GLIBCXX_ASSERTIONS` for its users, so that libstdc++ checks each index of a container.
 
 ## Errors
 
 A read returns a `cbor::decode_result` with the place of the error and a `cbor::errc`. An error in the input is
-a value and never an exception. A write returns a `cbor::encode_result`. A use of the library that is wrong does not
-compile where the compiler can see it. For example, a `std::string_view` that would point into a temporary
-buffer does not compile.
+a value and never an exception. A write into a span returns a `cbor::encode_result` with `errc::value_too_large`
+when the span is too small. A write throws `std::invalid_argument` for a value that CBOR cannot hold, such as a
+`std::variant` with no value or a date that is not in the calendar, and `cbor::schema` throws
+`std::length_error` for an item longer than a `std::uint32_t` counts. The doc comment of each `encode` names
+its exceptions. A use of the library that is wrong does not compile where the compiler can see it. For example,
+a `std::string_view` that would point into a temporary buffer does not compile.
 
 ## Input from outside
 

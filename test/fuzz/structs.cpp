@@ -52,7 +52,6 @@ struct message {
     std::array<std::byte, 8> fixed;
     std::tuple<std::int32_t, std::string> pair;
     std::set<std::int32_t> set;
-    std::unordered_map<std::string, std::string> hashed;
     std::deque<std::int8_t> deque;
     std::list<std::string> list;
     std::chrono::sys_seconds time;
@@ -88,6 +87,10 @@ template <class T> void read_and_write_again(const std::vector<std::byte> &input
     const cbor::decode_result read_again = cbor::structs::decode(written, again);
     if (!read_again)
         std::abort();
+    std::vector<std::byte> written_again;
+    cbor::structs::encode(written_again, again);
+    if (written_again != written)
+        std::abort();
 }
 
 template <class... Ts> void read_each(const std::vector<std::byte> &input)
@@ -101,6 +104,10 @@ void read_what_is_not_written(const std::vector<std::byte> &input)
     std::ignore = cbor::structs::decode(input, value);
     cbor::bignum big;
     std::ignore = cbor::structs::decode(input, big);
+    std::unordered_map<std::string, std::string> hashed;
+    std::ignore = cbor::structs::decode(input, hashed);
+    cbor::owning<viewed, std::vector<std::byte>> owned;
+    std::ignore = cbor::structs::decode(std::vector<std::byte>{input}, owned);
 }
 
 void read_at_paths(const std::vector<std::byte> &input)
@@ -110,7 +117,7 @@ void read_at_paths(const std::vector<std::byte> &input)
     std::int64_t number = 0;
     std::ignore = cbor::structs::at_path<"$.items[2].number">(input, number);
     std::ignore = cbor::structs::at_path<"$.items[-1].number">(input, number);
-    std::uint64_t id = 0;
+    std::ignore = cbor::structs::at_path<"$.items[{}].number">(input, number, std::int64_t{-3});    std::uint64_t id = 0;
     std::string_view text;
     std::ignore = cbor::structs::at_path<"$.id", "$.name">(input, id, text);
     std::size_t count = 0;

@@ -28,3 +28,28 @@ jobs:
       - name: The logs of a failed step
         if: failure()
         run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
+  floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: The image of the oldest compilers that the library supports
+        run: bash images/update.sh floor
+      - name: Every test on g++-15 and clang++-21 at C++23
+        env:
+          TEST_IMAGE: floor
+          INTEROP_TEST: "OFF"
+          TEST_BUILDS: g++-15 23 clang++-21 23
+          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
+        run: |
+          mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' -e '^test/interop.cpp$')
+          test/run.sh "${files[@]}"
+      - name: The example of the README against the installed library
+        env:
+          TEST_IMAGE: floor
+        run: test/install.sh g++-15 23 clang++-21 23
+      - name: The logs of a failed step
+        if: failure()
+        run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
