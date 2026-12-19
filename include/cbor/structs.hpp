@@ -405,6 +405,7 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         if (!at) [[unlikely]]
             return {};
         std::size_t which = count;
+        std::uint64_t items_to_skip = 1;
         if (key.major == major_type::text_string) {
             front_and_rest<B> content =
                 split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
@@ -413,12 +414,11 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
             which = index_of_the_member<T>(content.front(), indices);
             at = content.rest();
         } else {
-            at = skip_data_items(at_the_key, 1, encoded, report);
-            if (!at) [[unlikely]]
-                return {};
+            at = at_the_key;
+            items_to_skip = 2;
         }
         if (which == count) {
-            at = skip_data_items(std::move(at), 1, encoded, report);
+            at = skip_data_items(std::move(at), items_to_skip, encoded, report);
             if (!at) [[unlikely]]
                 return {};
             continue;

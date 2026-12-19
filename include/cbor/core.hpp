@@ -1174,7 +1174,8 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     return following.rest();
 }
 
-template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <byte B, unsigned_integer T>
+CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
@@ -1751,7 +1752,7 @@ constexpr cursor<B> read(cursor<B> at, T &value)
     using E = std::ranges::range_value_t<T>;
     head found{};
     cursor<B> next = read_head(std::move(at), found);
-    if (!next) [[unlikely]]
+    if (!next || (array_of_items<T> && found.major != major_type::array)) [[unlikely]]
         return {};
     if (found.major == major_type::array) {
         if constexpr (is_a_std_array<T>) {
