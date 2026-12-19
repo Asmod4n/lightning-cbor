@@ -85,29 +85,32 @@ inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::by
     return true;
 }
 
+inline bool the_number_and_its_sign_fill_the_mpz(std::span<const std::byte> content, bool is_negative,
+                                                 mpz_class &value) noexcept
+{
+    if (!the_bytes_in_network_byte_order_fill_the_mpz(content, value)) [[unlikely]]
+        return false;
+    if (is_negative)
+        mpz_com(value.get_mpz_t(), value.get_mpz_t());
+    return true;
+}
+
 struct fills_an_mpz_class {
     mpz_class &destination;
     bool operator()(std::monostate) const noexcept { return false; }
     bool operator()(unsigned_bignum number) const noexcept
     {
-        return the_bytes_in_network_byte_order_fill_the_mpz(bytes_in_network_byte_order_of(number),
-                                                            destination);
+        return the_number_and_its_sign_fill_the_mpz(bytes_in_network_byte_order_of(number), false,
+                                                    destination);
     }
     bool operator()(negative_bignum value) const noexcept
     {
-        const auto number = static_cast<unsigned_bignum>(~value);
-        const bool is_filled =
-            the_bytes_in_network_byte_order_fill_the_mpz(bytes_in_network_byte_order_of(number), destination);
-        mpz_com(destination.get_mpz_t(), destination.get_mpz_t());
-        return is_filled;
+        return the_number_and_its_sign_fill_the_mpz(
+            bytes_in_network_byte_order_of(static_cast<unsigned_bignum>(~value)), true, destination);
     }
     bool operator()(const bignum_content &content) const noexcept
     {
-        if (!the_bytes_in_network_byte_order_fill_the_mpz(content.bytes, destination)) [[unlikely]]
-            return false;
-        if (content.is_negative)
-            mpz_com(destination.get_mpz_t(), destination.get_mpz_t());
-        return true;
+        return the_number_and_its_sign_fill_the_mpz(content.bytes, content.is_negative, destination);
     }
 };
 

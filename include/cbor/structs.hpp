@@ -6,6 +6,7 @@
 #include "core.hpp"
 #include "members.hpp"
 
+#include <functional>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -101,45 +102,26 @@ constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_seq
     return index;
 }
 
+template <class M> struct item_of_the_member : std::type_identity<M> {};
+template <class M> struct item_of_the_member<std::optional<M>> : std::type_identity<M> {};
+
 template <byte B, class M, class Report>
-constexpr cursor<B> read_member(cursor<B> at, M &place, std::span<const B> encoded, Report &report)
+constexpr cursor<B> read_or_report(cursor<B> at, M &place, std::span<const B> encoded, Report &report)
 {
-    if constexpr (is_an_optional<M>)
-        static_assert(!is_an_optional<typename M::value_type>,
-                      "cbor: a member that is a std::optional of a std::optional has no form: a key is "
-                      "absent or present");
+    const std::size_t offset = place_in(encoded, at);
+    cursor<B> next;
+    if constexpr (is_an_optional<M> && !optional_item<M>)
+        next = read(std::move(at), place.emplace());
+    else
+        next = read(std::move(at), place);
     if constexpr (Report::is_wanted) {
-        const std::size_t offset = encoded.size() - at.remaining();
-        cursor<B> next;
-        if constexpr (optional_item<M>)
-            next = read(std::move(at), place);
-        else if constexpr (is_an_optional<M>)
-            next = read(std::move(at), place.emplace());
-        else
-            next = read(std::move(at), place);
         if (!next) {
-            decode_result inside{0, errc{}};
-            if constexpr (is_an_optional<M>)
-                inside = find_the_error_inside<typename M::value_type>(encoded, offset);
-            else
-                inside = find_the_error_inside<M>(encoded, offset);
+            const decode_result inside =
+                find_the_error_inside<typename item_of_the_member<M>::type>(encoded, offset);
             report(inside.ec, inside.offset);
         }
-        return next;
-    } else {
-        if constexpr (optional_item<M>) {
-            if (at.starts_with(initial_byte_of_null)) [[unlikely]] {
-                place.reset();
-                std::nullptr_t null{};
-                return read(std::move(at), null);
-            }
-            return read(std::move(at), place.emplace());
-        } else if constexpr (is_an_optional<M>) {
-            return read(std::move(at), place.emplace());
-        } else {
-            return read(std::move(at), place);
-        }
     }
+    return next;
 }
 
 template <class T> consteval tag_of_the_type tag_of_the_alternative() noexcept;
@@ -150,25 +132,24 @@ constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std:
 
 template <class S, structure T> constexpr void append_the_content_of_a_structure(S &sink, const T &value);
 
-template <class M> struct item_of_the_member : std::type_identity<M> {};
-template <class M> struct item_of_the_member<std::optional<M>> : std::type_identity<M> {};
-
 template <structure T, std::size_t I>
 consteval std::optional<tag_of_the_type> checked_tag_of_the_entry() noexcept
 {
+    using item = typename item_of_the_member<type_of_member<I, T>>::type;
+    static_assert(!is_an_optional<item>, "cbor: a member that is a std::optional of a std::optional has no "
+                                         "form: a key is absent or present");
     constexpr std::optional<tag_of_the_type> entry = tag_of_the_entry<T, I>();
     if constexpr (entry.has_value() && entry->requirement == tag_requirement::not_a_tag)
         static_assert(
-            tag_of_the_alternative<typename item_of_the_member<type_of_member<I, T>>::type>().requirement !=
-                tag_requirement::not_a_tag,
+            tag_of_the_alternative<item>().requirement != tag_requirement::not_a_tag,
             "cbor: (member, cbor::untagged) takes away the tag of the member's type, and this type has none: "
             "only a struct, an enumeration or a cbor::tagged_item has a tag to take away");
     return entry;
 }
 
 template <byte B, class Report>
-[[gnu::cold]] constexpr void report_the_error_of_the_tag(std::span<const B> encoded,
-                                                         std::size_t place_of_the_tag, Report &report)
+CBOR_COLD constexpr void report_the_error_of_the_tag(std::span<const B> encoded, std::size_t place_of_the_tag,
+                                                     Report &report)
 {
     if constexpr (Report::is_wanted) {
         const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_tag));
@@ -179,30 +160,45 @@ template <byte B, class Report>
     }
 }
 
+template <byte B, class Report>
+constexpr cursor<B> read_the_tag_or_report(cursor<B> at, tag_of_the_type tag, std::span<const B> encoded,
+                                           Report &report)
+{
+    const std::size_t place_of_the_tag = place_in(encoded, at);
+    cursor<B> next = read_the_tag(std::move(at), tag);
+    if (!next) [[unlikely]]
+        report_the_error_of_the_tag(encoded, place_of_the_tag, report);
+    return next;
+}
+
+template <byte B, class M, class Report>
+constexpr cursor<B> read_the_content_without_its_tag(cursor<B> at, M &place, std::span<const B> encoded,
+                                                     Report &report)
+{
+    if constexpr (structure<M>) {
+        return read_the_content_of_a_structure(std::move(at), place, encoded, report);
+    } else if constexpr (enumeration<M>) {
+        std::underlying_type_t<M> number{};
+        at = read_or_report(std::move(at), number, encoded, report);
+        if (at)
+            place = M{number};
+        return at;
+    } else {
+        return read_or_report(std::move(at), place.content, encoded, report);
+    }
+}
+
 template <tag_of_the_type Entry, byte B, class M, class Report>
 constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &place,
                                                             std::span<const B> encoded, Report &report)
 {
     if constexpr (Entry.requirement == tag_requirement::not_a_tag) {
-        if constexpr (structure<M>) {
-            return read_the_content_of_a_structure(std::move(at), place, encoded, report);
-        } else if constexpr (enumeration<M>) {
-            std::underlying_type_t<M> number{};
-            at = read_member(std::move(at), number, encoded, report);
-            if (at)
-                place = M{number};
-            return at;
-        } else {
-            return read_member(std::move(at), place.content, encoded, report);
-        }
+        return read_the_content_without_its_tag(std::move(at), place, encoded, report);
     } else {
-        const std::size_t place_of_the_tag = encoded.size() - at.remaining();
-        at = read_the_tag(std::move(at), Entry);
-        if (!at) [[unlikely]] {
-            report_the_error_of_the_tag(encoded, place_of_the_tag, report);
+        at = read_the_tag_or_report(std::move(at), Entry, encoded, report);
+        if (!at) [[unlikely]]
             return {};
-        }
-        return read_member(std::move(at), place, encoded, report);
+        return read_or_report(std::move(at), place, encoded, report);
     }
 }
 
@@ -212,10 +208,10 @@ constexpr cursor<B> read_the_member(cursor<B> at, T &value, std::span<const B> e
     constexpr std::optional<tag_of_the_type> entry = checked_tag_of_the_entry<T, I>();
     auto &place = member<I>(value);
     if constexpr (!entry.has_value()) {
-        return read_member(std::move(at), place, encoded, report);
+        return read_or_report(std::move(at), place, encoded, report);
     } else if constexpr (is_an_optional<std::remove_cvref_t<decltype(place)>>) {
         if (at.starts_with(initial_byte_of_null))
-            return read_member(std::move(at), place, encoded, report);
+            return read_or_report(std::move(at), place, encoded, report);
         return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), place.emplace(), encoded,
                                                                report);
     } else {
@@ -267,26 +263,21 @@ template <structure T, std::size_t I> consteval std::size_t least_size_of_the_it
         return least_size_of_the_tag(*entry) + least_size_on_the_wire<M>();
 }
 
-template <structure T, byte B, class Report, std::size_t... I>
-constexpr cursor<B> read_the_member_at(std::size_t which, cursor<B> at, T &value, std::span<const B> encoded,
-                                       Report &report, std::index_sequence<I...>)
-{
-    cursor<B> next;
-    std::ignore =
-        ((which == I ? (next = read_the_member<I>(std::move(at), value, encoded, report), true) : false) ||
-         ...);
-    return next;
-}
+template <structure T, std::size_t I>
+inline constexpr auto key_on_the_wire = [] {
+    constexpr shortest_head head = head_in_shortest_form(major_type::text_string, size_of_the_name<T, I>);
+    std::array<std::byte, head.size + size_of_the_name<T, I>> bytes{};
+    std::ranges::copy(head.used(), bytes.begin());
+    std::ranges::copy(name_in_bytes<T, I, std::byte>, std::span{bytes}.subspan(head.size).begin());
+    return bytes;
+}();
 
 template <structure T, std::size_t I> consteval std::size_t least_size_of_the_member() noexcept
 {
-    if constexpr (is_an_optional<type_of_member<I, T>>) {
+    if constexpr (is_an_optional<type_of_member<I, T>>)
         return 0;
-    } else {
-        constexpr std::size_t length_of_the_key = names_of_members<T>()[I].size();
-        return head_in_shortest_form(major_type::text_string, length_of_the_key).size + length_of_the_key +
-               least_size_of_the_item_of_the_member<T, I>();
-    }
+    else
+        return key_on_the_wire<T, I>.size() + least_size_of_the_item_of_the_member<T, I>();
 }
 
 template <structure T, std::size_t... I>
@@ -350,9 +341,7 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                   Report &report)
 {
-    static_assert(!holds_itself<T>::value,
-                  "cbor: a struct that holds itself is not read: its depth has no bound");
-    const std::size_t place_of_the_array = encoded.size() - at.remaining();
+    const std::size_t place_of_the_array = place_in(encoded, at);
     head found{};
     at = read_head_or_report(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
@@ -371,6 +360,8 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                     Report &report)
 {
+    static_assert(!holds_itself<T>::value,
+                  "cbor: a struct that holds itself is not read: its depth has no bound");
     if constexpr (lists_its_elements<T>)
         return read_the_array_of_a_structure(std::move(at), value, encoded, report);
     else
@@ -383,12 +374,9 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
     static_assert(std::default_initializable<T>,
                   "cbor: decode fills a T{}, so the class has a default constructor");
     if constexpr (struct_that_names_a_tag<T>) {
-        const std::size_t place_of_the_tag = encoded.size() - at.remaining();
-        at = read_the_tag(std::move(at), tag_of_the_struct<T>());
-        if (!at) [[unlikely]] {
-            report_the_error_of_the_tag(encoded, place_of_the_tag, report);
+        at = read_the_tag_or_report(std::move(at), tag_of_the_struct<T>(), encoded, report);
+        if (!at) [[unlikely]]
             return {};
-        }
     }
     return read_the_content_of_a_structure(std::move(at), value, encoded, report);
 }
@@ -397,11 +385,9 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                 Report &report)
 {
-    static_assert(!holds_itself<T>::value,
-                  "cbor: a struct that holds itself is not read: its depth has no bound");
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
-    const std::size_t place_of_the_map = encoded.size() - at.remaining();
+    const std::size_t place_of_the_map = place_in(encoded, at);
     head found{};
     at = read_head_or_report(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
@@ -412,7 +398,8 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
     }
     std::array<bool, count> seen{};
     for (std::uint64_t pairs_read = 0; pairs_read < found.argument; ++pairs_read) {
-        const std::size_t place_of_the_key = encoded.size() - at.remaining();
+        const std::size_t place_of_the_key = place_in(encoded, at);
+        const cursor<B> at_the_key = at;
         head key{};
         at = read_head_or_report(std::move(at), key, encoded, report);
         if (!at) [[unlikely]]
@@ -426,7 +413,7 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
             which = index_of_the_member<T>(content.front(), indices);
             at = content.rest();
         } else {
-            at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+            at = skip_data_items(at_the_key, 1, encoded, report);
             if (!at) [[unlikely]]
                 return {};
         }
@@ -440,7 +427,13 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
             return {};
         was_seen = true;
-        at = read_the_member_at(which, std::move(at), value, encoded, report, indices);
+        at = call_at_the_index<cursor<B>>(
+            which, indices,
+            []<std::size_t I>(std::in_place_index_t<I>, cursor<B> from, T &to, std::span<const B> all,
+                              Report &errors) {
+                return read_the_member<I>(std::move(from), to, all, errors);
+            },
+            at, std::ref(value), encoded, std::ref(report));
         if (!at) [[unlikely]]
             return {};
     }
@@ -454,22 +447,11 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
 
 template <structure T> inline constexpr auto order_of_the_keys = members_in_the_order_of_their_keys<T>();
 
-template <structure T, std::size_t I>
-inline constexpr auto key_on_the_wire = [] {
-    constexpr shortest_head head = head_in_shortest_form(major_type::text_string, size_of_the_name<T, I>);
-    std::array<std::byte, head.size + size_of_the_name<T, I>> bytes{};
-    std::ranges::copy(head.used(), bytes.begin());
-    std::ranges::copy(name_in_bytes<T, I, std::byte>, std::span{bytes}.subspan(head.size).begin());
-    return bytes;
-}();
-
-template <class S, structure T, std::size_t I> constexpr void append_the_member(S &sink, const T &value)
+template <class S, structure T, std::size_t I>
+constexpr void append_the_key_and_the_item_of_the_member(S &sink, const T &value)
 {
     const auto &one = member<I>(value);
     if constexpr (is_an_optional<std::remove_cvref_t<decltype(one)>>) {
-        static_assert(!is_an_optional<typename std::remove_cvref_t<decltype(one)>::value_type>,
-                      "cbor: a member that is a std::optional of a std::optional has no form: a key is "
-                      "absent or present");
         if (one) {
             sink.put(key_on_the_wire<T, I>);
             append_the_item_of_the_member<I, T>(sink, *one);
@@ -514,7 +496,7 @@ template <class S, structure T> constexpr void append_the_content_of_a_structure
         sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices))
                      .used());
         [&]<std::size_t... K>(std::index_sequence<K...>) {
-            (append_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
+            (append_the_key_and_the_item_of_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
         }(indices);
     }
 }
@@ -669,12 +651,10 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
         return takers > 1 && !the_rule_of_major_type_0_selects;
     };
     for (unsigned initial = 0; initial <= greatest_argument_of_one_byte; ++initial) {
-        head found{major_type{static_cast<std::uint8_t>(initial >> rfc8949::bits_of_additional_information)},
-                   static_cast<std::uint8_t>(initial & rfc8949::mask_of_additional_information), 0};
+        head found = head_of_the_initial_byte(static_cast<std::uint8_t>(initial));
         if (found.information > rfc8949::greatest_information_with_following_bytes)
             continue;
         if (found.information < rfc8949::least_information_with_following_bytes) {
-            found.argument = found.information;
             if (two_alternatives_take(found))
                 return false;
             continue;
@@ -688,14 +668,20 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
     return true;
 }
 
+template <class... Ts>
+inline constexpr bool the_head_selects_the_alternative = [] {
+    static_assert(no_two_alternatives_take_one_head<Ts...>(),
+                  "cbor: the head of an item selects the alternative of a std::variant, so no two "
+                  "alternatives take one head");
+    return true;
+}();
+
 template <byte B, class... Ts, class Report>
 constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
                                                                std::span<const B> encoded, Report &report)
 {
-    static_assert(no_two_alternatives_take_one_head<Ts...>(),
-                  "cbor: the head of an item selects the alternative of a std::variant, so no two "
-                  "alternatives take one head");
-    const std::size_t place_of_the_head = encoded.size() - at.remaining();
+    static_assert(the_head_selects_the_alternative<Ts...>);
+    const std::size_t place_of_the_head = place_in(encoded, at);
     head found{};
     if (!at.reads_the_next_head(found)) [[unlikely]]
         return read_head_or_report(std::move(at), found, encoded, report);
@@ -707,56 +693,41 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
                place_of_the_head);
         return {};
     }
-    const auto read_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
-        using Alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
-        if (selected != I)
-            return;
-        Alternative *const held = std::get_if<I>(&value);
-        Alternative &alternative = held != nullptr ? *held : value.template emplace<I>();
-        if constexpr (!is_selected_by_its_tag<Alternative> || enumeration_that_names_a_tag<Alternative>) {
-            at = read(std::move(at), alternative);
-            if constexpr (Report::is_wanted) {
-                if (!at) {
-                    const decode_result inside =
-                        find_the_error_inside<Alternative>(encoded, place_of_the_head);
-                    report(inside.ec, inside.offset);
+    call_at_the_index(
+        selected, std::index_sequence_for<Ts...>{}, [&]<std::size_t I>(std::in_place_index_t<I>) {
+            using Alternative = std::variant_alternative_t<I, std::variant<Ts...>>;
+            Alternative &alternative = alternative_to_fill<I>(value);
+            if constexpr (!is_selected_by_its_tag<Alternative> || enumeration_that_names_a_tag<Alternative>) {
+                at = read(std::move(at), alternative);
+                if constexpr (Report::is_wanted) {
+                    if (!at) {
+                        const decode_result inside =
+                            find_the_error_inside<Alternative>(encoded, place_of_the_head);
+                        report(inside.ec, inside.offset);
+                    }
                 }
-            }
-        } else if constexpr (struct_that_names_a_tag<Alternative>) {
-            head tag{};
-            at = read_the_content_of_a_structure(read_head(std::move(at), tag), alternative, encoded, report);
-        } else if constexpr (extended_time_or_duration<Alternative>) {
-            head tag{};
-            at = read_behind_the_tag_of_rfc9581(read_head(std::move(at), tag), alternative, encoded, report);
-        } else if constexpr (tagged_standard_type<Alternative>) {
-            head tag{};
-            at = read_head(std::move(at), tag);
-            const std::size_t place_of_the_content = encoded.size() - at.remaining();
-            at = read_behind_the_tag(std::move(at), alternative);
-            if constexpr (Report::is_wanted) {
-                if (!at) {
-                    const decode_result inside =
-                        find_the_error_behind_the_tag<Alternative>(encoded.subspan(place_of_the_content));
-                    report(inside.ec, place_of_the_content + inside.offset);
+            } else if constexpr (extended_time_or_duration<Alternative>) {
+                head tag{};
+                at = read_behind_the_tag_of_rfc9581(read_head(std::move(at), tag), alternative, encoded,
+                                                    report);
+            } else if constexpr (tagged_standard_type<Alternative>) {
+                head tag{};
+                at = read_head(std::move(at), tag);
+                const std::size_t place_of_the_content = place_in(encoded, at);
+                at = read_behind_the_tag(std::move(at), alternative);
+                if constexpr (Report::is_wanted) {
+                    if (!at) {
+                        const decode_result inside =
+                            find_the_error_behind_the_tag<Alternative>(encoded.subspan(place_of_the_content));
+                        report(inside.ec, place_of_the_content + inside.offset);
+                    }
                 }
+            } else {
+                head tag{};
+                at = read_the_content_without_its_tag(read_head(std::move(at), tag), alternative, encoded,
+                                                      report);
             }
-        } else {
-            head tag{};
-            at = read_head(std::move(at), tag);
-            const std::size_t place_of_the_content = encoded.size() - at.remaining();
-            at = read(std::move(at), alternative.content);
-            if constexpr (Report::is_wanted) {
-                if (!at) {
-                    const decode_result inside =
-                        find_the_error_inside<decltype(alternative.content)>(encoded, place_of_the_content);
-                    report(inside.ec, inside.offset);
-                }
-            }
-        }
-    };
-    [&]<std::size_t... I>(std::index_sequence<I...>) {
-        (read_the_alternative(std::in_place_index<I>), ...);
-    }(std::index_sequence_for<Ts...>{});
+        });
     return at;
 }
 
@@ -772,20 +743,14 @@ template <class S, class... Ts>
     requires data_item<std::variant<Ts...>>
 constexpr void append(S &sink, const std::variant<Ts...> &value)
 {
-    static_assert(no_two_alternatives_take_one_head<Ts...>(),
-                  "cbor: the head of an item selects the alternative of a std::variant, so no two "
-                  "alternatives take one head");
+    static_assert(the_head_selects_the_alternative<Ts...>);
     if (value.valueless_by_exception()) [[unlikely]] {
         sink.has_a_variant_with_no_value = true;
         return;
     }
-    const auto append_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
-        if (const auto *alternative = std::get_if<I>(&value))
-            append(sink, *alternative);
-    };
-    [&]<std::size_t... I>(std::index_sequence<I...>) {
-        (append_the_alternative(std::in_place_index<I>), ...);
-    }(std::index_sequence_for<Ts...>{});
+    call_at_the_index(
+        value.index(), std::index_sequence_for<Ts...>{},
+        [&]<std::size_t I>(std::in_place_index_t<I>) { append(sink, *std::get_if<I>(&value)); });
 }
 
 } // namespace detail
@@ -842,13 +807,13 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
     std::size_t passed = 0;
     while (const cursor<B> behind =
                read_the_tag_number(start_at(bytes.subspan(passed)), tag_of_self_described_cbor))
-        passed = bytes.size() - behind.remaining();
+        passed = place_in(bytes, behind);
     const std::span<const B> item = bytes.subspan(passed);
     value = T{};
     if (passed != 0) {
         const cursor<B> end = read(start_at(item), value);
         if (end)
-            return {bytes.size() - end.remaining(), errc{}};
+            return {place_in(bytes, end), errc{}};
         value = T{};
     }
     const decode_result of_the_item = find_the_error<T>(item);
@@ -860,7 +825,7 @@ template <byte B, data_item T> constexpr decode_result decode_from(std::span<con
     const cursor<B> end = read(start_at(bytes), value);
     if (!end) [[unlikely]]
         return decode_behind_the_tags_of_self_described_cbor(bytes, value);
-    return {bytes.size() - end.remaining(), errc{}};
+    return {place_in(bytes, end), errc{}};
 }
 
 template <byte B, class A, data_item T>
@@ -948,12 +913,7 @@ template <detail::output_range_of_bytes R, detail::data_item T>
 {
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     detail::append(sink, value);
-    if (sink.has_invalid_utf8) [[unlikely]]
-        detail::throw_invalid_argument(detail::text_is_not_utf8);
-    if (sink.has_a_date_that_is_no_date) [[unlikely]]
-        detail::throw_invalid_argument(detail::date_is_not_valid);
-    if (sink.has_a_variant_with_no_value) [[unlikely]]
-        detail::throw_invalid_argument(detail::variant_holds_no_value);
+    detail::throw_for_a_wrong_value_in(sink);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::value_too_large};
     return {sink.size, errc{}};
@@ -973,12 +933,7 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
     detail::blocked_sink<B, A> sink{destination};
     detail::append(sink, value);
     sink.flush();
-    if (sink.has_invalid_utf8) [[unlikely]]
-        detail::throw_invalid_argument(detail::text_is_not_utf8);
-    if (sink.has_a_date_that_is_no_date) [[unlikely]]
-        detail::throw_invalid_argument(detail::date_is_not_valid);
-    if (sink.has_a_variant_with_no_value) [[unlikely]]
-        detail::throw_invalid_argument(detail::variant_holds_no_value);
+    detail::throw_for_a_wrong_value_in(sink);
     guard.is_kept = true;
     return {destination.size(), errc{}};
 }

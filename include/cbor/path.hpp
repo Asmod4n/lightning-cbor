@@ -258,7 +258,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
     for (const segment &step : segments) {
         const path_argument index =
             step.takes_an_argument ? *next_argument++ : path_argument{step.index, true};
-        const std::size_t place = encoded.size() - at.remaining();
+        const std::size_t place = place_in(encoded, at);
         head container{};
         at = read_head_or_report(std::move(at), container, encoded, report);
         while (at && container.major == major_type::tag) [[unlikely]]
@@ -270,6 +270,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 std::span<const char>{text}.subspan(step.start_of_the_name, step.size_of_the_name);
             bool is_found = false;
             for (std::uint64_t pairs_read = 0; pairs_read < container.argument && !is_found; ++pairs_read) {
+                const cursor<B> at_the_key = at;
                 head key{};
                 at = read_head_or_report(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
@@ -285,7 +286,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                            key.major == major_type::negative_integer) {
                     is_found = !step.is_a_name && index.is_in_range && is_the_integer(key, index.index);
                 } else {
-                    at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+                    at = skip_data_items(at_the_key, 1, encoded, report);
                     if (!at) [[unlikely]]
                         return {};
                 }
@@ -401,7 +402,7 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         if (found.is_absent)
             return skip_data_items(std::move(at), found.pending, encoded, report);
         if (before_the_slice == segments.size()) {
-            const std::size_t place = encoded.size() - at.remaining();
+            const std::size_t place = place_in(encoded, at);
             if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
                 leaf = Leaf{};
                 at = leaf.fill_in_one_pass(std::move(at), encoded);
@@ -427,7 +428,7 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
             each(std::as_const(leaf));
             return skip_data_items(std::move(at), found.pending, encoded, report);
         }
-        const std::size_t place = encoded.size() - at.remaining();
+        const std::size_t place = place_in(encoded, at);
         head container{};
         at = read_head_or_report(std::move(at), container, encoded, report);
         while (at && container.major == major_type::tag) [[unlikely]]
@@ -484,7 +485,7 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
 }
 
 template <byte B, data_item T>
-[[gnu::cold]] constexpr decode_result
+CBOR_COLD constexpr decode_result
 find_the_error_at_the_path(std::string_view text, std::span<const segment> segments,
                            std::span<const path_argument> arguments, std::span<const B> encoded)
 {
@@ -492,7 +493,7 @@ find_the_error_at_the_path(std::string_view text, std::span<const segment> segme
     const cursor<B> at = follow(text, segments, arguments, encoded, report);
     if (!at)
         return report.found;
-    return find_the_error_inside<T>(encoded, encoded.size() - at.remaining());
+    return find_the_error_inside<T>(encoded, place_in(encoded, at));
 }
 
 template <byte B, data_item T>
@@ -502,7 +503,7 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
 {
     no_report report;
     cursor<B> at = follow(text, segments, arguments, encoded, report);
-    const std::size_t place = encoded.size() - at.remaining();
+    const std::size_t place = place_in(encoded, at);
     const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
     if (!end) [[unlikely]] {
         value = T{};
@@ -667,7 +668,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
 
     template <std::size_t I> constexpr cursor<B> read_the_destination(cursor<B> at)
     {
-        place_of[I] = encoded.size() - at.remaining();
+        place_of[I] = place_in(encoded, at);
         at = read(std::move(at), std::get<I>(destinations));
         is_filled[I] = bool{at};
         if (at)
@@ -704,6 +705,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         std::array<bool, Paths> is_found{};
         if (container.major == major_type::map) {
             for (std::uint64_t pairs_read = 0; pairs_read < container.argument; ++pairs_read) {
+                const cursor<B> at_the_key = at;
                 head key{};
                 at = read_head(std::move(at), key);
                 if (!at) [[unlikely]]
@@ -729,7 +731,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                             is_the_integer(key, node.children[c].index))
                             matched = c;
                 } else {
-                    at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
+                    at = skip_data_items(at_the_key, 1, encoded, report);
                     if (!at) [[unlikely]]
                         return {};
                 }
@@ -788,7 +790,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
 };
 
 template <byte B, path_expression... paths, class... Ts>
-[[gnu::cold]] constexpr decode_result the_single_reads_decide(std::span<const B> encoded, Ts &...values)
+CBOR_COLD constexpr decode_result the_single_reads_decide(std::span<const B> encoded, Ts &...values)
 {
     decode_result of_the_first{0, errc{}};
     decode_result found{0, errc{}};

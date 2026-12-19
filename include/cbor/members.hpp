@@ -24,54 +24,78 @@
 #include <utility>
 #include <vector>
 
-#define CBOR_PARENS ()
-#define CBOR_EXPAND(...) CBOR_EXPAND4(CBOR_EXPAND4(CBOR_EXPAND4(CBOR_EXPAND4(__VA_ARGS__))))
-#define CBOR_EXPAND4(...) CBOR_EXPAND3(CBOR_EXPAND3(CBOR_EXPAND3(CBOR_EXPAND3(__VA_ARGS__))))
-#define CBOR_EXPAND3(...) CBOR_EXPAND2(CBOR_EXPAND2(CBOR_EXPAND2(CBOR_EXPAND2(__VA_ARGS__))))
-#define CBOR_EXPAND2(...) CBOR_EXPAND1(CBOR_EXPAND1(CBOR_EXPAND1(CBOR_EXPAND1(__VA_ARGS__))))
-#define CBOR_EXPAND1(...) __VA_ARGS__
-#define CBOR_FOR_EACH(macro, type, ...)                                                                      \
-    __VA_OPT__(CBOR_EXPAND(CBOR_FOR_EACH_HELPER(macro, type, __VA_ARGS__)))
-#define CBOR_FOR_EACH_HELPER(macro, type, first, ...)                                                        \
-    macro(type, first) __VA_OPT__(CBOR_FOR_EACH_AGAIN CBOR_PARENS(macro, type, __VA_ARGS__))
-#define CBOR_FOR_EACH_AGAIN() CBOR_FOR_EACH_HELPER
-#define CBOR_JOIN_OF(first, second) first##second
-#define CBOR_JOIN(first, second) CBOR_JOIN_OF(first, second)
-#define CBOR_STRING_OF(...) #__VA_ARGS__
-#define CBOR_STRING(...) CBOR_STRING_OF(__VA_ARGS__)
-#define CBOR_SECOND_OF(first, second, ...) second
-#define CBOR_SECOND(...) CBOR_SECOND_OF(__VA_ARGS__)
-#define CBOR_PROBE_OF_AN_ENTRY(...) ~, 1
-#define CBOR_HAS_A_TAG(entry) CBOR_SECOND(CBOR_PROBE_OF_AN_ENTRY entry, 0, ~)
-#define CBOR_MEMBER_PART(member, ...) member
-#define CBOR_TAG_PARTS(member, ...) __VA_ARGS__
-#define CBOR_NAME_OF_THE_ENTRY_0(entry) entry
-#define CBOR_NAME_OF_THE_ENTRY_1(entry) CBOR_MEMBER_PART entry
-#define CBOR_NAME_OF_THE_ENTRY(entry) CBOR_JOIN(CBOR_NAME_OF_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry)
-#define CBOR_TAG_OF_THE_ENTRY_0(entry)                                                                       \
+#define CBOR_DETAIL_PARENS ()
+#define CBOR_DETAIL_EXPAND(...)                                                                              \
+    CBOR_DETAIL_EXPAND4(CBOR_DETAIL_EXPAND4(CBOR_DETAIL_EXPAND4(CBOR_DETAIL_EXPAND4(__VA_ARGS__))))
+#define CBOR_DETAIL_EXPAND4(...)                                                                             \
+    CBOR_DETAIL_EXPAND3(CBOR_DETAIL_EXPAND3(CBOR_DETAIL_EXPAND3(CBOR_DETAIL_EXPAND3(__VA_ARGS__))))
+#define CBOR_DETAIL_EXPAND3(...)                                                                             \
+    CBOR_DETAIL_EXPAND2(CBOR_DETAIL_EXPAND2(CBOR_DETAIL_EXPAND2(CBOR_DETAIL_EXPAND2(__VA_ARGS__))))
+#define CBOR_DETAIL_EXPAND2(...)                                                                             \
+    CBOR_DETAIL_EXPAND1(CBOR_DETAIL_EXPAND1(CBOR_DETAIL_EXPAND1(CBOR_DETAIL_EXPAND1(__VA_ARGS__))))
+#define CBOR_DETAIL_EXPAND1(...) __VA_ARGS__
+#define CBOR_DETAIL_FOR_EACH(macro, type, ...)                                                               \
+    __VA_OPT__(CBOR_DETAIL_EXPAND(CBOR_DETAIL_FOR_EACH_HELPER(macro, type, __VA_ARGS__)))
+#define CBOR_DETAIL_FOR_EACH_HELPER(macro, type, first, ...)                                                 \
+    macro(type, first) __VA_OPT__(CBOR_DETAIL_FOR_EACH_AGAIN CBOR_DETAIL_PARENS(macro, type, __VA_ARGS__))
+#define CBOR_DETAIL_FOR_EACH_AGAIN() CBOR_DETAIL_FOR_EACH_HELPER
+#define CBOR_DETAIL_JOIN_OF(first, second) first##second
+#define CBOR_DETAIL_JOIN(first, second) CBOR_DETAIL_JOIN_OF(first, second)
+#define CBOR_DETAIL_STRING_OF(...) #__VA_ARGS__
+#define CBOR_DETAIL_STRING(...) CBOR_DETAIL_STRING_OF(__VA_ARGS__)
+#define CBOR_DETAIL_SECOND_OF(first, second, ...) second
+#define CBOR_DETAIL_SECOND(...) CBOR_DETAIL_SECOND_OF(__VA_ARGS__)
+#define CBOR_DETAIL_PROBE_OF_AN_ENTRY(...) ~, 1
+#define CBOR_DETAIL_HAS_A_TAG(entry) CBOR_DETAIL_SECOND(CBOR_DETAIL_PROBE_OF_AN_ENTRY entry, 0, ~)
+#define CBOR_DETAIL_MEMBER_PART(member, ...) member
+#define CBOR_DETAIL_TAG_PARTS(member, ...) __VA_ARGS__
+#define CBOR_DETAIL_NAME_OF_THE_ENTRY_0(entry) entry
+#define CBOR_DETAIL_NAME_OF_THE_ENTRY_1(entry) CBOR_DETAIL_MEMBER_PART entry
+#define CBOR_DETAIL_NAME_OF_THE_ENTRY(entry)                                                                 \
+    CBOR_DETAIL_JOIN(CBOR_DETAIL_NAME_OF_THE_ENTRY_, CBOR_DETAIL_HAS_A_TAG(entry))(entry)
+#define CBOR_DETAIL_TAG_OF_THE_ENTRY_0(entry)                                                                \
     ::std::optional<::cbor::detail::tag_of_the_type> {}
-#define CBOR_TAG_OF_THE_ENTRY_1(entry) ::cbor::detail::tag_of_an_entry(CBOR_TAG_PARTS entry)
-#define CBOR_CHECK_THE_ENTRY_0(entry)
-#define CBOR_CHECK_THE_ENTRY_1(entry)                                                                        \
-    static_assert(::cbor::detail::count_of_the_tag_parts(CBOR_TAG_PARTS entry) == 1,                         \
+#define CBOR_DETAIL_TAG_OF_THE_ENTRY_1(entry) ::cbor::detail::tag_of_an_entry(CBOR_DETAIL_TAG_PARTS entry)
+#define CBOR_DETAIL_CHECK_THE_ENTRY_0(entry)
+#define CBOR_DETAIL_CHECK_THE_ENTRY_1(entry)                                                                 \
+    static_assert(::cbor::detail::count_of_the_tag_parts(CBOR_DETAIL_TAG_PARTS entry) == 1,                  \
                   "cbor: an entry with a tag is (member, tag): one member and one tag in parentheses");      \
     static_assert(                                                                                           \
-        ::cbor::detail::is_a_tag_of_an_entry(CBOR_TAG_PARTS entry),                                          \
+        ::cbor::detail::is_a_tag_of_an_entry(CBOR_DETAIL_TAG_PARTS entry),                                   \
         "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "       \
         "negative");
-#define CBOR_ONE_MORE_MEMBER(type, entry) +1
-#define CBOR_POINTER_TO_THE_MEMBER(type, entry) &type::CBOR_NAME_OF_THE_ENTRY(entry),
-#define CBOR_NAME_OF_THE_MEMBER(type, entry) ::std::string_view{CBOR_STRING(CBOR_NAME_OF_THE_ENTRY(entry))},
-#define CBOR_TAG_OF_THE_MEMBER(type, entry) CBOR_JOIN(CBOR_TAG_OF_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry),
-#define CBOR_CHECK_THE_ENTRY(type, entry) CBOR_JOIN(CBOR_CHECK_THE_ENTRY_, CBOR_HAS_A_TAG(entry))(entry)
-#define CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, ...)                                                        \
-    static constexpr ::std::array<::std::string_view,                                                        \
-                                  ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>   \
-        names{CBOR_FOR_EACH(CBOR_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};                                    \
+#define CBOR_DETAIL_ONE_MORE_MEMBER(type, entry) +1
+#define CBOR_DETAIL_POINTER_TO_THE_MEMBER(type, entry) &type::CBOR_DETAIL_NAME_OF_THE_ENTRY(entry),
+#define CBOR_DETAIL_NAME_OF_THE_MEMBER(type, entry)                                                          \
+    ::std::string_view{CBOR_DETAIL_STRING(CBOR_DETAIL_NAME_OF_THE_ENTRY(entry))},
+#define CBOR_DETAIL_TAG_OF_THE_MEMBER(type, entry)                                                           \
+    CBOR_DETAIL_JOIN(CBOR_DETAIL_TAG_OF_THE_ENTRY_, CBOR_DETAIL_HAS_A_TAG(entry))(entry),
+#define CBOR_DETAIL_CHECK_THE_ENTRY(type, entry)                                                             \
+    CBOR_DETAIL_JOIN(CBOR_DETAIL_CHECK_THE_ENTRY_, CBOR_DETAIL_HAS_A_TAG(entry))(entry)
+#define CBOR_DETAIL_NAMES_AND_TAGS_OF_THE_ENTRIES(type, ...)                                                 \
+    static constexpr ::std::array<::std::string_view, ::std::size_t{0} CBOR_DETAIL_FOR_EACH(                 \
+                                                          CBOR_DETAIL_ONE_MORE_MEMBER, type, __VA_ARGS__)>   \
+        names{CBOR_DETAIL_FOR_EACH(CBOR_DETAIL_NAME_OF_THE_MEMBER, type, __VA_ARGS__)};                      \
     static constexpr ::std::array<::std::optional<::cbor::detail::tag_of_the_type>,                          \
-                                  ::std::size_t{0} CBOR_FOR_EACH(CBOR_ONE_MORE_MEMBER, type, __VA_ARGS__)>   \
-        tags{CBOR_FOR_EACH(CBOR_TAG_OF_THE_MEMBER, type, __VA_ARGS__)};                                      \
-    CBOR_FOR_EACH(CBOR_CHECK_THE_ENTRY, type, __VA_ARGS__)
+                                  ::std::size_t{0} CBOR_DETAIL_FOR_EACH(CBOR_DETAIL_ONE_MORE_MEMBER, type,   \
+                                                                        __VA_ARGS__)>                        \
+        tags{CBOR_DETAIL_FOR_EACH(CBOR_DETAIL_TAG_OF_THE_MEMBER, type, __VA_ARGS__)};                        \
+    CBOR_DETAIL_FOR_EACH(CBOR_DETAIL_CHECK_THE_ENTRY, type, __VA_ARGS__)
+#define CBOR_DETAIL_TAG_OF_THE_DESCRIPTION(tag_argument)                                                     \
+    static constexpr auto tag{tag_argument};                                                                 \
+    static_assert(::cbor::detail::is_a_tag_argument(tag),                                                    \
+                  "cbor: this tag belongs to a type of the standard library, the registry forbids it, or "   \
+                  "it is negative");
+#define CBOR_DETAIL_LIST_OF_THE_MEMBERS(macro, list, type, tag_argument, ...)                                \
+    template <> struct cbor::describe_members<type> {                                                        \
+        static_assert(false __VA_OPT__(|| true),                                                             \
+                      "cbor: " #macro " lists one member or more; a type with no list takes "                \
+                      "CBOR_DEFINE_TYPE(type, tag)");                                                        \
+        CBOR_DETAIL_TAG_OF_THE_DESCRIPTION(tag_argument)                                                     \
+        __VA_OPT__(static constexpr ::std::tuple list{                                                       \
+            CBOR_DETAIL_FOR_EACH(CBOR_DETAIL_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};                     \
+                   CBOR_DETAIL_NAMES_AND_TAGS_OF_THE_ENTRIES(type, __VA_ARGS__))                             \
+    }
 
 /// Writes the cbor::describe_members of `type`: its tag alone. `CBOR_DEFINE_TYPE(colour, 1502);` gives an
 /// enumeration a tag: on the wire the tag and then the integer of its underlying type (RFC 8949,
@@ -87,15 +111,11 @@
             ::cbor::detail::enumeration_or_aggregate<type>,                                                  \
             "cbor: CBOR_DEFINE_TYPE takes an enumeration or an aggregate that is no range and no tuple; "    \
             "a class that is no aggregate lists its members with CBOR_DEFINE_TYPE_MEMBERS");                 \
-        static constexpr auto tag{tag_argument};                                                             \
+        CBOR_DETAIL_TAG_OF_THE_DESCRIPTION(tag_argument)                                                     \
         static_assert(                                                                                       \
             !::std::same_as<decltype(tag), const ::cbor::untagged_t>,                                        \
             "cbor: CBOR_DEFINE_TYPE with cbor::untagged changes nothing: a type with no description has "    \
             "no tag");                                                                                       \
-        static_assert(                                                                                       \
-            ::cbor::detail::is_a_tag_argument(tag),                                                          \
-            "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
-            "negative");                                                                                     \
     }
 
 /// Writes the cbor::describe_members of `type`: its tag, and the listed members, each under its own name.
@@ -111,19 +131,7 @@
 /// class template. The macro must not name a member of an anonymous union: a compiler with no reflection
 /// cannot refuse it, and reading such a member can read an object that is not alive.
 #define CBOR_DEFINE_TYPE_MEMBERS(type, tag_argument, ...)                                                    \
-    template <> struct cbor::describe_members<type> {                                                        \
-        static_assert(false __VA_OPT__(|| true),                                                             \
-                      "cbor: CBOR_DEFINE_TYPE_MEMBERS lists one member or more; a type with no list takes "  \
-                      "CBOR_DEFINE_TYPE(type, tag)");                                                        \
-        static constexpr auto tag{tag_argument};                                                             \
-        static_assert(                                                                                       \
-            ::cbor::detail::is_a_tag_argument(tag),                                                          \
-            "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
-            "negative");                                                                                     \
-        __VA_OPT__(static constexpr ::std::tuple pointers{                                                   \
-            CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};                                   \
-                   CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, __VA_ARGS__))                                    \
-    }
+    CBOR_DETAIL_LIST_OF_THE_MEMBERS(CBOR_DEFINE_TYPE_MEMBERS, pointers, type, tag_argument, __VA_ARGS__)
 
 /// Writes the cbor::describe_members of `type`: its tag, and the listed members as the elements of an array,
 /// in the listed order (RFC 8949, section 3.1). `CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1,
@@ -132,19 +140,7 @@
 /// with no tag of its entry. A read takes an array of exactly as many items. The tag, the list and its
 /// entries follow the rules of `CBOR_DEFINE_TYPE_MEMBERS`.
 #define CBOR_DEFINE_TYPE_ELEMENTS(type, tag_argument, ...)                                                   \
-    template <> struct cbor::describe_members<type> {                                                        \
-        static_assert(false __VA_OPT__(|| true),                                                             \
-                      "cbor: CBOR_DEFINE_TYPE_ELEMENTS lists one member or more; a type with no list takes " \
-                      "CBOR_DEFINE_TYPE(type, tag)");                                                        \
-        static constexpr auto tag{tag_argument};                                                             \
-        static_assert(                                                                                       \
-            ::cbor::detail::is_a_tag_argument(tag),                                                          \
-            "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "   \
-            "negative");                                                                                     \
-        __VA_OPT__(static constexpr ::std::tuple elements{                                                   \
-            CBOR_FOR_EACH(CBOR_POINTER_TO_THE_MEMBER, type, __VA_ARGS__)};                                   \
-                   CBOR_NAMES_AND_TAGS_OF_THE_ENTRIES(type, __VA_ARGS__))                                    \
-    }
+    CBOR_DETAIL_LIST_OF_THE_MEMBERS(CBOR_DEFINE_TYPE_ELEMENTS, elements, type, tag_argument, __VA_ARGS__)
 
 namespace cbor::detail
 {
@@ -208,13 +204,6 @@ template <class Pointers, std::size_t... I>
 constexpr bool each_pointer_stands_once(const Pointers &pointers, std::index_sequence<I...>) noexcept
 {
     return (no_later_pointer_is_the_same<I>(pointers, std::index_sequence<I...>{}) && ...);
-}
-
-template <class Names> constexpr bool each_name_stands_once(const Names &names)
-{
-    std::vector<std::string_view> sorted(std::from_range, names);
-    std::ranges::sort(sorted);
-    return std::ranges::adjacent_find(sorted) == sorted.end();
 }
 
 #if defined(__cpp_impl_reflection)
@@ -290,7 +279,7 @@ template <lists_its_members T> struct description_of {
     static_assert(no_described_member_is_const(pointers),
                   "cbor: a cbor::describe_members names no const member: decode fills each member");
     static_assert(each_pointer_stands_once(pointers, std::make_index_sequence<count>{}) &&
-                      each_name_stands_once(names),
+                      each_stands_once(names | std::views::transform(cast_to<std::string_view>)),
                   "cbor: a cbor::describe_members names each member once");
 #if defined(__cpp_impl_reflection)
     static_assert(
@@ -316,26 +305,23 @@ template <class T> consteval std::vector<std::meta::info> list_the_public_member
 template <class T>
 inline constexpr auto public_members_of = std::define_static_array(list_the_public_members<T>());
 
-template <class T> constexpr std::size_t count_the_members() noexcept
+template <class T, std::size_t... I>
+constexpr std::array<std::string_view, sizeof...(I)>
+names_of_the_members_at(std::index_sequence<I...>) noexcept
 {
-    if constexpr (has_a_description<T>)
-        static_assert(checked_description_of<T>::holds);
-    if constexpr (lists_its_members<T>)
-        return description_of<T>::count;
-    else
-        return public_members_of<T>.size();
+    return {
+        std::string_view{std::define_static_string(std::meta::identifier_of(public_members_of<T>[I]))}...};
 }
-
-template <class T> inline constexpr std::size_t count_of_members = count_the_members<T>();
 
 template <std::size_t I, class T> struct member_type {
     using type = typename[:std::meta::type_of(public_members_of<T>[I]):];
 };
-template <std::size_t I, lists_its_members T> struct member_type<I, T> {
-    using type = type_of_described_member<I, T>;
-};
 
 #else
+
+template <std::size_t I, class T> struct member_type : boost::pfr::tuple_element<I, T> {};
+
+#endif
 
 template <class T> constexpr std::size_t count_the_members() noexcept
 {
@@ -344,17 +330,18 @@ template <class T> constexpr std::size_t count_the_members() noexcept
     if constexpr (lists_its_members<T>)
         return description_of<T>::count;
     else
+#if defined(__cpp_impl_reflection)
+        return public_members_of<T>.size();
+#else
         return boost::pfr::tuple_size_v<T>;
+#endif
 }
 
 template <class T> inline constexpr std::size_t count_of_members = count_the_members<T>();
 
-template <std::size_t I, class T> struct member_type : boost::pfr::tuple_element<I, T> {};
 template <std::size_t I, lists_its_members T> struct member_type<I, T> {
     using type = type_of_described_member<I, T>;
 };
-
-#endif
 
 template <class First, class Second>
 inline constexpr std::size_t count_of_members<std::pair<First, Second>> = 2;
@@ -394,39 +381,19 @@ template <std::size_t I, class T> constexpr auto &member(T &value) noexcept
 #endif
 }
 
+template <class T> constexpr std::array<std::string_view, count_of_members<T>> names_of_members() noexcept
+{
+    if constexpr (lists_its_members<T>) {
+        std::array<std::string_view, count_of_members<T>> names{};
+        std::ranges::copy(description_of<T>::names, names.begin());
+        return names;
+    } else
 #if defined(__cpp_impl_reflection)
-
-template <class T, std::size_t... I>
-constexpr std::array<std::string_view, sizeof...(I)>
-names_of_the_members_at(std::index_sequence<I...>) noexcept
-{
-    return {
-        std::string_view{std::define_static_string(std::meta::identifier_of(public_members_of<T>[I]))}...};
-}
-
-template <class T> constexpr std::array<std::string_view, count_of_members<T>> names_of_members() noexcept
-{
-    if constexpr (lists_its_members<T>) {
-        std::array<std::string_view, count_of_members<T>> names{};
-        std::ranges::copy(description_of<T>::names, names.begin());
-        return names;
-    } else
         return names_of_the_members_at<T>(std::make_index_sequence<count_of_members<T>>{});
-}
-
 #else
-
-template <class T> constexpr std::array<std::string_view, count_of_members<T>> names_of_members() noexcept
-{
-    if constexpr (lists_its_members<T>) {
-        std::array<std::string_view, count_of_members<T>> names{};
-        std::ranges::copy(description_of<T>::names, names.begin());
-        return names;
-    } else
         return boost::pfr::names_as_array<T>();
-}
-
 #endif
+}
 
 template <structure T> consteval tag_of_the_type tag_of_the_struct() noexcept
 {
