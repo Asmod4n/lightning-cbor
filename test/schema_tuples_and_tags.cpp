@@ -28,20 +28,21 @@ TEST_CASE("a pair where a tuple of three stands is refused by the checked mode")
 
 // A path into a std::tuple passes the elements before its index and reads none of their content. The last
 // element stands behind an element of each kind of dynamic size: an array of texts, a full and an empty
-// optional, a variant, a map with texts, a struct with texts, an array of arrays and a std::array of texts.
-// A std::map is no constant expression at C++23, so this runs as a test.
+// optional, a variant, a map with texts, a struct with texts, an array of arrays, a std::array of texts and a
+// tuple with a text. A std::map is no constant expression at C++23, so this runs as a test.
 TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
 {
     std::vector<std::byte> encoded, with_empty_containers;
     cbor::schema::encode(encoded,
                          holds_a_tuple_with_every_kind{{{"a", "bc"}, "full", {}, std::string{"chosen"}, {{"k", 1}, {"l", 2}},
-                                                        {"x", "yz"}, {{1, 2}, {}, {3}}, {"p", "q"}, 4660},
+                                                        {"x", "yz"}, {{1, 2}, {}, {3}}, {"p", "q"}, {"inner", 5}, 4660},
                                                        9});
-    cbor::schema::encode(with_empty_containers, holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
+    cbor::schema::encode(with_empty_containers,
+                         holds_a_tuple_with_every_kind{{{}, {}, {}, {}, {}, {}, {}, {}, {}, 22136}, 9});
     std::uint16_t last = 0, last_trusted = 0, last_behind_empty = 0;
-    auto r1 = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(encoded, last);
+    auto r1 = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(encoded, last);
     auto r2 = cbor::schema::unverified_at_path<"$.all[-1]", holds_a_tuple_with_every_kind>(encoded, last_trusted);
-    auto r3 = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(with_empty_containers, last_behind_empty);
+    auto r3 = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(with_empty_containers, last_behind_empty);
     CHECK(r1);
     CHECK(r2);
     CHECK(r3);
@@ -52,7 +53,7 @@ TEST_CASE("a path into a tuple passes an element of each kind of dynamic size")
     // Every cut of the bytes before the last element must end the read with no read outside of them.
     for (std::size_t kept = 0; kept + 4 < encoded.size(); ++kept) {
         std::uint16_t cut = 7;
-        auto r = cbor::schema::at_path<"$.all[8]", holds_a_tuple_with_every_kind>(std::span{encoded}.first(kept), cut);
+        auto r = cbor::schema::at_path<"$.all[9]", holds_a_tuple_with_every_kind>(std::span{encoded}.first(kept), cut);
         CHECK_FALSE(r);
         CHECK(cut == 0);
     }

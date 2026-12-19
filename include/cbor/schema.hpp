@@ -2607,7 +2607,7 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
             return {};
         return next;
     } else if constexpr (tuple_in_order<T>) {
-        cursor<B> next = split_at(std::move(at), size_of_the_head_of_a_tuple<T>).rest;
+        cursor<B> next = split_at(std::move(at), size_of_the_head_of_a_tuple<T>).rest();
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             ((next = skip_schema<type_of_member<I, T>>(std::move(next))), ...);
         }(std::make_index_sequence<count_of_members<T>>{});

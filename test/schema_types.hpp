@@ -697,7 +697,8 @@ namespace
 struct holds_a_tuple_with_every_kind {
     std::tuple<std::vector<std::string>, std::optional<std::string>, std::optional<std::string>,
                std::variant<std::uint8_t, std::string>, std::map<std::string, std::uint8_t>, two_texts,
-               std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>, std::uint16_t>
+               std::vector<std::vector<std::uint16_t>>, std::array<std::string, 2>,
+               std::tuple<std::string, std::uint8_t>, std::uint16_t>
         all;
     std::uint8_t after;
 };
