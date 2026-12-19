@@ -26,6 +26,6 @@ inline constexpr std::uint8_t tail_octet = 0b1000'0000;
 inline constexpr std::uint8_t bits_of_a_tail_octet = 0b0011'1111;
 inline constexpr unsigned count_of_bits_of_a_tail_octet = 6;
 
-}
+} // namespace cbor::detail::rfc3629
 
 #endif

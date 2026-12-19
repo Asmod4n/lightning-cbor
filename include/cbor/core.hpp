@@ -14,11 +14,12 @@
 #if __has_include(<stdfloat>)
 #include <stdfloat>
 #endif
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <chrono>
+#include <exception>
 #include <limits>
 #include <list>
 #include <map>
@@ -26,7 +27,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <exception>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -40,7 +40,7 @@
 
 #if defined(WITH_UTF8CHECKS)
 #include <simdutf.h>
-#if SIMDUTF_FEATURE_UTF16 || SIMDUTF_FEATURE_UTF32 || SIMDUTF_FEATURE_LATIN1 || SIMDUTF_FEATURE_BASE64 ||                \
+#if SIMDUTF_FEATURE_UTF16 || SIMDUTF_FEATURE_UTF32 || SIMDUTF_FEATURE_LATIN1 || SIMDUTF_FEATURE_BASE64 ||    \
     SIMDUTF_FEATURE_DETECT_ENCODING
 #error "cbor: build simdutf with SIMDUTF_FEATURE_UTF8 as its only feature"
 #endif
@@ -71,16 +71,17 @@
 namespace cbor
 {
 
-/// The tag number of a struct, a class or an enumeration, and for a class that is no aggregate the members that
-/// go to the wire. `CBOR_DEFINE_TYPE` and `CBOR_DEFINE_TYPE_MEMBERS` write a specialisation. By hand: `template <> struct cbor::describe_members<person>
-/// { static constexpr std::uint64_t tag{1500}; static constexpr std::tuple pointers{&person::id,
-/// &person::name}; static constexpr std::array<std::string_view, 2> names{"id", "name"}; };`. An aggregate needs
-/// the tag number only, and the library finds its members. A partial specialisation describes every instance of
-/// a class template. `pointers` names public data members of the class itself; none is const, a reference, a
-/// bit-field or a member of an anonymous union. A member that the description leaves out is not read and not
-/// written; in an object that the library makes, it has the value that the default constructor gives it. The
-/// description stands in the header of the class, before the first use of the class with the library: a
-/// description that only some translation units see is a fault that no compiler reports.
+/// The tag number of a struct, a class or an enumeration, and for a class that is no aggregate the members
+/// that go to the wire. `CBOR_DEFINE_TYPE` and `CBOR_DEFINE_TYPE_MEMBERS` write a specialisation. By hand:
+/// `template <> struct cbor::describe_members<person> { static constexpr std::uint64_t tag{1500}; static
+/// constexpr std::tuple pointers{&person::id, &person::name}; static constexpr std::array<std::string_view,
+/// 2> names{"id", "name"}; };`. An aggregate needs the tag number only, and the library finds its members. A
+/// partial specialisation describes every instance of a class template. `pointers` names public data members
+/// of the class itself; none is const, a reference, a bit-field or a member of an anonymous union. A member
+/// that the description leaves out is not read and not written; in an object that the library makes, it has
+/// the value that the default constructor gives it. The description stands in the header of the class, before
+/// the first use of the class with the library: a description that only some translation units see is a fault
+/// that no compiler reports.
 template <class T> struct describe_members {
     using is_the_primary_template = void;
 };
@@ -100,17 +101,18 @@ struct undefined_t {
 /// The one value of `cbor::undefined_t`, as `std::nullopt` is the one value of `std::nullopt_t`.
 inline constexpr undefined_t undefined{};
 
-/// A tag that may be absent (QCBOR: OPTIONAL_TAG). The tag `number` is written before the item; the item is read
-/// behind that tag and with no tag. `CBOR_DEFINE_TYPE`, `CBOR_DEFINE_TYPE_MEMBERS` and `cbor::tagged_item` take it
-/// where they take a tag number. `cbor::schema` writes the tag and reads only an item behind it.
+/// A tag that may be absent (QCBOR: OPTIONAL_TAG). The tag `number` is written before the item; the item is
+/// read behind that tag and with no tag. `CBOR_DEFINE_TYPE`, `CBOR_DEFINE_TYPE_MEMBERS` and
+/// `cbor::tagged_item` take it where they take a tag number. `cbor::schema` writes the tag and reads only an
+/// item behind it.
 struct optional_tag {
     std::uint64_t number;
     constexpr bool operator==(const optional_tag &) const = default;
 };
 
 /// No tag (QCBOR: NOT_A_TAG). Nothing is written before the item, and an item behind a tag is not read.
-/// `CBOR_DEFINE_TYPE_MEMBERS` takes it where it takes a tag number: a class that lists its members is then a map
-/// with no tag. `cbor::schema` does not take it.
+/// `CBOR_DEFINE_TYPE_MEMBERS` takes it where it takes a tag number: a class that lists its members is then a
+/// map with no tag. `cbor::schema` does not take it.
 struct untagged_t {
     constexpr bool operator==(const untagged_t &) const = default;
 };
@@ -122,18 +124,20 @@ namespace detail
 {
 constexpr bool is_an_unassigned_simple_value(std::uint8_t number) noexcept
 {
-    return number < rfc8949::information_of_false || number >= rfc8949::least_simple_value_in_a_following_byte;
+    return number < rfc8949::information_of_false ||
+           number >= rfc8949::least_simple_value_in_a_following_byte;
 }
-}
+} // namespace detail
 
 /// A simple value that RFC 8949, section 3.3, leaves unassigned: a number from 0 to 19 or from 32 to 255. The
-/// numbers 20 to 23 are false, true, null and undefined, which `bool`, `std::nullptr_t` and `cbor::undefined_t`
-/// take; 24 to 31 are reserved. The constructor throws `std::invalid_argument` for a number from 20 to 31, so a
-/// constant of such a number does not compile; it takes a `std::uint8_t` and no other type. A new
-/// `cbor::simple_value` holds 0. `cbor::structs` and `cbor::structs::at_path` read and write it; `cbor::schema` does not
-/// take it, because its size depends on its number.
-class simple_value {
-public:
+/// numbers 20 to 23 are false, true, null and undefined, which `bool`, `std::nullptr_t` and
+/// `cbor::undefined_t` take; 24 to 31 are reserved. The constructor throws `std::invalid_argument` for a
+/// number from 20 to 31, so a constant of such a number does not compile; it takes a `std::uint8_t` and no
+/// other type. A new `cbor::simple_value` holds 0. `cbor::structs` and `cbor::structs::at_path` read and
+/// write it; `cbor::schema` does not take it, because its size depends on its number.
+class simple_value
+{
+  public:
     constexpr simple_value() noexcept = default;
     constexpr explicit simple_value(std::same_as<std::uint8_t> auto number) : number_{number}
     {
@@ -143,10 +147,9 @@ public:
     constexpr std::uint8_t number() const noexcept { return number_; }
     constexpr bool operator==(const simple_value &) const = default;
 
-private:
+  private:
     std::uint8_t number_ = 0;
 };
-
 
 namespace detail
 {
@@ -155,17 +158,30 @@ using rfc8949::major_type;
 
 inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
 
-// The numbers that a struct, a class and a cbor::tagged_item do not take: the tags that a type of the standard
-// library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed arrays
-// 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
+// The numbers that a struct, a class and a cbor::tagged_item do not take: the tags that a type of the
+// standard library owns in this library or will own (0, 1, 2, 3, 24, 100, 258, 1001, 1002, 1004 and the typed
+// arrays 64 to 87), the tags of shared values 28 and 29, tag 55799, which has no meaning for a value, and the
 // numbers that the IANA registry calls always invalid.
 constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 {
-    constexpr std::array<std::uint64_t, 18> taken{0,    1,    2,    3,     24,    28,         29,
-                                                  100,  258,  1001, 1002,  1004,  21334,      tag_of_self_described_cbor,
+    constexpr std::array<std::uint64_t, 18> taken{0,
+                                                  1,
+                                                  2,
+                                                  3,
+                                                  24,
+                                                  28,
+                                                  29,
+                                                  100,
+                                                  258,
+                                                  1001,
+                                                  1002,
+                                                  1004,
+                                                  21334,
+                                                  tag_of_self_described_cbor,
                                                   std::numeric_limits<std::uint16_t>::max(),
                                                   std::numeric_limits<std::uint32_t>::max(),
-                                                  std::numeric_limits<std::uint64_t>::max(), 76};
+                                                  std::numeric_limits<std::uint64_t>::max(),
+                                                  76};
     constexpr std::uint64_t first_of_the_typed_arrays = 64;
     constexpr std::uint64_t last_of_the_typed_arrays = 87;
     return !std::ranges::contains(taken, number) &&
@@ -182,8 +198,8 @@ struct tag_of_the_type {
 };
 
 template <class A>
-concept kind_of_tag_argument = (std::integral<A> && !std::same_as<A, bool>) || std::same_as<A, cbor::optional_tag> ||
-                               std::same_as<A, cbor::untagged_t>;
+concept kind_of_tag_argument = (std::integral<A> && !std::same_as<A, bool>) ||
+                               std::same_as<A, cbor::optional_tag> || std::same_as<A, cbor::untagged_t>;
 
 // The one check of a tag argument: a number of 0 or more that the user may take, an optional tag of such a
 // number, or no tag.
@@ -194,7 +210,8 @@ template <class A> constexpr bool is_a_tag_argument(const A &argument) noexcept
     else if constexpr (std::same_as<A, cbor::untagged_t>)
         return true;
     else if constexpr (kind_of_tag_argument<A>)
-        return std::in_range<std::uint64_t>(argument) && is_a_tag_for_the_user(static_cast<std::uint64_t>(argument));
+        return std::in_range<std::uint64_t>(argument) &&
+               is_a_tag_for_the_user(static_cast<std::uint64_t>(argument));
     else
         return false;
 }
@@ -215,17 +232,18 @@ template <kind_of_tag_argument A> consteval tag_of_the_type tag_of(const A &argu
         return {static_cast<std::uint64_t>(argument), tag_requirement::tag};
 }
 
-}
+} // namespace detail
 
 template <class T, detail::tag_of_the_type Tag>
-    requires(Tag.requirement != detail::tag_requirement::not_a_tag && detail::is_a_tag_for_the_user(Tag.number))
+    requires(Tag.requirement != detail::tag_requirement::not_a_tag &&
+             detail::is_a_tag_for_the_user(Tag.number))
 struct basic_tagged_item;
 
 /// A tagged data item (RFC 8949, section 3.4): the content `T` and the tag `Tag`, in the order of
-/// `std::array<T, N>`, for content that is no struct. `Tag` is a tag number or a `cbor::optional_tag`. A struct
-/// names its tag itself. A negative number, a number that a type of the standard library owns, a number that the
-/// registry of tags forbids and `cbor::untagged` do not compile. One number gives one type, whatever the type of
-/// the integer that names it.
+/// `std::array<T, N>`, for content that is no struct. `Tag` is a tag number or a `cbor::optional_tag`. A
+/// struct names its tag itself. A negative number, a number that a type of the standard library owns, a
+/// number that the registry of tags forbids and `cbor::untagged` do not compile. One number gives one type,
+/// whatever the type of the integer that names it.
 template <class T, auto Tag>
     requires(detail::is_a_tag_of_an_item(Tag))
 using tagged_item = basic_tagged_item<T, detail::tag_of(Tag)>;
@@ -234,13 +252,15 @@ namespace detail
 {
 
 template <class T> inline constexpr bool is_a_tagged_item = false;
-template <class T, tag_of_the_type Tag> inline constexpr bool is_a_tagged_item<basic_tagged_item<T, Tag>> = true;
+template <class T, tag_of_the_type Tag>
+inline constexpr bool is_a_tagged_item<basic_tagged_item<T, Tag>> = true;
 
 #if defined(__SIZEOF_INT128__)
 __extension__ typedef __int128 signed_integer_of_128_bits;
 __extension__ typedef unsigned __int128 unsigned_integer_of_128_bits;
 template <class T>
-concept integer_of_128_bits = std::same_as<T, signed_integer_of_128_bits> || std::same_as<T, unsigned_integer_of_128_bits>;
+concept integer_of_128_bits =
+    std::same_as<T, signed_integer_of_128_bits> || std::same_as<T, unsigned_integer_of_128_bits>;
 #else
 template <class T>
 concept integer_of_128_bits = false;
@@ -248,7 +268,7 @@ concept integer_of_128_bits = false;
 
 struct fills_a_bignum;
 
-}
+} // namespace detail
 
 #if defined(__SIZEOF_INT128__)
 /// A number from 0 that fits 128 bits, as `cbor::bignum` holds it.
@@ -258,9 +278,9 @@ using unsigned_bignum = detail::unsigned_integer_of_128_bits;
 using negative_bignum = detail::signed_integer_of_128_bits;
 
 /// A bignum that fits no integer of 128 bits, with all that a library for larger integers needs (RFC 8949,
-/// section 3.4.3). `bytes` views the unsigned integer n in network byte order as it stands in the decoded bytes.
-/// Where `is_negative` is false the value is n; where it is true the value is -1 - n. As every view, it is read
-/// only from bytes that outlive it: `cbor::owning` keeps the bytes with the value.
+/// section 3.4.3). `bytes` views the unsigned integer n in network byte order as it stands in the decoded
+/// bytes. Where `is_negative` is false the value is n; where it is true the value is -1 - n. As every view,
+/// it is read only from bytes that outlive it: `cbor::owning` keeps the bytes with the value.
 struct bignum_content {
     bool is_negative = false;
     std::span<const std::byte> bytes;
@@ -270,12 +290,13 @@ struct bignum_content {
     }
 };
 
-/// A number of any size, as `decode` gives it. A new `cbor::bignum` is empty. `decode` takes a basic integer and
-/// a bignum (RFC 8949, section 3.4.3) and fills `cbor::unsigned_bignum` for a value from 0 that fits 128 bits,
-/// `cbor::negative_bignum` for a negative value that fits, and `cbor::bignum_content` for every other value.
-/// `value()` gives what it holds as a `std::variant`, to read with `std::holds_alternative`, `std::get_if` and
-/// `std::visit`; `std::monostate` says that it is empty. Only `decode` fills it: a program cannot set it, and
-/// `encode` does not take it. A program writes a large number through an integer of 128 bits.
+/// A number of any size, as `decode` gives it. A new `cbor::bignum` is empty. `decode` takes a basic integer
+/// and a bignum (RFC 8949, section 3.4.3) and fills `cbor::unsigned_bignum` for a value from 0 that fits 128
+/// bits, `cbor::negative_bignum` for a negative value that fits, and `cbor::bignum_content` for every other
+/// value. `value()` gives what it holds as a `std::variant`, to read with `std::holds_alternative`,
+/// `std::get_if` and `std::visit`; `std::monostate` says that it is empty. Only `decode` fills it: a program
+/// cannot set it, and `encode` does not take it. A program writes a large number through an integer of 128
+/// bits.
 class bignum
 {
   public:
@@ -315,10 +336,9 @@ template <class T>
 concept big_integer_of_a_library = is_a_big_integer_of_a_library<T>;
 
 template <class T>
-concept unsigned_integer =
-    std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
-    !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> && !std::same_as<T, char16_t> &&
-    !std::same_as<T, char32_t>;
+concept unsigned_integer = std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> &&
+                           !std::same_as<T, char> && !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
+                           !std::same_as<T, char16_t> && !std::same_as<T, char32_t>;
 
 template <class T>
 concept character = std::same_as<T, char8_t> || std::same_as<T, char16_t> || std::same_as<T, char32_t>;
@@ -370,8 +390,8 @@ template <class T>
 concept floating_point = std::same_as<T, float> || std::same_as<T, double>;
 
 template <class T>
-concept scalar =
-    unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> || simple<T> || floating_point<T>;
+concept scalar = unsigned_integer<T> || signed_integer<T> || boolean<T> || null<T> || undefined<T> ||
+                 simple<T> || floating_point<T>;
 
 template <class E>
 concept element_of_a_typed_array = unsigned_integer<E> || signed_integer<E> || floating_point<E>
@@ -390,7 +410,8 @@ inline constexpr unsigned place_of_the_field_e = 2;
 template <element_of_a_typed_array E>
 inline constexpr unsigned shift_of_a_typed_array = unsigned{std::countr_zero(sizeof(E))};
 
-template <element_of_a_typed_array E> constexpr bool the_bytes_hold_whole_elements(std::uint64_t count_of_bytes) noexcept
+template <element_of_a_typed_array E>
+constexpr bool the_bytes_hold_whole_elements(std::uint64_t count_of_bytes) noexcept
 {
     return count_of_bytes % sizeof(E) == 0;
 }
@@ -406,18 +427,15 @@ template <element_of_a_typed_array E> constexpr std::uint8_t tag_of_a_typed_arra
                                      (s << place_of_the_field_s) | (e << place_of_the_field_e) | ll);
 }
 
-template <class E> struct bits_of : std::make_unsigned<E> {
-};
-template <> struct bits_of<float> : std::type_identity<std::uint32_t> {
-};
-template <> struct bits_of<double> : std::type_identity<std::uint64_t> {
-};
+template <class E> struct bits_of : std::make_unsigned<E> {};
+template <> struct bits_of<float> : std::type_identity<std::uint32_t> {};
+template <> struct bits_of<double> : std::type_identity<std::uint64_t> {};
 #if defined(__STDCPP_FLOAT16_T__)
-template <> struct bits_of<std::float16_t> : std::type_identity<std::uint16_t> {
-};
+template <> struct bits_of<std::float16_t> : std::type_identity<std::uint16_t> {};
 #endif
 
-template <element_of_a_typed_array E> constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
+template <element_of_a_typed_array E>
+constexpr std::array<std::byte, sizeof(E)> little_endian_bytes_of(E value) noexcept
 {
     using bits = typename bits_of<E>::type;
     bits native{};
@@ -425,11 +443,12 @@ template <element_of_a_typed_array E> constexpr std::array<std::byte, sizeof(E)>
         native = std::bit_cast<bits>(value);
     else
         native = static_cast<bits>(value);
-    return std::bit_cast<std::array<std::byte, sizeof(E)>>(std::endian::native == std::endian::little ? native
-                                                                                                       : std::byteswap(native));
+    return std::bit_cast<std::array<std::byte, sizeof(E)>>(
+        std::endian::native == std::endian::little ? native : std::byteswap(native));
 }
 
-template <element_of_a_typed_array E, byte B> constexpr E from_little_endian(std::span<const B, sizeof(E)> bytes) noexcept
+template <element_of_a_typed_array E, byte B>
+constexpr E from_little_endian(std::span<const B, sizeof(E)> bytes) noexcept
 {
     using bits = typename bits_of<E>::type;
     std::array<B, sizeof(E)> copied{};
@@ -442,18 +461,20 @@ template <element_of_a_typed_array E, byte B> constexpr E from_little_endian(std
         return static_cast<E>(native);
 }
 
+template <class T>
+concept enumeration_with_a_fixed_underlying_type =
+    std::is_enum_v<T> && requires { T{0}; } && !std::same_as<T, std::byte>;
 
 template <class T>
-concept enumeration_with_a_fixed_underlying_type = std::is_enum_v<T> && requires { T{0}; } && !std::same_as<T, std::byte>;
-
-template <class T>
-concept enumeration = enumeration_with_a_fixed_underlying_type<T> &&
-                      (unsigned_integer<std::underlying_type_t<T>> || signed_integer<std::underlying_type_t<T>>);
+concept enumeration =
+    enumeration_with_a_fixed_underlying_type<T> &&
+    (unsigned_integer<std::underlying_type_t<T>> || signed_integer<std::underlying_type_t<T>>);
 
 // A type of the standard library that owns a tag: a point in time in whole seconds (tag 1, RFC 8949 section
 // 3.4.2) and a calendar date (tag 100, RFC 8943).
 template <class T>
-concept tagged_standard_type = std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
+concept tagged_standard_type =
+    std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
 
 inline constexpr std::uint64_t tag_of_an_epoch_based_time = 1;
 inline constexpr std::uint64_t tag_of_the_days_since_the_epoch = 100;
@@ -461,15 +482,20 @@ template <tagged_standard_type T>
 inline constexpr std::uint64_t tag_of_the_standard_type =
     std::same_as<T, std::chrono::sys_seconds> ? tag_of_an_epoch_based_time : tag_of_the_days_since_the_epoch;
 
-static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >= std::numeric_limits<std::int64_t>::digits);
+static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >=
+              std::numeric_limits<std::int64_t>::digits);
 
 // The durations that an extended time and a duration of RFC 9581 hold in this library.
 template <class D>
-concept duration_of_rfc9581 = std::same_as<D, std::chrono::seconds> || std::same_as<D, std::chrono::milliseconds> ||
-                              std::same_as<D, std::chrono::microseconds> || std::same_as<D, std::chrono::nanoseconds>;
-static_assert(std::numeric_limits<std::chrono::nanoseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits &&
-              std::numeric_limits<std::chrono::microseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits &&
-              std::numeric_limits<std::chrono::milliseconds::rep>::digits == std::numeric_limits<std::int64_t>::digits);
+concept duration_of_rfc9581 =
+    std::same_as<D, std::chrono::seconds> || std::same_as<D, std::chrono::milliseconds> ||
+    std::same_as<D, std::chrono::microseconds> || std::same_as<D, std::chrono::nanoseconds>;
+static_assert(std::numeric_limits<std::chrono::nanoseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::microseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::milliseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits);
 
 template <class T> inline constexpr bool is_an_extended_time = false;
 template <duration_of_rfc9581 D>
@@ -483,26 +509,28 @@ concept extended_time_or_duration = is_an_extended_time<T> || duration_of_rfc958
 inline constexpr std::uint64_t tag_of_an_extended_time = 1001;
 inline constexpr std::uint64_t tag_of_a_duration = 1002;
 template <extended_time_or_duration T>
-inline constexpr std::uint64_t tag_of_the_extended_type = is_an_extended_time<T> ? tag_of_an_extended_time : tag_of_a_duration;
+inline constexpr std::uint64_t tag_of_the_extended_type =
+    is_an_extended_time<T> ? tag_of_an_extended_time : tag_of_a_duration;
 
-template <class T> struct duration_of_the_extended_type : std::type_identity<T> {
-};
-template <class D> struct duration_of_the_extended_type<std::chrono::sys_time<D>> : std::type_identity<D> {
-};
+template <class T> struct duration_of_the_extended_type : std::type_identity<T> {};
+template <class D> struct duration_of_the_extended_type<std::chrono::sys_time<D>> : std::type_identity<D> {};
 
 // The counts of days that a std::chrono::year_month_day holds.
 inline constexpr std::int64_t least_days_of_a_date =
     std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
 inline constexpr std::int64_t greatest_days_of_a_date =
     std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
-static_assert(std::in_range<std::int32_t>(least_days_of_a_date) && std::in_range<std::int32_t>(greatest_days_of_a_date));
+static_assert(std::in_range<std::int32_t>(least_days_of_a_date) &&
+              std::in_range<std::int32_t>(greatest_days_of_a_date));
 static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
               std::in_range<std::chrono::days::rep>(greatest_days_of_a_date));
 
-inline constexpr const char *date_is_not_valid = "cbor: a std::chrono::year_month_day is no date of the calendar";
+inline constexpr const char *date_is_not_valid =
+    "cbor: a std::chrono::year_month_day is no date of the calendar";
 
 // The count of days of a date that is ok lies inside an int32; the clamp gives the type its check.
-template <std::size_t N> constexpr bool no_two_numbers_are_equal(std::array<std::uint64_t, N> numbers) noexcept
+template <std::size_t N>
+constexpr bool no_two_numbers_are_equal(std::array<std::uint64_t, N> numbers) noexcept
 {
     std::ranges::sort(numbers);
     return std::ranges::adjacent_find(numbers) == numbers.end();
@@ -530,7 +558,8 @@ template <class E, std::size_t N> inline constexpr bool is_a_std_array<std::arra
 
 template <class T> inline constexpr bool is_a_set = false;
 template <class K, class C, class A> inline constexpr bool is_a_set<std::set<K, C, A>> = true;
-template <class K, class H, class E, class A> inline constexpr bool is_a_set<std::unordered_set<K, H, E, A>> = true;
+template <class K, class H, class E, class A>
+inline constexpr bool is_a_set<std::unordered_set<K, H, E, A>> = true;
 
 template <class T> struct is_a_data_item;
 
@@ -543,13 +572,15 @@ template <class T>
 concept array = is_a_vector<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
 
 template <class T>
-concept deque_or_list = is_a_deque_or_a_list<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
+concept deque_or_list =
+    is_a_deque_or_a_list<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
 
 template <class T>
 concept std_array = is_a_std_array<T> && item_that_is_no_number_and_no_byte<std::ranges::range_value_t<T>>;
 
 template <class T>
-concept byte_string_of_fixed_size = is_a_std_array<T> && std::same_as<std::ranges::range_value_t<T>, std::byte>;
+concept byte_string_of_fixed_size =
+    is_a_std_array<T> && std::same_as<std::ranges::range_value_t<T>, std::byte>;
 
 template <class T>
 concept array_of_any_count = array<T> || deque_or_list<T>;
@@ -558,7 +589,8 @@ template <class T>
 concept array_of_items = array_of_any_count<T> || std_array<T>;
 
 template <class T> inline constexpr bool is_a_pair_or_a_tuple = false;
-template <class First, class Second> inline constexpr bool is_a_pair_or_a_tuple<std::pair<First, Second>> = true;
+template <class First, class Second>
+inline constexpr bool is_a_pair_or_a_tuple<std::pair<First, Second>> = true;
 template <class... Ts> inline constexpr bool is_a_pair_or_a_tuple<std::tuple<Ts...>> = true;
 
 // An element that is an object of its own: no reference, no const type, and not the type of std::ignore.
@@ -586,7 +618,8 @@ template <class T> inline constexpr bool is_an_optional<std::optional<T>> = true
 template <class T> inline constexpr bool is_an_item_or_null = false;
 template <class V>
 inline constexpr bool is_an_item_or_null<std::optional<V>> =
-    element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V> && is_a_data_item<V>::value;
+    element_that_a_tuple_owns<V> && !std::same_as<V, std::nullptr_t> && !is_an_optional<V> &&
+    is_a_data_item<V>::value;
 
 // A std::optional outside a struct: the item, or null where it is empty. A value type that is null itself, or
 // that is a std::optional, would give null two meanings.
@@ -595,26 +628,30 @@ concept optional_item = is_an_optional<T> && is_an_item_or_null<T>;
 
 // A std::pair or a std::tuple: an array of as many items as it has elements, each of its own type.
 template <class T>
-concept tuple_of_items = is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T> && each_element_is_a_data_item<T>;
+concept tuple_of_items =
+    is_a_pair_or_a_tuple<T> && owns_each_of_its_elements<T> && each_element_is_a_data_item<T>;
 
 inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class K>
 inline constexpr bool a_map_takes_the_key =
     !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K>;
-template <class... Ts> inline constexpr bool a_map_takes_the_key<std::variant<Ts...>> = (a_map_takes_the_key<Ts> && ...);
+template <class... Ts>
+inline constexpr bool a_map_takes_the_key<std::variant<Ts...>> = (a_map_takes_the_key<Ts> && ...);
 
 template <class K>
-inline constexpr bool a_set_takes_the_key = !std::floating_point<K> && !std::same_as<K, bool> && !integer_of_128_bits<K> &&
-                                            !is_the_bignum<K> && !big_integer_of_a_library<K> && !std::same_as<K, std::byte>;
-template <class... Ts> inline constexpr bool a_set_takes_the_key<std::variant<Ts...>> = (a_set_takes_the_key<Ts> && ...);
+inline constexpr bool a_set_takes_the_key =
+    !std::floating_point<K> && !std::same_as<K, bool> && !integer_of_128_bits<K> && !is_the_bignum<K> &&
+    !big_integer_of_a_library<K> && !std::same_as<K, std::byte>;
+template <class... Ts>
+inline constexpr bool a_set_takes_the_key<std::variant<Ts...>> = (a_set_takes_the_key<Ts> && ...);
 
 template <class T>
-concept set = is_a_set<T> && a_set_takes_the_key<typename T::key_type> && is_a_data_item<typename T::key_type>::value;
+concept set =
+    is_a_set<T> && a_set_takes_the_key<typename T::key_type> && is_a_data_item<typename T::key_type>::value;
 
 template <class T>
-concept map = a_map_takes_the_key<typename T::key_type> &&
-              requires(T &value, typename T::key_type key) {
+concept map = a_map_takes_the_key<typename T::key_type> && requires(T &value, typename T::key_type key) {
     typename T::mapped_type;
     requires is_a_data_item<typename T::key_type>::value && is_a_data_item<typename T::mapped_type>::value;
     { value.try_emplace(std::move(key)).second } -> std::convertible_to<bool>;
@@ -623,8 +660,8 @@ concept map = a_map_takes_the_key<typename T::key_type> &&
 };
 
 template <class T>
-concept has_a_description =
-    sizeof(cbor::describe_members<T>) != 0 && !requires { typename cbor::describe_members<T>::is_the_primary_template; };
+concept has_a_description = sizeof(cbor::describe_members<T>) != 0 &&
+                            !requires { typename cbor::describe_members<T>::is_the_primary_template; };
 
 // A description that lists the members of a struct as the elements of an array, in the listed order.
 template <class T>
@@ -637,18 +674,21 @@ concept lists_its_members =
 // The checks of the tag that a description names, for a class and for an enumeration.
 template <has_a_description T> consteval tag_of_the_type tag_of_the_description() noexcept
 {
-    static_assert(!requires { cbor::describe_members<T>::tag_number; },
-                  "cbor: a cbor::describe_members names its tag in the member tag, and has no member tag_number: "
-                  "static constexpr std::uint64_t tag{number};");
+    static_assert(
+        !requires { cbor::describe_members<T>::tag_number; },
+        "cbor: a cbor::describe_members names its tag in the member tag, and has no member tag_number: "
+        "static constexpr std::uint64_t tag{number};");
     constexpr bool names_a_tag = requires {
         requires kind_of_tag_argument<std::remove_const_t<decltype(cbor::describe_members<T>::tag)>>;
     };
-    static_assert(names_a_tag, "cbor: a cbor::describe_members names the tag number of the class: static constexpr "
-                               "std::uint64_t tag{number}, cbor::optional_tag tag{number} or cbor::untagged_t tag{};");
+    static_assert(names_a_tag,
+                  "cbor: a cbor::describe_members names the tag number of the class: static constexpr "
+                  "std::uint64_t tag{number}, cbor::optional_tag tag{number} or cbor::untagged_t tag{};");
     if constexpr (names_a_tag) {
-        static_assert(is_a_tag_argument(cbor::describe_members<T>::tag),
-                      "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "
-                      "negative");
+        static_assert(
+            is_a_tag_argument(cbor::describe_members<T>::tag),
+            "cbor: this tag belongs to a type of the standard library, the registry forbids it, or it is "
+            "negative");
         return tag_of(cbor::describe_members<T>::tag);
     } else {
         return {0, tag_requirement::not_a_tag};
@@ -658,8 +698,11 @@ template <has_a_description T> consteval tag_of_the_type tag_of_the_description(
 template <class T> consteval tag_of_the_type tag_of_the_enumeration() noexcept
 {
     if constexpr (has_a_description<T>) {
-        static_assert(!requires { cbor::describe_members<T>::pointers; } && !requires { cbor::describe_members<T>::names; },
-                      "cbor: an enumeration has no members to list: CBOR_DEFINE_TYPE(type, tag) outside every namespace");
+        static_assert(
+            !requires { cbor::describe_members<T>::pointers; } &&
+                !requires { cbor::describe_members<T>::names; },
+            "cbor: an enumeration has no members to list: CBOR_DEFINE_TYPE(type, tag) outside every "
+            "namespace");
         return tag_of_the_description<T>();
     } else {
         return {0, tag_requirement::not_a_tag};
@@ -668,8 +711,8 @@ template <class T> consteval tag_of_the_type tag_of_the_enumeration() noexcept
 
 // An enumeration that CBOR_DEFINE_TYPE gives a tag: the tag and then the integer of its underlying type.
 template <class T>
-concept enumeration_that_names_a_tag =
-    enumeration<T> && has_a_description<T> && tag_of_the_enumeration<T>().requirement != tag_requirement::not_a_tag;
+concept enumeration_that_names_a_tag = enumeration<T> && has_a_description<T> &&
+                                       tag_of_the_enumeration<T>().requirement != tag_requirement::not_a_tag;
 
 // The types that CBOR_DEFINE_TYPE takes: an enumeration, and an aggregate that is no range and no tuple.
 template <class T>
@@ -678,8 +721,8 @@ concept enumeration_or_aggregate =
                        !requires { std::tuple_size<T>::value; } && !is_a_tagged_item<T> && !undefined<T>);
 
 template <class T>
-concept structure = std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
-                    !is_a_tagged_item<T> && !undefined<T>
+concept structure = std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) &&
+                    !std::ranges::range<T> && !is_a_tagged_item<T> && !undefined<T>
 #if defined(__SIZEOF_INT128__)
                     && !std::same_as<T, bignum_content>
 #endif
@@ -701,7 +744,8 @@ template <class T>
 concept std_array_of_numbers = is_a_std_array<T> && number_of_a_typed_array<std::ranges::range_value_t<T>>;
 
 template <class T>
-concept deque_or_list_of_numbers = is_a_deque_or_a_list<T> && number_of_a_typed_array<std::ranges::range_value_t<T>>;
+concept deque_or_list_of_numbers =
+    is_a_deque_or_a_list<T> && number_of_a_typed_array<std::ranges::range_value_t<T>>;
 
 template <class T> inline constexpr bool is_a_span_of_const = false;
 template <class E> inline constexpr bool is_a_span_of_const<std::span<const E>> = true;
@@ -719,26 +763,29 @@ template <class T>
 concept contiguous_numbers = vector_of_numbers<T> || std_array_of_numbers<T> || span_of_numbers<T>;
 
 template <class T>
-concept typed_array_that_is_read = vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
+concept typed_array_that_is_read =
+    vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item = scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> || optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
-                    tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
-                    integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> ||
-                    span_that_is_written<T>;
+concept data_item =
+    scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> ||
+    optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
+    tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
+    integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> || span_that_is_written<T>;
 
 template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
 
-}
+} // namespace detail
 
 /// The type that `cbor::tagged_item<T, Tag>` names, with its tag in one form.
 template <class T, detail::tag_of_the_type Tag>
-    requires(Tag.requirement != detail::tag_requirement::not_a_tag && detail::is_a_tag_for_the_user(Tag.number))
+    requires(Tag.requirement != detail::tag_requirement::not_a_tag &&
+             detail::is_a_tag_for_the_user(Tag.number))
 struct basic_tagged_item {
-    static_assert(!detail::structure<T>, "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
+    static_assert(!detail::structure<T>,
+                  "cbor: a struct names its own tag, and a cbor::tagged_item holds no struct");
     T content;
-    template <std::same_as<T> U>
-    constexpr bool operator==(const basic_tagged_item<U, Tag> &other) const
+    template <std::same_as<T> U> constexpr bool operator==(const basic_tagged_item<U, Tag> &other) const
     {
         return content == other.content;
     }
@@ -753,39 +800,34 @@ inline constexpr bool is_a_tagged_data_item<basic_tagged_item<T, Tag>> = data_it
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
 
-
-template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {
-};
-template <array_of_any_count T> struct views_in<T> : views_in<std::ranges::range_value_t<T>> {
-};
+template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {};
+template <array_of_any_count T> struct views_in<T> : views_in<std::ranges::range_value_t<T>> {};
 template <map T>
-struct views_in<T> : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
+struct views_in<T>
+    : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
 };
 
 #if defined(__SIZEOF_INT128__)
-template <> struct views_in<bignum> : std::true_type {
-};
+template <> struct views_in<bignum> : std::true_type {};
 #endif
-template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {
-};
-template <class... Ts> struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
-};
-template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {
-};
-template <class T, tag_of_the_type Tag> struct views_in<basic_tagged_item<T, Tag>> : views_in<T> {
-};
-template <class K, class H, class E, class A> struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {
-};
+template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {};
+template <class... Ts>
+struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {};
+template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {};
+template <class T, tag_of_the_type Tag> struct views_in<basic_tagged_item<T, Tag>> : views_in<T> {};
+template <class K, class H, class E, class A>
+struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {};
 template <class First, class Second>
-struct views_in<std::pair<First, Second>> : std::bool_constant<views_in<First>::value || views_in<Second>::value> {
-};
-template <class... Ts> struct views_in<std::tuple<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {
-};
+struct views_in<std::pair<First, Second>>
+    : std::bool_constant<views_in<First>::value || views_in<Second>::value> {};
+template <class... Ts>
+struct views_in<std::tuple<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {};
 
 template <class T> inline constexpr bool holds_a_view = views_in<T>::value;
 
 template <string T>
-inline constexpr major_type major_type_of = text_string<T> ? major_type::text_string : major_type::byte_string;
+inline constexpr major_type major_type_of =
+    text_string<T> ? major_type::text_string : major_type::byte_string;
 
 struct head {
     major_type major;
@@ -801,8 +843,8 @@ template <unsigned_integer T> constexpr bool takes(const head &found) noexcept
 inline constexpr std::uint64_t tag_of_an_unsigned_bignum = 2;
 inline constexpr std::uint64_t tag_of_a_negative_bignum = 3;
 
-// An integer of 128 bits takes a basic integer, which the preferred serialization writes for every value that fits
-// 64 bits, and a bignum (RFC 8949, section 3.4.3). The unsigned type takes no negative value.
+// An integer of 128 bits takes a basic integer, which the preferred serialization writes for every value that
+// fits 64 bits, and a bignum (RFC 8949, section 3.4.3). The unsigned type takes no negative value.
 constexpr bool is_the_tag_of_a_bignum(const head &found) noexcept
 {
     return found.major == major_type::tag &&
@@ -844,7 +886,8 @@ template <character T> constexpr bool takes(const head &found) noexcept
 template <boolean T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::simple_or_float &&
-           (found.information == rfc8949::information_of_false || found.information == rfc8949::information_of_true);
+           (found.information == rfc8949::information_of_false ||
+            found.information == rfc8949::information_of_true);
 }
 template <null T> constexpr bool takes(const head &found) noexcept
 {
@@ -852,7 +895,8 @@ template <null T> constexpr bool takes(const head &found) noexcept
 }
 template <undefined T> constexpr bool takes(const head &found) noexcept
 {
-    return found.major == major_type::simple_or_float && found.information == rfc8949::information_of_undefined;
+    return found.major == major_type::simple_or_float &&
+           found.information == rfc8949::information_of_undefined;
 }
 template <simple T> constexpr bool takes(const head &found) noexcept
 {
@@ -889,7 +933,8 @@ template <optional_item T> constexpr bool takes(const head &found) noexcept
 }
 template <set T> constexpr bool takes(const head &found) noexcept
 {
-    return found.major == major_type::array || (found.major == major_type::tag && found.argument == tag_of_a_set);
+    return found.major == major_type::array ||
+           (found.major == major_type::tag && found.argument == tag_of_a_set);
 }
 template <typed_array_that_is_read T> constexpr bool takes(const head &found) noexcept
 {
@@ -906,13 +951,17 @@ template <class T>
 constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::array &&
-           found.argument == std::tuple_size_v<std::remove_cvref_t<decltype(cbor::describe_members<T>::elements)>>;
+           found.argument ==
+               std::tuple_size_v<std::remove_cvref_t<decltype(cbor::describe_members<T>::elements)>>;
 }
 
 struct binary_format {
     unsigned bits_of_exponent;
     unsigned bits_of_significand;
-    constexpr std::uint64_t greatest_exponent() const noexcept { return (std::uint64_t{1} << bits_of_exponent) - 1; }
+    constexpr std::uint64_t greatest_exponent() const noexcept
+    {
+        return (std::uint64_t{1} << bits_of_exponent) - 1;
+    }
     constexpr std::uint64_t mask_of_significand() const noexcept
     {
         return (std::uint64_t{1} << bits_of_significand) - 1;
@@ -923,7 +972,8 @@ inline constexpr binary_format binary16{5, 10};
 inline constexpr binary_format binary32{8, 23};
 inline constexpr binary_format binary64{11, 52};
 
-constexpr std::uint64_t bits_in_a_wider_format(std::uint64_t bits, binary_format from, binary_format to) noexcept
+constexpr std::uint64_t bits_in_a_wider_format(std::uint64_t bits, binary_format from,
+                                               binary_format to) noexcept
 {
     const std::uint64_t sign = bits >> (from.bits_of_exponent + from.bits_of_significand);
     const std::uint64_t exponent = (bits >> from.bits_of_significand) & from.greatest_exponent();
@@ -939,8 +989,8 @@ constexpr std::uint64_t bits_in_a_wider_format(std::uint64_t bits, binary_format
     if (significand == 0)
         return wider_sign;
     const auto bits_of_uint64 = unsigned{std::numeric_limits<std::uint64_t>::digits};
-    const auto leading_zeros = static_cast<unsigned>(std::countl_zero(significand)) -
-                               (bits_of_uint64 - from.bits_of_significand);
+    const auto leading_zeros =
+        static_cast<unsigned>(std::countl_zero(significand)) - (bits_of_uint64 - from.bits_of_significand);
     const std::uint64_t normalized = (significand << (leading_zeros + 1)) & from.mask_of_significand();
     return wider_sign | ((to.bias() - from.bias() - leading_zeros) << to.bits_of_significand) |
            (normalized << more_bits_of_significand);
@@ -987,7 +1037,8 @@ template <byte To, byte From> constexpr std::span<const To> view_as(std::span<co
 
 inline constexpr const char *text_is_not_utf8 = "cbor: a text or a character is not UTF-8";
 inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
-inline constexpr const char *message_is_too_large = "cbor: the message holds more bytes than a std::uint32_t counts";
+inline constexpr const char *message_is_too_large =
+    "cbor: the message holds more bytes than a std::uint32_t counts";
 
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
 using std::saturating_add;
@@ -1004,7 +1055,8 @@ template <std::unsigned_integral T> constexpr T saturating_mul(T x, T y) noexcep
     T product{};
     return __builtin_mul_overflow(x, y, &product) ? std::numeric_limits<T>::max() : product;
 }
-template <std::unsigned_integral To, std::unsigned_integral From> constexpr To saturating_cast(From x) noexcept
+template <std::unsigned_integral To, std::unsigned_integral From>
+constexpr To saturating_cast(From x) noexcept
 {
     return std::in_range<To>(x) ? static_cast<To>(x) : std::numeric_limits<To>::max();
 }
@@ -1052,8 +1104,14 @@ template <byte B> class [[nodiscard]] CBOR_VIEW cursor
     constexpr cursor() noexcept = default;
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
-    constexpr bool starts_with(std::uint8_t first) const noexcept { return !bytes.empty() && to_uint8(bytes.front()) == first; }
-    constexpr bool reads_the_next_head(head &found) const noexcept { return bool{read_head(cursor{bytes}, found)}; }
+    constexpr bool starts_with(std::uint8_t first) const noexcept
+    {
+        return !bytes.empty() && to_uint8(bytes.front()) == first;
+    }
+    constexpr bool reads_the_next_head(head &found) const noexcept
+    {
+        return bool{read_head(cursor{bytes}, found)};
+    }
 };
 
 template <byte B> class CBOR_VIEW front_and_rest
@@ -1063,7 +1121,10 @@ template <byte B> class CBOR_VIEW front_and_rest
 
   public:
     constexpr front_and_rest() noexcept = default;
-    constexpr front_and_rest(std::span<const B> first, cursor<B> after) noexcept : first_bytes{first}, next{after} {}
+    constexpr front_and_rest(std::span<const B> first, cursor<B> after) noexcept
+        : first_bytes{first}, next{after}
+    {
+    }
     constexpr std::span<const B> front() const noexcept { return first_bytes; }
     constexpr cursor<B> rest() const noexcept { return next; }
 };
@@ -1099,7 +1160,8 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     if (!initial.rest()) [[unlikely]]
         return {};
     const std::uint8_t initial_byte = to_uint8(initial.front().front());
-    found.major = major_type{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
+    found.major =
+        major_type{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
     found.information = static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
     if (found.information < rfc8949::least_information_with_following_bytes) {
         found.argument = found.information;
@@ -1127,12 +1189,14 @@ template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &
     return next;
 }
 
-template <signed_integer T> constexpr bool the_head_gives_the_signed_integer(const head &found, T &value) noexcept
+template <signed_integer T>
+constexpr bool the_head_gives_the_signed_integer(const head &found, T &value) noexcept
 {
     if (!takes<T>(found) || !std::in_range<T>(found.argument)) [[unlikely]]
         return false;
-    value = found.major == major_type::negative_integer ? static_cast<T>(static_cast<std::int64_t>(~found.argument))
-                                                        : static_cast<T>(found.argument);
+    value = found.major == major_type::negative_integer
+                ? static_cast<T>(static_cast<std::int64_t>(~found.argument))
+                : static_cast<T>(found.argument);
     return true;
 }
 
@@ -1154,17 +1218,20 @@ template <byte B>
 constexpr unsigned_integer_of_128_bits
 number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits> bytes) noexcept
 {
-    const std::uint64_t upper = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template first<bytes_of_64_bits>()));
-    const std::uint64_t lower = std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template last<bytes_of_64_bits>()));
+    const std::uint64_t upper =
+        std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template first<bytes_of_64_bits>()));
+    const std::uint64_t lower =
+        std::byteswap(from_little_endian<std::uint64_t, B>(bytes.template last<bytes_of_64_bits>()));
     return (unsigned_integer_of_128_bits{upper} << bits_of_64_bits) | lower;
 }
 
-// The number n that the content of a bignum holds. `from_the_content` starts at the content and ends where the
-// input ends. Where 16 bytes stand there, they are loaded as one piece and the bytes behind the content are
-// shifted out. A content of more than 16 bytes is a number of 128 bits only when the bytes before its last 16
-// are zero.
+// The number n that the content of a bignum holds. `from_the_content` starts at the content and ends where
+// the input ends. Where 16 bytes stand there, they are loaded as one piece and the bytes behind the content
+// are shifted out. A content of more than 16 bytes is a number of 128 bits only when the bytes before its
+// last 16 are zero.
 template <byte B>
-constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> content, std::span<const B> from_the_content,
+constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> content,
+                                                          std::span<const B> from_the_content,
                                                           unsigned_integer_of_128_bits &number) noexcept
 {
     if (content.size() > bytes_of_128_bits) [[unlikely]] {
@@ -1181,24 +1248,28 @@ constexpr bool the_content_of_the_bignum_gives_the_number(std::span<const B> con
     const unsigned bits_behind_the_content =
         static_cast<unsigned>(bytes_of_128_bits - content.size()) * rfc8949::bits_of_a_byte;
     if (from_the_content.size() >= bytes_of_128_bits) [[likely]] {
-        number = number_of_16_bytes_in_network_byte_order(from_the_content.template first<bytes_of_128_bits>()) >>
-                 bits_behind_the_content;
+        number =
+            number_of_16_bytes_in_network_byte_order(from_the_content.template first<bytes_of_128_bits>()) >>
+            bits_behind_the_content;
         return true;
     }
     std::array<B, bytes_of_128_bits> at_the_end_of_16_bytes{};
     std::ranges::copy(content, std::span{at_the_end_of_16_bytes}.last(content.size()).begin());
-    number = number_of_16_bytes_in_network_byte_order(std::span<const B, bytes_of_128_bits>{at_the_end_of_16_bytes});
+    number = number_of_16_bytes_in_network_byte_order(
+        std::span<const B, bytes_of_128_bits>{at_the_end_of_16_bytes});
     return true;
 }
 
-// The value of the number n with its sign: n, or -1 - n, which is the bitwise not of n. The signed type holds it
-// when n is below 2^127.
+// The value of the number n with its sign: n, or -1 - n, which is the bitwise not of n. The signed type holds
+// it when n is below 2^127.
 template <integer_of_128_bits T>
-constexpr bool the_number_and_its_sign_give_the_value(unsigned_integer_of_128_bits number, bool is_negative, T &value) noexcept
+constexpr bool the_number_and_its_sign_give_the_value(unsigned_integer_of_128_bits number, bool is_negative,
+                                                      T &value) noexcept
 {
     if constexpr (std::same_as<T, signed_integer_of_128_bits>) {
-        constexpr unsigned_integer_of_128_bits two_to_the_power_127 = static_cast<unsigned_integer_of_128_bits>(1)
-                                                                      << (std::numeric_limits<unsigned char>::digits * bytes_of_128_bits - 1);
+        constexpr unsigned_integer_of_128_bits two_to_the_power_127 =
+            static_cast<unsigned_integer_of_128_bits>(1)
+            << (std::numeric_limits<unsigned char>::digits * bytes_of_128_bits - 1);
         if (number >= two_to_the_power_127) [[unlikely]]
             return false;
         value = static_cast<T>(is_negative ? ~number : number);
@@ -1216,8 +1287,8 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     if (found.major != major_type::tag) {
-        if (!the_number_and_its_sign_give_the_value(found.argument, found.major == major_type::negative_integer, value))
-            [[unlikely]]
+        if (!the_number_and_its_sign_give_the_value(
+                found.argument, found.major == major_type::negative_integer, value)) [[unlikely]]
             return {};
         return next;
     }
@@ -1230,7 +1301,8 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     front_and_rest<B> all_that_is_left = split_at(std::move(next), count_of_the_bytes_left);
     front_and_rest<B> content = split_at(start_at(all_that_is_left.front()), of_the_bytes.argument);
     unsigned_integer_of_128_bits number = 0;
-    if (!content.rest() || !the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number) ||
+    if (!content.rest() ||
+        !the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number) ||
         !the_number_and_its_sign_give_the_value(number, is_negative, value)) [[unlikely]]
         return {};
     return content.rest();
@@ -1262,7 +1334,8 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
     if (!content.rest()) [[unlikely]]
         return {};
     unsigned_bignum number = 0;
-    if (the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number)) [[likely]] {
+    if (the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number))
+        [[likely]] {
         negative_bignum negative = 0;
         if (!is_negative)
             fills_a_bignum::with(value, number);
@@ -1356,8 +1429,8 @@ constexpr bool narrow_with_no_loss(double wide, float &narrow) noexcept
             (binary32.greatest_exponent() << binary32.bits_of_significand) | (payload >> lost_bits)));
         return true;
     }
-    const bool is_infinite = wide == std::numeric_limits<double>::infinity() ||
-                             wide == -std::numeric_limits<double>::infinity();
+    const bool is_infinite =
+        wide == std::numeric_limits<double>::infinity() || wide == -std::numeric_limits<double>::infinity();
     const double greatest = std::numeric_limits<float>::max();
     if (!is_infinite && (wide > greatest || wide < -greatest))
         return false;
@@ -1391,8 +1464,10 @@ constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds)
     return static_cast<double>(seconds) == wide;
 }
 
-// Reads the content of tag 1 (RFC 8949, section 3.4.2): an integer, or a floating-point number with no fraction.
-template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &value) noexcept
+// Reads the content of tag 1 (RFC 8949, section 3.4.2): an integer, or a floating-point number with no
+// fraction.
+template <byte B>
+constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
@@ -1400,7 +1475,8 @@ template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chr
         return {};
     std::int64_t seconds{};
     if (takes<double>(found)) {
-        if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(found)), seconds)) [[unlikely]]
+        if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(found)), seconds))
+            [[unlikely]]
             return {};
     } else if (!the_head_gives_the_signed_integer(found, seconds)) [[unlikely]] {
         return {};
@@ -1410,20 +1486,23 @@ template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chr
 }
 
 // Reads the content of tag 100 (RFC 8943): the days since 1970-01-01, inside the dates that the type holds.
-template <byte B> constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_day &value) noexcept
+template <byte B>
+constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_day &value) noexcept
 {
     std::int64_t days{};
     cursor<B> next = read(std::move(at), days);
     if (!next || !the_days_give_a_date(days)) [[unlikely]]
         return {};
-    value = std::chrono::year_month_day{std::chrono::sys_days{std::chrono::days{static_cast<std::chrono::days::rep>(days)}}};
+    value = std::chrono::year_month_day{
+        std::chrono::sys_days{std::chrono::days{static_cast<std::chrono::days::rep>(days)}}};
     return next;
 }
 
 template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept;
 
 template <byte B>
-constexpr cursor<B> read_the_whole_seconds_of_an_extended_time(cursor<B> at, std::chrono::sys_seconds &value) noexcept;
+constexpr cursor<B> read_the_whole_seconds_of_an_extended_time(cursor<B> at,
+                                                               std::chrono::sys_seconds &value) noexcept;
 
 template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
@@ -1499,7 +1578,8 @@ template <byte B> constexpr character_and_its_octets first_character_of(std::spa
     if (count == 0 || count > content.size()) [[unlikely]]
         return {};
     const std::uint8_t bits_of_the_first_octet =
-        count == 1 ? first : static_cast<std::uint8_t>(first & (rfc3629::bits_of_a_tail_octet >> (count - 1)));
+        count == 1 ? first
+                   : static_cast<std::uint8_t>(first & (rfc3629::bits_of_a_tail_octet >> (count - 1)));
     char32_t scalar_value = bits_of_the_first_octet;
     for (const B octet : content.first(count).subspan(1)) {
         const std::uint8_t tail = to_uint8(octet);
@@ -1565,9 +1645,11 @@ template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B
     if (!content.rest()) [[unlikely]]
         return {};
     if consteval {
-        std::ranges::transform(content.front().template first<std::tuple_size_v<T>>(), value.begin(), cast_to<std::byte>);
+        std::ranges::transform(content.front().template first<std::tuple_size_v<T>>(), value.begin(),
+                               cast_to<std::byte>);
     } else {
-        std::ranges::copy(view_as<std::byte>(content.front()).template first<std::tuple_size_v<T>>(), value.begin());
+        std::ranges::copy(view_as<std::byte>(content.front()).template first<std::tuple_size_v<T>>(),
+                          value.begin());
     }
     return content.rest();
 }
@@ -1578,10 +1660,12 @@ template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(
     static_assert(Size > 0 && std::in_range<difference>(Size));
     auto all = std::views::all(std::forward<R>(whole));
     return std::views::iota(std::size_t{0}, std::ranges::size(std::views::stride(all, difference{Size}))) |
-           std::views::transform([all](std::size_t i) { return all | std::views::drop(i * Size) | std::views::take(Size); });
+           std::views::transform(
+               [all](std::size_t i) { return all | std::views::drop(i * Size) | std::views::take(Size); });
 }
 
-// Fills each element from its bytes in little endian. `content` holds at least as many bytes as the elements take.
+// Fills each element from its bytes in little endian. `content` holds at least as many bytes as the elements
+// take.
 template <std::ranges::range R, byte B>
 constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
 {
@@ -1590,13 +1674,15 @@ constexpr void fill_each_element_from_little_endian(std::span<const B> content, 
         element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
 }
 
-template <class S, std::ranges::range R> constexpr void put_each_element_in_little_endian(S &sink, const R &elements)
+template <class S, std::ranges::range R>
+constexpr void put_each_element_in_little_endian(S &sink, const R &elements)
 {
     for (const std::ranges::range_value_t<R> element : elements)
         sink.put(little_endian_bytes_of(element));
 }
 
-// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements take.
+// Fills `elements` from the first bytes of `content`, which holds at least as many bytes as the elements
+// take.
 template <element_of_a_typed_array E, byte B>
 constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> elements) noexcept
 {
@@ -1612,7 +1698,8 @@ constexpr void copy_the_elements_from(std::span<const B> content, std::span<E> e
     }
 }
 
-template <class S, element_of_a_typed_array E> constexpr void put_the_elements(S &sink, std::span<const E> elements)
+template <class S, element_of_a_typed_array E>
+constexpr void put_the_elements(S &sink, std::span<const E> elements)
 {
     const auto one_by_one = [&] { put_each_element_in_little_endian(sink, elements); };
     if consteval {
@@ -1632,7 +1719,8 @@ template <number_of_a_typed_array E> constexpr std::uint8_t tag_of_a_big_endian_
     return static_cast<std::uint8_t>(tag_of_a_typed_array<E>() & ~(1U << place_of_the_field_e));
 }
 
-template <number_of_a_typed_array E, byte B> constexpr E from_big_endian(std::span<const B, sizeof(E)> bytes) noexcept
+template <number_of_a_typed_array E, byte B>
+constexpr E from_big_endian(std::span<const B, sizeof(E)> bytes) noexcept
 {
     std::array<B, sizeof(E)> reversed{};
     std::ranges::reverse_copy(bytes, reversed.begin());
@@ -1641,9 +1729,11 @@ template <number_of_a_typed_array E, byte B> constexpr E from_big_endian(std::sp
 
 enum class order_of_a_typed_array : std::uint8_t { none, little_endian, big_endian };
 
-template <number_of_a_typed_array E> constexpr order_of_a_typed_array order_that_the_tag_states(std::uint64_t tag) noexcept
+template <number_of_a_typed_array E>
+constexpr order_of_a_typed_array order_that_the_tag_states(std::uint64_t tag) noexcept
 {
-    if (tag == tag_of_a_typed_array<E>() || (std::same_as<E, std::uint8_t> && tag == tag_of_a_clamped_uint8_array))
+    if (tag == tag_of_a_typed_array<E>() ||
+        (std::same_as<E, std::uint8_t> && tag == tag_of_a_clamped_uint8_array))
         return order_of_a_typed_array::little_endian;
     if (sizeof(E) > 1 && tag == tag_of_a_big_endian_typed_array<E>())
         return order_of_a_typed_array::big_endian;
@@ -1658,8 +1748,8 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
     if (!next) [[unlikely]]
         return {};
     if (found.major == major_type::array) {
-        if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining()))
-            [[unlikely]]
+        if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte,
+                                                  next.remaining())) [[unlikely]]
             return {};
         value.resize(static_cast<std::size_t>(found.argument));
         for (E &element : value) {
@@ -1674,8 +1764,8 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
     const order_of_a_typed_array order = order_that_the_tag_states<E>(found.argument);
     head of_the_bytes{};
     cursor<B> after_the_head = read_head(std::move(next), of_the_bytes);
-    if (order == order_of_a_typed_array::none || !after_the_head || of_the_bytes.major != major_type::byte_string)
-        [[unlikely]]
+    if (order == order_of_a_typed_array::none || !after_the_head ||
+        of_the_bytes.major != major_type::byte_string) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
     if (!content.rest() || !the_bytes_hold_whole_elements<E>(content.front().size())) [[unlikely]]
@@ -1691,12 +1781,13 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
 }
 
 template <number_of_a_typed_array E, byte B>
-constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> after_the_tag, order_of_a_typed_array order)
+constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> after_the_tag,
+                                                                      order_of_a_typed_array order)
 {
     head of_the_bytes{};
     cursor<B> after_the_head = read_head(std::move(after_the_tag), of_the_bytes);
-    if (order == order_of_a_typed_array::none || !after_the_head || of_the_bytes.major != major_type::byte_string)
-        [[unlikely]]
+    if (order == order_of_a_typed_array::none || !after_the_head ||
+        of_the_bytes.major != major_type::byte_string) [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
     if (!content.rest() || !the_bytes_hold_whole_elements<E>(content.front().size())) [[unlikely]]
@@ -1707,7 +1798,8 @@ constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> 
 template <number_of_a_typed_array E, byte B>
 constexpr E element_in_the_order(order_of_a_typed_array order, std::span<const B, sizeof(E)> bytes) noexcept
 {
-    return order == order_of_a_typed_array::little_endian ? from_little_endian<E>(bytes) : from_big_endian<E>(bytes);
+    return order == order_of_a_typed_array::little_endian ? from_little_endian<E>(bytes)
+                                                          : from_big_endian<E>(bytes);
 }
 
 template <byte B, std_array_of_numbers T> constexpr cursor<B> read(cursor<B> at, T &value)
@@ -1750,8 +1842,8 @@ template <byte B, deque_or_list_of_numbers T> constexpr cursor<B> read(cursor<B>
     if (!next) [[unlikely]]
         return {};
     if (found.major == major_type::array) {
-        if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, next.remaining()))
-            [[unlikely]]
+        if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte,
+                                                  next.remaining())) [[unlikely]]
             return {};
         value.clear();
         for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
@@ -1769,14 +1861,16 @@ template <byte B, deque_or_list_of_numbers T> constexpr cursor<B> read(cursor<B>
         return {};
     value.clear();
     for (auto bytes : chunk<sizeof(E)>(content.front()))
-        value.push_back(element_in_the_order<E, B>(order, std::span<const B>{bytes}.template first<sizeof(E)>()));
+        value.push_back(
+            element_in_the_order<E, B>(order, std::span<const B>{bytes}.template first<sizeof(E)>()));
     return content.rest();
 }
 
 template <byte B, span_that_is_written T> constexpr cursor<B> read(cursor<B>, T &)
 {
-    static_assert(false, "cbor: a std::span of elements is written and is not read: the bytes of a typed array are not "
-                         "aligned and an array of items has no storage; read into a std::vector");
+    static_assert(
+        false, "cbor: a std::span of elements is written and is not read: the bytes of a typed array are not "
+               "aligned and an array of items has no storage; read into a std::vector");
     return {};
 }
 
@@ -1786,8 +1880,9 @@ template <byte B, array T> constexpr cursor<B> read(cursor<B> at, T &value)
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(),
-                                              next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(
+            found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(), next.remaining()))
+        [[unlikely]]
         return {};
     value.resize(static_cast<std::size_t>(found.argument));
     for (auto &element : value) {
@@ -1804,8 +1899,9 @@ template <byte B, deque_or_list T> constexpr cursor<B> read(cursor<B> at, T &val
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(),
-                                              next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_bytes_hold(
+            found.argument, least_size_on_the_wire<std::ranges::range_value_t<T>>(), next.remaining()))
+        [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
@@ -1830,9 +1926,9 @@ template <byte B, std_array T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
-inline constexpr std::uint8_t initial_byte_of_null =
-    static_cast<std::uint8_t>((std::to_underlying(major_type::simple_or_float) << rfc8949::bits_of_additional_information) |
-                              rfc8949::information_of_null);
+inline constexpr std::uint8_t initial_byte_of_null = static_cast<std::uint8_t>(
+    (std::to_underlying(major_type::simple_or_float) << rfc8949::bits_of_additional_information) |
+    rfc8949::information_of_null);
 
 template <byte B, optional_item T> constexpr cursor<B> read(cursor<B> at, T &value)
 {
@@ -1940,8 +2036,8 @@ constexpr bool the_key_is_new_or_report(bool is_new, std::size_t place_of_the_ke
 }
 
 template <byte B, class Report>
-constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64_t count, std::span<const B> encoded,
-                                                       Report &report) noexcept
+constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64_t count,
+                                                       std::span<const B> encoded, Report &report) noexcept
 {
     front_and_rest<B> parts = split_at(std::move(at), count);
     if (!parts.rest()) [[unlikely]]
@@ -1950,9 +2046,9 @@ constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64
 }
 
 template <byte B, class Report>
-constexpr front_and_rest<B> split_at_the_items_or_report_the_end(cursor<B> at, std::uint64_t count,
-                                                                 std::uint64_t size_of_one,
-                                                                 std::span<const B> encoded, Report &report) noexcept
+constexpr front_and_rest<B>
+split_at_the_items_or_report_the_end(cursor<B> at, std::uint64_t count, std::uint64_t size_of_one,
+                                     std::span<const B> encoded, Report &report) noexcept
 {
     return split_at_or_report_the_end(std::move(at), saturating_mul(count, size_of_one), encoded, report);
 }
@@ -1975,8 +2071,8 @@ constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<con
 }
 
 template <byte B, class Report>
-[[gnu::cold, gnu::noinline]] constexpr cursor<B> report_a_reserved_two_byte_encoding_of_a_simple_value(std::size_t place_of_the_head,
-                                                                                                  Report &report) noexcept
+[[gnu::cold, gnu::noinline]] constexpr cursor<B>
+report_a_reserved_two_byte_encoding_of_a_simple_value(std::size_t place_of_the_head, Report &report) noexcept
 {
     report(errc::not_well_formed, place_of_the_head);
     return {};
@@ -1997,7 +2093,8 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
             at = split_at(std::move(at), found.argument).rest();
         } else if (found.major == major_type::array || found.major == major_type::map) {
             const std::uint64_t items_of_one = found.major == major_type::map ? 2 : 1;
-            if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+            if (the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte,
+                                                      at.remaining())) [[unlikely]] {
                 if constexpr (!Report::is_wanted)
                     return {};
                 pending = at.remaining() + 1;
@@ -2013,7 +2110,8 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
             report(errc::unexpected_end, encoded.size());
             return {};
         }
-        if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+        if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining()))
+            [[unlikely]] {
             if constexpr (!Report::is_wanted)
                 return {};
             pending = at.remaining() + 1;
@@ -2023,8 +2121,9 @@ constexpr cursor<B> skip_data_items(cursor<B> at, std::uint64_t pending, std::sp
 }
 
 template <byte B, class Report>
-[[gnu::noinline]] constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found, std::span<const B> encoded,
-                                              Report &report) noexcept
+[[gnu::noinline]] constexpr cursor<B> skip_the_rest_of_the_item(cursor<B> at, const head &found,
+                                                                std::span<const B> encoded,
+                                                                Report &report) noexcept
 {
     std::uint64_t pending = 0;
     if (found.major == major_type::byte_string || found.major == major_type::text_string)
@@ -2032,21 +2131,23 @@ template <byte B, class Report>
     else if (found.major == major_type::array)
         pending = found.argument;
     else if (found.major == major_type::map)
-        pending = the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte, at.remaining())
+        pending = the_count_is_more_than_the_bytes_hold(found.argument, rfc8949::size_of_initial_byte,
+                                                        at.remaining())
                       ? at.remaining() + 1
                       : found.argument + found.argument;
     else if (found.major == major_type::tag)
         pending = 1;
     else if (is_a_reserved_two_byte_encoding_of_a_simple_value(found)) [[unlikely]] {
         const std::size_t size_of_the_head = rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
-        return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(encoded.size() - at.remaining() - size_of_the_head,
-                                                                         report);
+        return report_a_reserved_two_byte_encoding_of_a_simple_value<B>(
+            encoded.size() - at.remaining() - size_of_the_head, report);
     }
     if (!at) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
-    if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+    if (the_count_is_more_than_the_bytes_hold(pending, rfc8949::size_of_initial_byte, at.remaining()))
+        [[unlikely]] {
         if constexpr (!Report::is_wanted)
             return {};
         pending = at.remaining() + 1;
@@ -2074,8 +2175,8 @@ constexpr std::uint64_t ten_to_the(unsigned digits) noexcept
     return power;
 }
 
-// What the map of an extended time gave: the whole seconds of key 1, and the fraction of one of the keys -3 to
-// -18 with the count of decimal digits of that key; zero digits where no such key stood.
+// What the map of an extended time gave: the whole seconds of key 1, and the fraction of one of the keys -3
+// to -18 with the count of decimal digits of that key; zero digits where no such key stood.
 struct parts_of_an_extended_time {
     std::int64_t seconds = 0;
     std::uint64_t fraction = 0;
@@ -2097,7 +2198,8 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
         report(errc::incorrect_type, place_of_the_map);
         return {};
     }
-    if (the_count_is_more_than_the_bytes_hold(map.argument, least_bytes_of_a_pair, at.remaining())) [[unlikely]] {
+    if (the_count_is_more_than_the_bytes_hold(map.argument, least_bytes_of_a_pair, at.remaining()))
+        [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
@@ -2110,13 +2212,14 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
         at = read_head_or_report(std::move(at), key, encoded, report);
         if (!at) [[unlikely]]
             return {};
-        const bool is_a_fraction =
-            key.major == major_type::negative_integer && key.argument < digits_of_the_finest_fraction_key &&
-            (key.argument + 1) % digits_of_a_step_of_the_fraction_keys == 0;
+        const bool is_a_fraction = key.major == major_type::negative_integer &&
+                                   key.argument < digits_of_the_finest_fraction_key &&
+                                   (key.argument + 1) % digits_of_a_step_of_the_fraction_keys == 0;
         const bool is_a_timescale =
             (key.major == major_type::unsigned_integer && key.argument == key_of_the_critical_timescale) ||
-            (key.major == major_type::negative_integer && (key.argument == argument_of_the_key_of_the_timescale ||
-                                                           key.argument == argument_of_the_second_key_of_the_timescale));
+            (key.major == major_type::negative_integer &&
+             (key.argument == argument_of_the_key_of_the_timescale ||
+              key.argument == argument_of_the_second_key_of_the_timescale));
         if (key.major == major_type::unsigned_integer && key.argument == key_of_the_base_time) [[likely]] {
             if (!the_key_is_new_or_report(!has_a_base_time, place_of_the_key, report)) [[unlikely]]
                 return {};
@@ -2128,17 +2231,19 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
                 return {};
             if (takes<double>(value)) {
                 the_base_time_is_a_float = true;
-                if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(value)), parts.seconds))
-                    [[unlikely]] {
+                if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(value)),
+                                                   parts.seconds)) [[unlikely]] {
                     report(errc::result_out_of_range, place_of_the_value);
                     return {};
                 }
             } else if (!the_head_gives_the_signed_integer(value, parts.seconds)) [[unlikely]] {
-                report(takes<std::int64_t>(value) ? errc::result_out_of_range : errc::incorrect_type, place_of_the_value);
+                report(takes<std::int64_t>(value) ? errc::result_out_of_range : errc::incorrect_type,
+                       place_of_the_value);
                 return {};
             }
         } else if (is_a_fraction) {
-            if (!the_key_is_new_or_report(parts.digits_of_the_fraction == 0, place_of_the_key, report)) [[unlikely]]
+            if (!the_key_is_new_or_report(parts.digits_of_the_fraction == 0, place_of_the_key, report))
+                [[unlikely]]
                 return {};
             const std::size_t place_of_the_value = encoded.size() - at.remaining();
             head value{};
@@ -2160,8 +2265,10 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
             at = read_head_or_report(std::move(at), value, encoded, report);
             if (!at) [[unlikely]]
                 return {};
-            if (value.major != major_type::unsigned_integer || value.argument != timescale_of_utc) [[unlikely]] {
-                report(value.major == major_type::unsigned_integer ? errc::result_out_of_range : errc::incorrect_type,
+            if (value.major != major_type::unsigned_integer || value.argument != timescale_of_utc)
+                [[unlikely]] {
+                report(value.major == major_type::unsigned_integer ? errc::result_out_of_range
+                                                                   : errc::incorrect_type,
                        place_of_the_value);
                 return {};
             }
@@ -2188,8 +2295,8 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
     return at;
 }
 
-// The duration that the seconds and the fraction give, where it lies inside D with no loss. No step overflows:
-// the pair is compared with the pairs of the ends of D before any product.
+// The duration that the seconds and the fraction give, where it lies inside D with no loss. No step
+// overflows: the pair is compared with the pairs of the ends of D before any product.
 template <duration_of_rfc9581 D>
 constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &parts, D &value) noexcept
 {
@@ -2197,16 +2304,19 @@ constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &part
     constexpr std::chrono::seconds one_second{1};
     constexpr auto units_of_a_second = static_cast<std::uint64_t>(D{one_second}.count());
     constexpr std::int64_t least_seconds = std::chrono::floor<std::chrono::seconds>(D::min()).count();
-    constexpr std::int64_t greatest_seconds = std::chrono::duration_cast<std::chrono::seconds>(D::max()).count();
+    constexpr std::int64_t greatest_seconds =
+        std::chrono::duration_cast<std::chrono::seconds>(D::max()).count();
     constexpr D least_rest = D::min() % one_second;
-    constexpr std::int64_t least_fraction = (least_rest < D::zero() ? least_rest + D{one_second} : least_rest).count();
+    constexpr std::int64_t least_fraction =
+        (least_rest < D::zero() ? least_rest + D{one_second} : least_rest).count();
     constexpr std::int64_t greatest_fraction = (D::max() % one_second).count();
 
     const std::uint64_t units_of_the_key = ten_to_the(parts.digits_of_the_fraction);
     const std::uint64_t carried_seconds = parts.fraction / units_of_the_key;
     const std::uint64_t rest = parts.fraction % units_of_the_key;
     if (carried_seconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
-        parts.seconds > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(carried_seconds)) [[unlikely]]
+        parts.seconds > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(carried_seconds))
+        [[unlikely]]
         return false;
     const std::int64_t seconds = parts.seconds + static_cast<std::int64_t>(carried_seconds);
     std::uint64_t units = 0;
@@ -2219,8 +2329,8 @@ constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &part
         units = rest * (units_of_a_second / units_of_the_key);
     }
     const std::pair<std::int64_t, std::int64_t> found{seconds, static_cast<std::int64_t>(units)};
-    if (found < std::pair{least_seconds, least_fraction} || found > std::pair{greatest_seconds, greatest_fraction})
-        [[unlikely]]
+    if (found < std::pair{least_seconds, least_fraction} ||
+        found > std::pair{greatest_seconds, greatest_fraction}) [[unlikely]]
         return false;
     const D fraction{static_cast<rep>(units)};
     value = seconds >= 0 ? D{std::chrono::seconds{seconds}} + fraction
@@ -2248,7 +2358,8 @@ constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::
 }
 
 template <byte B, extended_time_or_duration T, class Report>
-constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<const B> encoded, Report &report) noexcept
+constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<const B> encoded,
+                                           Report &report) noexcept
 {
     const std::size_t place_of_the_tag = encoded.size() - at.remaining();
     head tag{};
@@ -2263,8 +2374,8 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
 }
 
 template <byte B>
-[[gnu::cold]] constexpr cursor<B> read_the_whole_seconds_of_an_extended_time(cursor<B> at,
-                                                                             std::chrono::sys_seconds &value) noexcept
+[[gnu::cold]] constexpr cursor<B>
+read_the_whole_seconds_of_an_extended_time(cursor<B> at, std::chrono::sys_seconds &value) noexcept
 {
     no_report report;
     parts_of_an_extended_time parts{};
@@ -2304,7 +2415,8 @@ template <byte B> constexpr cursor<B> read_the_tag(cursor<B> at, tag_of_the_type
     return at;
 }
 
-template <byte B, class T, tag_of_the_type Tag> constexpr cursor<B> read(cursor<B> at, basic_tagged_item<T, Tag> &value)
+template <byte B, class T, tag_of_the_type Tag>
+constexpr cursor<B> read(cursor<B> at, basic_tagged_item<T, Tag> &value)
 {
     return read(read_the_tag(std::move(at), Tag), value.content);
 }
@@ -2320,7 +2432,7 @@ template <byte B, structure T> constexpr cursor<B> read(cursor<B> at, T &value)
 
 template <byte B, class... Ts, class Report>
 constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
-                                                            std::span<const B> encoded, Report &report);
+                                                               std::span<const B> encoded, Report &report);
 
 template <data_item T, byte B> constexpr decode_result find_the_error(std::span<const B> encoded);
 
@@ -2339,8 +2451,10 @@ template <byte B>
         return {encoded.size(), errc::unexpected_end};
     const std::size_t place_of_the_head = 0;
     const std::uint8_t initial_byte = to_uint8(encoded.front());
-    const major_type major{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
-    const auto information = static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
+    const major_type major{
+        static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
+    const auto information =
+        static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
     const bool has_a_length = major == major_type::byte_string || major == major_type::text_string ||
                               major == major_type::array || major == major_type::map;
     if (information == rfc8949::information_of_indefinite_length && has_a_length)
@@ -2382,11 +2496,13 @@ template <data_item T, byte B>
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
     if constexpr (integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T>) {
-        const errc when_the_item_is_read = is_the_bignum<T> ? errc::not_well_formed : errc::result_out_of_range;
+        const errc when_the_item_is_read =
+            is_the_bignum<T> ? errc::not_well_formed : errc::result_out_of_range;
         if (found.major != major_type::tag)
             return {place_of_the_head, when_the_item_is_read};
         const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
-        const decode_result of_the_head_of_the_bytes = find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
+        const decode_result of_the_head_of_the_bytes =
+            find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
         if (of_the_head_of_the_bytes.ec != errc{})
             return {place_of_the_bytes + of_the_head_of_the_bytes.offset, of_the_head_of_the_bytes.ec};
         head of_the_bytes{};
@@ -2415,7 +2531,8 @@ template <data_item T, byte B>
         if (order_that_the_tag_states<E>(found.argument) == order_of_a_typed_array::none)
             return {place_of_the_head, errc::incorrect_type};
         const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
-        const decode_result of_the_head_of_the_bytes = find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
+        const decode_result of_the_head_of_the_bytes =
+            find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
         if (of_the_head_of_the_bytes.ec != errc{})
             return {place_of_the_bytes + of_the_head_of_the_bytes.offset, of_the_head_of_the_bytes.ec};
         head of_the_bytes{};
@@ -2435,7 +2552,8 @@ template <data_item T, byte B>
         std::size_t place_of_the_array = place_of_the_head;
         if (found.major == major_type::tag) {
             place_of_the_array = encoded.size() - next.remaining();
-            const decode_result of_the_head_of_the_array = find_the_error_of_the_head(encoded.subspan(place_of_the_array));
+            const decode_result of_the_head_of_the_array =
+                find_the_error_of_the_head(encoded.subspan(place_of_the_array));
             if (of_the_head_of_the_array.ec != errc{})
                 return {place_of_the_array + of_the_head_of_the_array.offset, of_the_head_of_the_array.ec};
             next = read_head(std::move(next), found);
@@ -2469,7 +2587,8 @@ template <data_item T, byte B>
             const std::size_t place = encoded.size() - next.remaining();
             next = read(std::move(next), probe);
             if (!next)
-                of_the_first_element_that_fails = find_the_error_inside<std::tuple_element_t<I, T>>(encoded, place);
+                of_the_first_element_that_fails =
+                    find_the_error_inside<std::tuple_element_t<I, T>>(encoded, place);
             return bool{next};
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -2529,7 +2648,8 @@ template <tagged_standard_type T, byte B>
         return of_the_head;
     head found{};
     std::ignore = read_head(start_at(encoded), found);
-    const bool is_a_number = takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
+    const bool is_a_number =
+        takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
     return {place_of_the_content, is_a_number ? errc::result_out_of_range : errc::incorrect_type};
 }
 
@@ -2560,7 +2680,8 @@ template <tagged_standard_type T, byte B>
     return {place_of_the_content + inside.offset, inside.ec};
 }
 
-template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
+template <data_item T, byte B>
+[[gnu::cold]] constexpr decode_result find_the_error(std::span<const B> encoded)
 {
     if constexpr (optional_item<T>) {
         return find_the_error<typename T::value_type>(encoded);
@@ -2574,7 +2695,8 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
             return find_the_error_behind_the_tag_of_the_type<C>(encoded, Tag);
         }(std::type_identity<T>{});
     } else if constexpr (enumeration_that_names_a_tag<T>) {
-        return find_the_error_behind_the_tag_of_the_type<std::underlying_type_t<T>>(encoded, tag_of_the_enumeration<T>());
+        return find_the_error_behind_the_tag_of_the_type<std::underlying_type_t<T>>(
+            encoded, tag_of_the_enumeration<T>());
     } else if constexpr (enumeration<T>) {
         return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
     } else if constexpr (tagged_standard_type<T>) {
@@ -2594,10 +2716,11 @@ template <data_item T, byte B> [[gnu::cold]] constexpr decode_result find_the_er
     }
 }
 
-template <unsigned_integer T> constexpr std::byte initial_byte_before_the_native_width(major_type major) noexcept
+template <unsigned_integer T>
+constexpr std::byte initial_byte_before_the_native_width(major_type major) noexcept
 {
-    const auto information = unsigned{rfc8949::least_information_with_following_bytes} +
-                             unsigned{std::countr_zero(sizeof(T))};
+    const auto information =
+        unsigned{rfc8949::least_information_with_following_bytes} + unsigned{std::countr_zero(sizeof(T))};
     return static_cast<std::byte>(
         (unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information) | information);
 }
@@ -2622,13 +2745,15 @@ struct shortest_head {
     constexpr std::span<const std::byte> used() const noexcept { return std::span{bytes}.first(size); }
 };
 
-// The head with the shortest argument (RFC 8949, section 3). The count of following bytes comes from the count
-// of bits of the argument with no chain of branches, and the bytes of the argument are stored whole.
-CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type major, std::uint64_t argument) noexcept
+// The head with the shortest argument (RFC 8949, section 3). The count of following bytes comes from the
+// count of bits of the argument with no chain of branches, and the bytes of the argument are stored whole.
+CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type major,
+                                                                 std::uint64_t argument) noexcept
 {
     constexpr unsigned bits_of_a_byte = 8;
     constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
-    const unsigned shifted_major = unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information;
+    const unsigned shifted_major = unsigned{std::to_underlying(major)}
+                                   << rfc8949::bits_of_additional_information;
     const auto bits = static_cast<unsigned>(std::bit_width(argument));
     const unsigned doublings = unsigned{bits > std::numeric_limits<std::uint8_t>::digits} +
                                unsigned{bits > std::numeric_limits<std::uint16_t>::digits} +
@@ -2640,10 +2765,12 @@ CBOR_ALWAYS_INLINE constexpr shortest_head head_in_shortest_form(major_type majo
     const std::uint64_t first_at_the_top = argument << (bits_of_the_argument - (bits_of_a_byte << doublings));
     shortest_head head{};
     head.bytes.front() = static_cast<std::byte>(shifted_major | information);
-    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
-                          std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
-                      std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
-    head.size = rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings);
+    std::ranges::copy(
+        std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
+            std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
+        std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
+    head.size =
+        rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings);
     return head;
 }
 
@@ -2662,7 +2789,8 @@ constexpr std::size_t least_size_of_the_tag(tag_of_the_type tag) noexcept
     return 0;
 }
 
-template <class... Ts> consteval std::size_t least_size_of_the_alternatives(std::type_identity<std::variant<Ts...>>) noexcept
+template <class... Ts>
+consteval std::size_t least_size_of_the_alternatives(std::type_identity<std::variant<Ts...>>) noexcept
 {
     return std::ranges::min({least_size_on_the_wire<Ts>()...});
 }
@@ -2673,7 +2801,8 @@ consteval std::size_t least_size_of_a_tagged_item(std::type_identity<basic_tagge
     return least_size_of_the_tag(Tag) + least_size_on_the_wire<C>();
 }
 
-template <class T, std::size_t... I> consteval std::size_t least_size_of_the_elements(std::index_sequence<I...>) noexcept
+template <class T, std::size_t... I>
+consteval std::size_t least_size_of_the_elements(std::index_sequence<I...>) noexcept
 {
     return (std::size_t{} + ... + least_size_on_the_wire<std::tuple_element_t<I, T>>());
 }
@@ -2687,13 +2816,16 @@ template <class T> consteval std::size_t least_size_on_the_wire() noexcept
     } else if constexpr (is_a_tagged_item<T>) {
         return least_size_of_a_tagged_item(std::type_identity<T>{});
     } else if constexpr (tagged_standard_type<T>) {
-        return head_in_shortest_form(major_type::tag, tag_of_the_standard_type<T>).size + rfc8949::size_of_initial_byte;
+        return head_in_shortest_form(major_type::tag, tag_of_the_standard_type<T>).size +
+               rfc8949::size_of_initial_byte;
     } else if constexpr (enumeration_that_names_a_tag<T>) {
         return least_size_of_the_tag(tag_of_the_enumeration<T>()) + rfc8949::size_of_initial_byte;
     } else if constexpr (extended_time_or_duration<T>) {
-        return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size + rfc8949::size_of_initial_byte;
+        return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size +
+               rfc8949::size_of_initial_byte;
     } else if constexpr (byte_string_of_fixed_size<T>) {
-        return head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).size + std::tuple_size_v<T>;
+        return head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).size +
+               std::tuple_size_v<T>;
     } else if constexpr (std_array_of_numbers<T>) {
         return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
                std::tuple_size_v<T> * rfc8949::size_of_initial_byte;
@@ -2718,7 +2850,8 @@ struct head_in_two_words {
     std::size_t size;
     constexpr std::array<std::byte, sizeof(std::uint64_t)> first_eight_bytes() const noexcept
     {
-        return std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(first_eight_bytes_as_they_stand_in_memory);
+        return std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
+            first_eight_bytes_as_they_stand_in_memory);
     }
     constexpr operator shortest_head() const noexcept
     {
@@ -2730,11 +2863,13 @@ struct head_in_two_words {
     }
 };
 
-CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type major, std::uint64_t argument) noexcept
+CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type major,
+                                                                 std::uint64_t argument) noexcept
 {
     constexpr unsigned bits_of_a_byte = 8;
     constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
-    const unsigned shifted_major = unsigned{std::to_underlying(major)} << rfc8949::bits_of_additional_information;
+    const unsigned shifted_major = unsigned{std::to_underlying(major)}
+                                   << rfc8949::bits_of_additional_information;
     const auto bits = static_cast<unsigned>(std::bit_width(argument));
     const unsigned doublings = unsigned{bits > std::numeric_limits<std::uint8_t>::digits} +
                                unsigned{bits > std::numeric_limits<std::uint16_t>::digits} +
@@ -2745,18 +2880,22 @@ CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type majo
                                      : rfc8949::least_information_with_following_bytes + doublings;
     const std::uint64_t first_at_the_top = argument << (bits_of_the_argument - (bits_of_a_byte << doublings));
     const std::uint64_t first_eight_in_the_order_of_the_wire =
-        (std::uint64_t{shifted_major | information} << (bits_of_the_argument - bits_of_a_byte)) | (first_at_the_top >> bits_of_a_byte);
+        (std::uint64_t{shifted_major | information} << (bits_of_the_argument - bits_of_a_byte)) |
+        (first_at_the_top >> bits_of_a_byte);
     const std::uint64_t argument_in_the_order_of_the_wire = std::byteswap(first_at_the_top);
     return {std::endian::native == std::endian::little
-                ? (argument_in_the_order_of_the_wire << bits_of_a_byte) | std::uint64_t{shifted_major | information}
+                ? (argument_in_the_order_of_the_wire << bits_of_a_byte) |
+                      std::uint64_t{shifted_major | information}
                 : first_eight_in_the_order_of_the_wire,
             static_cast<std::byte>(first_at_the_top & std::numeric_limits<std::uint8_t>::max()),
             rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings)};
 }
 
 // The bits of a floating-point number in a narrower format, where that format has a number of the same class;
-// zero where it has none. Its caller accepts the bits only where bits_in_a_wider_format gives the number again.
-constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_format from, binary_format to) noexcept
+// zero where it has none. Its caller accepts the bits only where bits_in_a_wider_format gives the number
+// again.
+constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_format from,
+                                                  binary_format to) noexcept
 {
     const std::uint64_t sign = bits >> (from.bits_of_exponent + from.bits_of_significand);
     const std::uint64_t exponent = (bits >> from.bits_of_significand) & from.greatest_exponent();
@@ -2771,18 +2910,21 @@ constexpr std::uint64_t bits_in_a_narrower_format(std::uint64_t bits, binary_for
         const std::uint64_t narrower_exponent = exponent - (from.bias() - to.bias());
         if (narrower_exponent >= to.greatest_exponent())
             return 0;
-        return narrower_sign | (narrower_exponent << to.bits_of_significand) | (significand >> fewer_bits_of_significand);
+        return narrower_sign | (narrower_exponent << to.bits_of_significand) |
+               (significand >> fewer_bits_of_significand);
     }
     const std::uint64_t places_below_the_normal_numbers = least_exponent_of_a_normal_number - exponent;
     if (exponent == 0 || places_below_the_normal_numbers > to.bits_of_significand)
         return narrower_sign;
     const std::uint64_t with_the_leading_one = (std::uint64_t{1} << from.bits_of_significand) | significand;
-    return narrower_sign | ((with_the_leading_one >> fewer_bits_of_significand) >> places_below_the_normal_numbers);
+    return narrower_sign |
+           ((with_the_leading_one >> fewer_bits_of_significand) >> places_below_the_normal_numbers);
 }
 
 // The shortest floating-point encoding that preserves the value (RFC 8949, section 4.1). A number with a bit
 // in the part of its significand that a narrower format drops keeps its width after one test of those bits.
-CBOR_ALWAYS_INLINE constexpr shortest_head float_in_shortest_form(std::uint64_t bits_of_double_precision) noexcept
+CBOR_ALWAYS_INLINE constexpr shortest_head
+float_in_shortest_form(std::uint64_t bits_of_double_precision) noexcept
 {
     constexpr unsigned bits_of_a_byte = 8;
     constexpr unsigned bits_of_the_argument = std::numeric_limits<std::uint64_t>::digits;
@@ -2800,21 +2942,24 @@ CBOR_ALWAYS_INLINE constexpr shortest_head float_in_shortest_form(std::uint64_t 
             information = rfc8949::information_of_single_precision;
             bytes_of_the_number = sizeof(std::uint32_t);
             const std::uint64_t half = bits_in_a_narrower_format(single, binary32, binary16);
-            if ((single & dropped_by_half_precision) == 0 && bits_in_a_wider_format(half, binary16, binary32) == single) {
+            if ((single & dropped_by_half_precision) == 0 &&
+                bits_in_a_wider_format(half, binary16, binary32) == single) {
                 bits = half;
                 information = rfc8949::information_of_half_precision;
                 bytes_of_the_number = sizeof(std::uint16_t);
             }
         }
     }
-    const std::uint64_t first_at_the_top = bits << (bits_of_the_argument - bits_of_a_byte * bytes_of_the_number);
+    const std::uint64_t first_at_the_top = bits
+                                           << (bits_of_the_argument - bits_of_a_byte * bytes_of_the_number);
     shortest_head head{};
-    head.bytes.front() = static_cast<std::byte>(
-        (unsigned{std::to_underlying(major_type::simple_or_float)} << rfc8949::bits_of_additional_information) |
-        information);
-    std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
-                          std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
-                      std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
+    head.bytes.front() = static_cast<std::byte>((unsigned{std::to_underlying(major_type::simple_or_float)}
+                                                 << rfc8949::bits_of_additional_information) |
+                                                information);
+    std::ranges::copy(
+        std::bit_cast<std::array<std::byte, sizeof(std::uint64_t)>>(
+            std::endian::native == std::endian::little ? std::byteswap(first_at_the_top) : first_at_the_top),
+        std::span{head.bytes}.subspan(rfc8949::size_of_initial_byte).begin());
     head.size = rfc8949::size_of_initial_byte + bytes_of_the_number;
     return head;
 }
@@ -2825,16 +2970,18 @@ template <unsigned_integer T> constexpr auto data_item_of(T value) noexcept
 }
 
 template <unsigned_integer T>
-constexpr void put_the_head_in_native_width(std::span<std::byte, rfc8949::size_of_initial_byte + sizeof(T)> to,
-                                            major_type major, T argument) noexcept
+constexpr void
+put_the_head_in_native_width(std::span<std::byte, rfc8949::size_of_initial_byte + sizeof(T)> to,
+                             major_type major, T argument) noexcept
 {
     if consteval {
         std::ranges::copy(head_in_native_width(major, argument), to.begin());
     } else {
         to.front() = initial_byte_before_the_native_width<T>(major);
-        std::ranges::copy(std::bit_cast<std::array<std::byte, sizeof(T)>>(
-                              std::endian::native == std::endian::little ? std::byteswap(argument) : argument),
-                          to.template subspan<rfc8949::size_of_initial_byte>().begin());
+        std::ranges::copy(
+            std::bit_cast<std::array<std::byte, sizeof(T)>>(
+                std::endian::native == std::endian::little ? std::byteswap(argument) : argument),
+            to.template subspan<rfc8949::size_of_initial_byte>().begin());
     }
 }
 
@@ -2845,7 +2992,8 @@ template <signed_integer T> constexpr auto data_item_of(T value) noexcept
                      : head_in_native_width(major_type::unsigned_integer, static_cast<argument>(value));
 }
 
-constexpr std::array<std::byte, rfc8949::size_of_initial_byte> initial_byte_of_a_simple_value(std::uint8_t information) noexcept
+constexpr std::array<std::byte, rfc8949::size_of_initial_byte>
+initial_byte_of_a_simple_value(std::uint8_t information) noexcept
 {
     return {static_cast<std::byte>((static_cast<unsigned>(std::to_underlying(major_type::simple_or_float))
                                     << rfc8949::bits_of_additional_information) |
@@ -2854,7 +3002,8 @@ constexpr std::array<std::byte, rfc8949::size_of_initial_byte> initial_byte_of_a
 
 template <boolean T> constexpr auto data_item_of(T value) noexcept
 {
-    return initial_byte_of_a_simple_value(value ? rfc8949::information_of_true : rfc8949::information_of_false);
+    return initial_byte_of_a_simple_value(value ? rfc8949::information_of_true
+                                                : rfc8949::information_of_false);
 }
 
 template <null T> constexpr auto data_item_of(T) noexcept
@@ -2906,8 +3055,8 @@ template <byte B, class A> struct growing_sink {
     }
 };
 
-// A sink that gathers small pieces in a block of a fixed size and appends the block to the std::vector when it
-// is full, so that a head costs one store into the block and no growth of the std::vector. Its user calls
+// A sink that gathers small pieces in a block of a fixed size and appends the block to the std::vector when
+// it is full, so that a head costs one store into the block and no growth of the std::vector. Its user calls
 // flush() before it reads the std::vector.
 inline constexpr std::size_t size_of_the_block_of_a_sink = 256;
 
@@ -2994,12 +3143,12 @@ template <byte B> struct fixed_sink {
     bool has_a_date_that_is_no_date = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
-        if (is_too_small || the_room_is_less_than(std::ranges::size(bytes), destination.size(), size)) [[unlikely]] {
+        if (is_too_small || the_room_is_less_than(std::ranges::size(bytes), destination.size(), size))
+            [[unlikely]] {
             is_too_small = true;
             return;
         }
-        std::ranges::transform(bytes, destination.subspan(size).begin(),
-                               cast_to<B>);
+        std::ranges::transform(bytes, destination.subspan(size).begin(), cast_to<B>);
         size += std::ranges::size(bytes);
     }
     constexpr std::span<B> room_for(std::size_t count) noexcept
@@ -3018,8 +3167,7 @@ template <byte B> struct fixed_sink {
             put(head.used());
             return;
         }
-        std::ranges::transform(head.bytes, destination.subspan(size).begin(),
-                               cast_to<B>);
+        std::ranges::transform(head.bytes, destination.subspan(size).begin(), cast_to<B>);
         size += head.size;
     }
 };
@@ -3031,12 +3179,14 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
     } else if constexpr (signed_integer<T>) {
         using argument = std::make_unsigned_t<T>;
         const bool is_negative = value < 0;
-        sink.put_head(head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer,
-                                            static_cast<argument>(is_negative ? ~value : value)));
+        sink.put_head(
+            head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer,
+                                  static_cast<argument>(is_negative ? ~value : value)));
     } else if constexpr (std::same_as<T, double>) {
         sink.put_head(float_in_shortest_form(std::bit_cast<std::uint64_t>(value)));
     } else if constexpr (std::same_as<T, float>) {
-        sink.put_head(float_in_shortest_form(bits_in_a_wider_format(std::bit_cast<std::uint32_t>(value), binary32, binary64)));
+        sink.put_head(float_in_shortest_form(
+            bits_in_a_wider_format(std::bit_cast<std::uint32_t>(value), binary32, binary64)));
     } else if constexpr (simple<T>) {
         sink.put_head(head_in_shortest_form(major_type::simple_or_float, value.number()));
     } else {
@@ -3045,7 +3195,8 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
 }
 
 #if defined(__SIZEOF_INT128__)
-constexpr std::array<std::byte, bytes_of_128_bits> bytes_in_network_byte_order_of(unsigned_integer_of_128_bits number) noexcept
+constexpr std::array<std::byte, bytes_of_128_bits>
+bytes_in_network_byte_order_of(unsigned_integer_of_128_bits number) noexcept
 {
     const auto upper = static_cast<std::uint64_t>(number >> bits_of_64_bits);
     const auto lower = static_cast<std::uint64_t>(number & std::numeric_limits<std::uint64_t>::max());
@@ -3055,8 +3206,8 @@ constexpr std::array<std::byte, bytes_of_128_bits> bytes_in_network_byte_order_o
     return std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
 }
 
-// A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949, sections
-// 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
+// A value that fits a basic integer is written as one, as the preferred serialization demands (RFC 8949,
+// sections 3.4.3 and 4.1); every other value is a bignum whose byte string has no leading zero byte.
 template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
 {
     bool is_negative = false;
@@ -3067,13 +3218,17 @@ template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T
     const auto upper = static_cast<std::uint64_t>(number >> bits_of_64_bits);
     const auto lower = static_cast<std::uint64_t>(number & std::numeric_limits<std::uint64_t>::max());
     if (upper == 0) {
-        sink.put_head(head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer, lower));
+        sink.put_head(head_in_shortest_form(
+            is_negative ? major_type::negative_integer : major_type::unsigned_integer, lower));
         return;
     }
     const std::array<std::byte, bytes_of_128_bits> bytes = bytes_in_network_byte_order_of(number);
-    const auto leading_zero_bytes = static_cast<std::size_t>(std::countl_zero(upper)) / rfc8949::bits_of_a_byte;
-    const std::span<const std::byte> without_leading_zeroes = std::span<const std::byte>{bytes}.subspan(leading_zero_bytes);
-    sink.put_head(head_in_shortest_form(major_type::tag, is_negative ? tag_of_a_negative_bignum : tag_of_an_unsigned_bignum));
+    const auto leading_zero_bytes =
+        static_cast<std::size_t>(std::countl_zero(upper)) / rfc8949::bits_of_a_byte;
+    const std::span<const std::byte> without_leading_zeroes =
+        std::span<const std::byte>{bytes}.subspan(leading_zero_bytes);
+    sink.put_head(head_in_shortest_form(major_type::tag,
+                                        is_negative ? tag_of_a_negative_bignum : tag_of_an_unsigned_bignum));
     sink.put_head(head_in_shortest_form(major_type::byte_string, without_leading_zeroes.size()));
     sink.put(without_leading_zeroes);
 }
@@ -3091,8 +3246,8 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
     append(sink, std::int64_t{value.time_since_epoch().count()});
 }
 
-// Writes tag 1001 or 1002 with a map: key 1 with the whole seconds, and for a type finer than a second the key
-// of its unit with the fraction, which is never negative (RFC 9581, section 3.3).
+// Writes tag 1001 or 1002 with a map: key 1 with the whole seconds, and for a type finer than a second the
+// key of its unit with the fraction, which is never negative (RFC 9581, section 3.3).
 template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
 {
     using D = typename duration_of_the_extended_type<T>::type;
@@ -3115,11 +3270,13 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
         if (fraction < D::zero())
             fraction += one_second;
         constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
-            std::views::iota(0U) | std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
+            std::views::iota(0U) |
+            std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
         sink.put_head(head_as_two_words(major_type::negative_integer, digits - 1));
-        sink.put_head(head_as_two_words(
-            major_type::unsigned_integer,
-            std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0, units_of_a_second - 1)));
+        sink.put_head(
+            head_as_two_words(major_type::unsigned_integer,
+                              std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0,
+                                                        units_of_a_second - 1)));
     }
 }
 
@@ -3230,7 +3387,8 @@ template <class S, set T> constexpr void append(S &sink, const T &value)
 
 template <class S, structure T> constexpr void append(S &sink, const T &value);
 
-template <class S, class T, tag_of_the_type Tag> constexpr void append(S &sink, const basic_tagged_item<T, Tag> &value)
+template <class S, class T, tag_of_the_type Tag>
+constexpr void append(S &sink, const basic_tagged_item<T, Tag> &value)
 {
     append_the_tag(sink, Tag);
     append(sink, value.content);
@@ -3245,13 +3403,14 @@ template <class S, map T> constexpr void append(S &sink, const T &value)
     }
 }
 
-template <range_of_bytes R> constexpr std::span<const std::ranges::range_value_t<R>> bytes_of(const R &encoded) noexcept
+template <range_of_bytes R>
+constexpr std::span<const std::ranges::range_value_t<R>> bytes_of(const R &encoded) noexcept
 {
     return std::span<const std::ranges::range_value_t<R>>{encoded};
 }
 
-}
-}
+} // namespace detail
+} // namespace cbor
 
 #if defined(WITH_GMP)
 #include "gmp.hpp"

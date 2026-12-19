@@ -22,6 +22,6 @@ template <range_of_bytes R> constexpr decode_result doc_end(const R &encoded) no
     return {bytes.size() - end.remaining(), errc{}};
 }
 
-}
+} // namespace cbor
 
 #endif

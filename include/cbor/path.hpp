@@ -1,7 +1,6 @@
-// cbor::structs::at_path: the values of a data item that a JSONPath query names (RFC 9535). It reads name and index
-// selectors into one value, several paths into several values, and wildcard and slice selectors into a call
-// for each item; it refuses every other selector.
-// https://www.rfc-editor.org/rfc/rfc9535
+// cbor::structs::at_path: the values of a data item that a JSONPath query names (RFC 9535). It reads name and
+// index selectors into one value, several paths into several values, and wildcard and slice selectors into a
+// call for each item; it refuses every other selector. https://www.rfc-editor.org/rfc/rfc9535
 #ifndef CBOR_PATH_HPP
 #define CBOR_PATH_HPP
 
@@ -147,8 +146,11 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                 found = {false, 0, 0, 0};
                 found.is_a_slice = true;
             } else {
-                const auto an_integer_starts = [&] { return at < text.size() && (text[at] == '-' || is_a_digit(text[at])); };
-                // RFC 9535 section 2.1: int = "0" / (["-"] DIGIT1 *DIGIT), within the exact integers of I-JSON.
+                const auto an_integer_starts = [&] {
+                    return at < text.size() && (text[at] == '-' || is_a_digit(text[at]));
+                };
+                // RFC 9535 section 2.1: int = "0" / (["-"] DIGIT1 *DIGIT), within the exact integers of
+                // I-JSON.
                 const auto read_an_integer = [&](std::int64_t &integer) {
                     const bool is_negative = text[at] == '-';
                     if (is_negative)
@@ -246,7 +248,8 @@ constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64
 
 // The same for an index that a call gives. An index of an unsigned type counts from the start only, so one
 // compare with the count answers it.
-template <index_argument T> constexpr std::uint64_t count_of_elements_before_an_argument(T index, std::uint64_t count) noexcept
+template <index_argument T>
+constexpr std::uint64_t count_of_elements_before_an_argument(T index, std::uint64_t count) noexcept
 {
     if constexpr (std::is_unsigned_v<T>)
         return index < count ? std::uint64_t{index} : count;
@@ -264,8 +267,8 @@ struct found_by_a_follow {
 };
 
 // Follows the segments, none of which is a slice, from the item at `at` to the one item that they name, and
-// gives the cursor at that item. Where `absent_is_an_outcome` is false, an item that is not there is the error
-// path_not_found, and the items behind it are not passed.
+// gives the cursor at that item. Where `absent_is_an_outcome` is false, an item that is not there is the
+// error path_not_found, and the items behind it are not passed.
 template <byte B, class Report>
 constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<const segment> segments,
                                 std::span<const path_argument> arguments, std::span<const B> encoded,
@@ -273,7 +276,8 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
 {
     auto next_argument = arguments.begin();
     for (const segment &step : segments) {
-        const path_argument index = step.takes_an_argument ? *next_argument++ : path_argument{step.index, true};
+        const path_argument index =
+            step.takes_an_argument ? *next_argument++ : path_argument{step.index, true};
         const std::size_t place = encoded.size() - at.remaining();
         head container{};
         at = read_head_or_report(std::move(at), container, encoded, report);
@@ -291,12 +295,14 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 if (!at) [[unlikely]]
                     return {};
                 if (key.major == major_type::text_string) {
-                    front_and_rest<B> content = split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
+                    front_and_rest<B> content =
+                        split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
                     if (!content.rest()) [[unlikely]]
                         return {};
                     is_found = step.is_a_name && is_the_name(content.front(), name);
                     at = content.rest();
-                } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
+                } else if (key.major == major_type::unsigned_integer ||
+                           key.major == major_type::negative_integer) {
                     is_found = !step.is_a_name && index.is_in_range && is_the_integer(key, index.index);
                 } else {
                     at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
@@ -321,13 +327,15 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 return {};
             }
         } else if (container.major == major_type::array && !step.is_a_name) {
-            const std::uint64_t before =
-                index.is_in_range ? count_of_elements_before(index.index, container.argument) : container.argument;
+            const std::uint64_t before = index.is_in_range
+                                             ? count_of_elements_before(index.index, container.argument)
+                                             : container.argument;
             if (before == container.argument && !absent_is_an_outcome) [[unlikely]] {
                 report(errc::path_not_found, place);
                 return {};
             }
-            if (the_count_is_more_than_the_bytes_hold(before, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]] {
+            if (the_count_is_more_than_the_bytes_hold(before, rfc8949::size_of_initial_byte, at.remaining()))
+                [[unlikely]] {
                 report(errc::unexpected_end, encoded.size());
                 return {};
             }
@@ -375,8 +383,7 @@ constexpr std::size_t count_of_arguments_of(std::span<const segment> segments) n
 // The type of the one parameter of a function, from the signature that the deduction guide of std::function
 // gives.
 template <class Signature> struct parameter_of_the_signature;
-template <class R, class A> struct parameter_of_the_signature<std::function<R(A)>> : std::remove_cvref<A> {
-};
+template <class R, class A> struct parameter_of_the_signature<std::function<R(A)>> : std::remove_cvref<A> {};
 template <class F>
 using parameter_of = typename parameter_of_the_signature<decltype(std::function{std::declval<F &>()})>::type;
 
@@ -409,16 +416,16 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
     // Gives the cursor behind the item at `at` where `passes_the_rest` is true, and else a cursor that only
     // says that no error happened.
     constexpr cursor<B> call_for_each_selected_item(cursor<B> at, std::span<const segment> segments,
-                                                    std::span<const path_argument> arguments, bool is_the_root,
-                                                    bool passes_the_rest)
+                                                    std::span<const path_argument> arguments,
+                                                    bool is_the_root, bool passes_the_rest)
     {
         const std::size_t before_the_slice = static_cast<std::size_t>(
             std::ranges::distance(segments.begin(), std::ranges::find_if(segments, &segment::is_a_slice)));
         const std::span<const segment> to_the_array = segments.first(before_the_slice);
         const std::size_t arguments_to_the_array = count_of_arguments_of(to_the_array);
         found_by_a_follow found;
-        at = follow_from(std::move(at), text, to_the_array, arguments.first(arguments_to_the_array), encoded, report,
-                         !is_the_root, found);
+        at = follow_from(std::move(at), text, to_the_array, arguments.first(arguments_to_the_array), encoded,
+                         report, !is_the_root, found);
         if (!at) [[unlikely]]
             return {};
         if (found.is_absent)
@@ -426,7 +433,8 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         if (before_the_slice == segments.size()) {
             const std::size_t place = encoded.size() - at.remaining();
             if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
-                // Each selected item gets values of its own, so that no value of the item before reaches a call.
+                // Each selected item gets values of its own, so that no value of the item before reaches a
+                // call.
                 leaf = Leaf{};
                 at = leaf.fill_in_one_pass(std::move(at), encoded);
                 if (!at) [[unlikely]] {
@@ -489,27 +497,28 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         }
         if (!passes_the_rest)
             return at;
-        return skip_data_items(std::move(at), saturating_add(count - elements_passed, found.pending), encoded, report);
+        return skip_data_items(std::move(at), saturating_add(count - elements_passed, found.pending), encoded,
+                               report);
     }
 };
 
 template <byte B, class F>
-constexpr decode_result call_for_each_item_at_the_path(std::string_view text, std::span<const segment> segments,
-                                                       std::span<const path_argument> arguments,
-                                                       std::span<const B> encoded, F &each)
+constexpr decode_result
+call_for_each_item_at_the_path(std::string_view text, std::span<const segment> segments,
+                               std::span<const path_argument> arguments, std::span<const B> encoded, F &each)
 {
     walk_over_plain_cbor<B, parameter_of<F>, F> walk{text, encoded, each};
-    const cursor<B> end = walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
+    const cursor<B> end =
+        walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
     if (!end) [[unlikely]]
         return walk.report.found;
     return {walk.place_of_the_first_array, errc{}};
 }
 
 template <byte B, data_item T>
-[[gnu::cold]] constexpr decode_result find_the_error_at_the_path(std::string_view text,
-                                                                 std::span<const segment> segments,
-                                                                 std::span<const path_argument> arguments,
-                                                                 std::span<const B> encoded)
+[[gnu::cold]] constexpr decode_result
+find_the_error_at_the_path(std::string_view text, std::span<const segment> segments,
+                           std::span<const path_argument> arguments, std::span<const B> encoded)
 {
     report_of_the_error report;
     const cursor<B> at = follow(text, segments, arguments, encoded, report);
@@ -539,10 +548,10 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
     return {place, errc{}};
 }
 
-}
+} // namespace detail
 
-/// A JSONPath query as a template argument: `cbor::structs::at_path<"$.cars[500].engine.cc">`. A query that this
-/// version does not read does not compile.
+/// A JSONPath query as a template argument: `cbor::structs::at_path<"$.cars[500].engine.cc">`. A query that
+/// this version does not read does not compile.
 template <std::size_t N> struct path_expression {
     char text[N]{};
     std::array<detail::segment, N> segments{};
@@ -565,7 +574,8 @@ template <std::size_t N> struct path_expression {
     /// The count of arguments that the segments before segment `k` take.
     constexpr std::size_t count_of_arguments_before(std::size_t k) const noexcept
     {
-        return static_cast<std::size_t>(std::ranges::count_if(steps().first(k), &detail::segment::takes_an_argument));
+        return static_cast<std::size_t>(
+            std::ranges::count_if(steps().first(k), &detail::segment::takes_an_argument));
     }
     constexpr std::span<const detail::segment> steps() const & noexcept
     {
@@ -615,8 +625,8 @@ template <std::size_t Nodes, std::size_t Paths> struct tree_of_several_paths {
     fault_of_several_paths fault = fault_of_several_paths::none;
 };
 
-constexpr bool is_the_same_selector(const child_of_a_node &child, std::string_view text_of_the_child, const segment &step,
-                                    std::string_view text_of_the_step) noexcept
+constexpr bool is_the_same_selector(const child_of_a_node &child, std::string_view text_of_the_child,
+                                    const segment &step, std::string_view text_of_the_step) noexcept
 {
     if (child.is_a_name != step.is_a_name)
         return false;
@@ -648,7 +658,8 @@ inline constexpr auto tree_of_the_paths = [] {
                 auto &here = tree.nodes[node];
                 std::size_t found = no_place_in_the_tree;
                 for (std::size_t c = 0; c < here.count; ++c)
-                    if (is_the_same_selector(here.children[c], texts[here.children[c].path_with_the_name], step, texts[path]))
+                    if (is_the_same_selector(here.children[c], texts[here.children[c].path_with_the_name],
+                                             step, texts[path]))
                         found = c;
                 if (found != no_place_in_the_tree) {
                     const child_of_a_node &child = here.children[found];
@@ -703,7 +714,9 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     {
         if (child.destination != no_place_in_the_tree) {
             [&]<std::size_t... I>(std::index_sequence<I...>) {
-                std::ignore = ((child.destination == I ? (at = read_the_destination<I>(std::move(at)), true) : false) || ...);
+                std::ignore =
+                    ((child.destination == I ? (at = read_the_destination<I>(std::move(at)), true) : false) ||
+                     ...);
             }(std::index_sequence_for<Ts...>{});
             return at;
         }
@@ -713,10 +726,10 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         return at;
     }
 
-    // Passes the item at `at`, which the node `Node` of the tree describes, and fills what stands in it. Where
-    // no destination is open any more, it ends at once, and the cursor it gives only says that no error
-    // happened. Gives no cursor where the item is not well-formed, is no container, or holds an item of another
-    // kind than a destination; the single reads then decide.
+    // Passes the item at `at`, which the node `Node` of the tree describes, and fills what stands in it.
+    // Where no destination is open any more, it ends at once, and the cursor it gives only says that no error
+    // happened. Gives no cursor where the item is not well-formed, is no container, or holds an item of
+    // another kind than a destination; the single reads then decide.
     template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
     {
         if constexpr (Node >= std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>) {
@@ -747,14 +760,17 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                         for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
                             const child_of_a_node &child = node.children[c];
                             if (!is_found[c] && child.is_a_name &&
-                                is_the_name(content.front(), std::span<const char>{texts[child.path_with_the_name]}.subspan(
-                                                               child.start_of_the_name, child.size_of_the_name)))
+                                is_the_name(content.front(),
+                                            std::span<const char>{texts[child.path_with_the_name]}.subspan(
+                                                child.start_of_the_name, child.size_of_the_name)))
                                 matched = c;
                         }
                         at = content.rest();
-                    } else if (key.major == major_type::unsigned_integer || key.major == major_type::negative_integer) {
+                    } else if (key.major == major_type::unsigned_integer ||
+                               key.major == major_type::negative_integer) {
                         for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
-                            if (!is_found[c] && !node.children[c].is_a_name && is_the_integer(key, node.children[c].index))
+                            if (!is_found[c] && !node.children[c].is_a_name &&
+                                is_the_integer(key, node.children[c].index))
                                 matched = c;
                     } else {
                         at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
@@ -785,7 +801,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     std::size_t next = no_place_in_the_tree;
                     for (std::size_t c = 0; c < node.count; ++c)
                         if (!is_found[c] && !node.children[c].is_a_name &&
-                            (next == no_place_in_the_tree || node.children[c].index < node.children[next].index))
+                            (next == no_place_in_the_tree ||
+                             node.children[c].index < node.children[next].index))
                             next = c;
                     if (next == no_place_in_the_tree)
                         break;
@@ -794,7 +811,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     if (place_of_the_element >= container.argument)
                         continue;
                     const std::uint64_t between = place_of_the_element - elements_passed;
-                    if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
+                    if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte,
+                                                              at.remaining())) [[unlikely]]
                         return {};
                     at = skip_data_items(std::move(at), between, encoded, report);
                     if (!at) [[unlikely]]
@@ -807,7 +825,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     elements_passed = place_of_the_element + 1;
                 }
                 const std::uint64_t behind = container.argument - elements_passed;
-                if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte, at.remaining())) [[unlikely]]
+                if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte,
+                                                          at.remaining())) [[unlikely]]
                     return {};
                 return skip_data_items(std::move(at), behind, encoded, report);
             }
@@ -901,8 +920,7 @@ constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...v
     return the_single_reads_decide<B, paths...>(bytes, values...);
 }
 
-template <path_expression... paths> struct paths_inside_a_selected_item {
-};
+template <path_expression... paths> struct paths_inside_a_selected_item {};
 
 template <path_expression... paths, class... Ts>
 struct fields_of_a_selected_item<paths_inside_a_selected_item<paths...>, Ts...> {
@@ -912,15 +930,17 @@ struct fields_of_a_selected_item<paths_inside_a_selected_item<paths...>, Ts...> 
         std::size_t place_of_the_first = 0;
         return std::apply(
             [&](Ts &...value) {
-                return detail::fill_in_one_pass<paths...>(std::move(at), encoded, true, place_of_the_first, value...);
+                return detail::fill_in_one_pass<paths...>(std::move(at), encoded, true, place_of_the_first,
+                                                          value...);
             },
             values);
     }
     // The single read of each path in the bytes that start with the selected item.
     template <byte B> constexpr decode_result fill_by_the_single_reads(std::span<const B> from_the_item)
     {
-        return std::apply([&](Ts &...value) { return the_single_reads_decide<B, paths...>(from_the_item, value...); },
-                          values);
+        return std::apply(
+            [&](Ts &...value) { return the_single_reads_decide<B, paths...>(from_the_item, value...); },
+            values);
     }
 };
 
@@ -936,22 +956,23 @@ template <class... Ts> inline constexpr bool one_holds_a_view<std::tuple<Ts...>>
 
 // A function object that takes one item for each of `Count` paths, each as a value or a reference to const.
 template <class F, std::size_t Count>
-concept takes_an_item_for_each_path = requires { typename signature_of<F>::type; } &&
-                                      std::tuple_size_v<typename signature_of<F>::type> == Count &&
-                                      each_is_a_data_item<typename signature_of<F>::type> &&
-                                      signature_of<F>::each_takes_a_const_value;
+concept takes_an_item_for_each_path =
+    requires { typename signature_of<F>::type; } &&
+    std::tuple_size_v<typename signature_of<F>::type> == Count &&
+    each_is_a_data_item<typename signature_of<F>::type> && signature_of<F>::each_takes_a_const_value;
 
 template <path_expression first, path_expression... inside, byte B, class F>
-constexpr decode_result call_for_the_fields_of_each_item(std::span<const path_argument> arguments, std::span<const B> bytes,
-                                                         F &each)
+constexpr decode_result call_for_the_fields_of_each_item(std::span<const path_argument> arguments,
+                                                         std::span<const B> bytes, F &each)
 {
     the_paths_stand_together<inside...>();
-    using fields = typename fields_for<paths_inside_a_selected_item<inside...>, typename signature_of<F>::type>::type;
+    using fields =
+        typename fields_for<paths_inside_a_selected_item<inside...>, typename signature_of<F>::type>::type;
     const auto call = [&](const fields &of_one_item) { std::apply(each, of_one_item.values); };
     return call_for_each_item_at_the_path(first.view(), first.steps(), arguments, bytes, call);
 }
 
-}
+} // namespace detail
 
 namespace structs
 {
@@ -968,26 +989,30 @@ template <path_expression path, range_of_bytes R, detail::data_item T, detail::i
             (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(), std::span<const detail::path_argument>{arguments},
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
+    return detail::read_at_the_path(path.view(), path.steps(),
+                                    std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-            (sizeof...(Indices) == path.count_of_arguments())
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
+                (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &&encoded, T &value, Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-            (sizeof...(Indices) == path.count_of_arguments())
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
+            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(), std::span<const detail::path_argument>{arguments},
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
+    return detail::read_at_the_path(path.view(), path.steps(),
+                                    std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
 }
 
@@ -997,22 +1022,24 @@ template <path_expression path, range_of_bytes R, detail::data_item T, detail::i
             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(), std::span<const detail::path_argument>{arguments},
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
+    return detail::read_at_the_path(path.view(), path.steps(),
+                                    std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
 }
 
 /// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the
-/// bytes: `cbor::structs::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as many values as
-/// paths, and each value is filled from its path. The result is the one that `at_path` gives for each path and
-/// its value in the order of the paths: the first error ends the call, and every value then holds `T{}`. A
-/// value that is a `std::optional` becomes empty where the item of its path is not there; for any other value
-/// that is the error `path_not_found`. An item of another kind on the way of a path is an error for every
-/// value. Among several paths none holds a wildcard, a slice or a pair of braces, none is the same as another
-/// and none is the start of another; such a call does not compile. An array that a path enters with an index
-/// from its end is read once for each path. After a success, the
-/// offset of the result is the place of the item of the first path, or zero where that item is not there.
-/// Bytes after the last item that a path names are not read.
+/// bytes: `cbor::structs::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as
+/// many values as paths, and each value is filled from its path. The result is the one that `at_path` gives
+/// for each path and its value in the order of the paths: the first error ends the call, and every value then
+/// holds `T{}`. A value that is a `std::optional` becomes empty where the item of its path is not there; for
+/// any other value that is the error `path_not_found`. An item of another kind on the way of a path is an
+/// error for every value. Among several paths none holds a wildcard, a slice or a pair of braces, none is the
+/// same as another and none is the start of another; such a call does not compile. An array that a path
+/// enters with an index from its end is read once for each path. After a success, the offset of the result is
+/// the place of the item of the first path, or zero where that item is not there. Bytes after the last item
+/// that a path names are not read.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
@@ -1026,7 +1053,7 @@ constexpr decode_result at_path(const R &encoded, Ts &...values)
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
-            (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
+                (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr decode_result at_path(const R &&encoded, Ts &...values) = delete;
 
 /// The same read into values of which one or more then point into `encoded`. A temporary that owns its bytes
@@ -1050,24 +1077,26 @@ constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(values), Ts &...value
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
 
-/// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of the
-/// bytes: `cbor::structs::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds a wildcard
-/// selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in brackets, each
-/// part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each` takes one
-/// parameter, whose type says as what each item is read; the reference that it gets is valid during the call
-/// only, and what `each` returns is ignored. An
-/// element that does not hold the item that the rest of `path` names gives no call and no error. An item of
-/// another kind than `path` states is an error, where RFC 9535 selects nothing: a selector on an item that
-/// is no array, a name on an item that is no map, and an item that is not of the type of the parameter; so a
-/// wildcard on a map is an error. The call ends at the first error, after the calls for the items before it.
-/// After a success, the offset of the result is the place of the first array that a selector stands on.
+/// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of
+/// the bytes: `cbor::structs::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds
+/// a wildcard selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in
+/// brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each`
+/// takes one parameter, whose type says as what each item is read; the reference that it gets is valid during
+/// the call only, and what `each` returns is ignored. An element that does not hold the item that the rest of
+/// `path` names gives no call and no error. An item of another kind than `path` states is an error, where RFC
+/// 9535 selects nothing: a selector on an item that is no array, a name on an item that is no map, and an
+/// item that is not of the type of the parameter; so a wildcard on a map is an error. The call ends at the
+/// first error, after the calls for the items before it. After a success, the offset of the result is the
+/// place of the first array that a selector stands on.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-             (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+    requires(path.selects_several_items()) &&
+            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
+            (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
                                                   std::span<const detail::path_argument>{arguments},
                                                   detail::bytes_of(encoded), each);
@@ -1075,20 +1104,23 @@ constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
-             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(path.selects_several_items()) &&
+                detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+                detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
+                (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same for an `each` whose parameter is a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
-             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires(path.selects_several_items()) &&
+            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
+            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
                                                   std::span<const detail::path_argument>{arguments},
                                                   detail::bytes_of(encoded), each);
@@ -1096,30 +1128,32 @@ constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
 
 /// The same from the bytes that the view `encoded` points at.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) && detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
-             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+    requires(path.selects_several_items()) &&
+            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
+            std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
                                                   std::span<const detail::path_argument>{arguments},
                                                   detail::bytes_of(encoded), each);
 }
 
-/// Calls `each` once for every item that `path` selects, with the items that the further paths name inside that
-/// item: `cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view text,
-/// std::string_view name) { ... })`. `path` holds a wildcard or a slice, as in the form with one path and a
-/// function. `each` takes one parameter for each further path, in their order; the type of a parameter says
-/// as what its item is read, and it is a value or a reference to const. One pass over a selected item fills
-/// them. An element that does not hold the item that the rest of `path` names gives no call and no error, as
-/// in the form with one path. A selected item that does not hold the item of a further path ends the call with `path_not_found`;
-/// where the parameter of that path is a `std::optional`, the call is made with an empty one. An item of
-/// another kind than a further path or a parameter states is an error. The call ends at the first error, after
-/// the calls for the items before it. A parameter that is a view is valid during the call only. The further
-/// paths hold no wildcard, no slice and no pair of braces, none is the same as another and none is the start
-/// of another. A function object with a call operator that is a template or that is overloaded has no one
-/// signature and does not compile.
+/// Calls `each` once for every item that `path` selects, with the items that the further paths name inside
+/// that item: `cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view
+/// text, std::string_view name) { ... })`. `path` holds a wildcard or a slice, as in the form with one path
+/// and a function. `each` takes one parameter for each further path, in their order; the type of a parameter
+/// says as what its item is read, and it is a value or a reference to const. One pass over a selected item
+/// fills them. An element that does not hold the item that the rest of `path` names gives no call and no
+/// error, as in the form with one path. A selected item that does not hold the item of a further path ends
+/// the call with `path_not_found`; where the parameter of that path is a `std::optional`, the call is made
+/// with an empty one. An item of another kind than a further path or a parameter states is an error. The call
+/// ends at the first error, after the calls for the items before it. A parameter that is a view is valid
+/// during the call only. The further paths hold no wildcard, no slice and no pair of braces, none is the same
+/// as another and none is the start of another. A function object with a call operator that is a template or
+/// that is overloaded has no one signature and does not compile.
 template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
@@ -1128,7 +1162,8 @@ template <path_expression path, path_expression second, path_expression... more,
             (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_the_fields_of_each_item<path, second, more...>(
         std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
 }
@@ -1137,9 +1172,9 @@ constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
 template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
-            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
-            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
-            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+                detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+                detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
+                (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same calls with parameters of which one or more point into `encoded`.
@@ -1151,7 +1186,8 @@ template <path_expression path, path_expression second, path_expression... more,
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_the_fields_of_each_item<path, second, more...>(
         std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
 }
@@ -1162,16 +1198,18 @@ template <path_expression path, path_expression second, path_expression... more,
     requires(path.selects_several_items()) &&
             detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
             detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
-            std::ranges::view<R> && std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+            std::ranges::view<R> && std::ranges::borrowed_range<R> &&
+            (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{detail::as_a_path_argument(indices)...};
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
     return detail::call_for_the_fields_of_each_item<path, second, more...>(
         std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
 }
 
-}
+} // namespace structs
 
-}
+} // namespace cbor
 
 #endif

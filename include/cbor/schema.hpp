@@ -1,7 +1,7 @@
-// cbor::schema: a plain struct of the user becomes CBOR in which every item has one fixed size, so the place of
-// each member is known at compile time (RFC 8949, section 3). The bytes are well-formed and valid CBOR; they
-// are not deterministically encoded in the sense of section 4.2, because a number keeps the width of its type.
-// https://www.rfc-editor.org/rfc/rfc8949
+// cbor::schema: a plain struct of the user becomes CBOR in which every item has one fixed size, so the place
+// of each member is known at compile time (RFC 8949, section 3). The bytes are well-formed and valid CBOR;
+// they are not deterministically encoded in the sense of section 4.2, because a number keeps the width of its
+// type. https://www.rfc-editor.org/rfc/rfc8949
 #ifndef CBOR_SCHEMA_HPP
 #define CBOR_SCHEMA_HPP
 
@@ -61,13 +61,12 @@ concept schema_null = std::same_as<T, std::nullptr_t> || std::same_as<T, std::mo
 // An enumeration whose underlying type is fixed, so that every value of that type is a value of the
 // enumeration. It stands on the wire as the integer of its underlying type.
 template <class T>
-concept schema_enumeration = enumeration_with_a_fixed_underlying_type<T> && !enumeration_that_names_a_tag<T> &&
-                             (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
+concept schema_enumeration =
+    enumeration_with_a_fixed_underlying_type<T> && !enumeration_that_names_a_tag<T> &&
+    (schema_unsigned<std::underlying_type_t<T>> || schema_signed<std::underlying_type_t<T>>);
 
-template <class T> struct type_on_the_wire : std::type_identity<T> {
-};
-template <schema_enumeration T> struct type_on_the_wire<T> : std::underlying_type<T> {
-};
+template <class T> struct type_on_the_wire : std::type_identity<T> {};
+template <schema_enumeration T> struct type_on_the_wire<T> : std::underlying_type<T> {};
 template <class T> using type_on_the_wire_t = typename type_on_the_wire<T>::type;
 
 template <class T>
@@ -82,8 +81,8 @@ template <class T>
 concept schema_floating = floating_point<T> || schema_float16<T>;
 
 template <class T>
-concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
-                      schema_enumeration<T>;
+concept schema_leaf = schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> ||
+                      schema_null<T> || schema_enumeration<T>;
 
 // Every struct and every class names a tag. A type with no tag does not compile where its tag number is read.
 template <class T>
@@ -93,8 +92,7 @@ concept struct_with_a_tag = structure<T>;
 template <class T>
 concept tagged_wrapper = is_a_tagged_item<T> || tagged_standard_type<T>;
 
-template <class T> struct content_of {
-};
+template <class T> struct content_of {};
 template <class T, tag_of_the_type Tag> struct content_of<basic_tagged_item<T, Tag>> : std::type_identity<T> {
     static constexpr std::uint64_t number = Tag.number;
 };
@@ -124,13 +122,11 @@ template <class T> constexpr std::size_t size_of_the_tag_head_of() noexcept
         return 0;
 }
 
-template <std::uint64_t Number> struct tag_head_with {
-};
-struct days_of_a_date {
-};
+template <std::uint64_t Number> struct tag_head_with {};
+struct days_of_a_date {};
 
-// A duration of RFC 9581 as it stands on the wire: its whole seconds, rounded down, and the rest as a count of
-// its unit, which is never negative (RFC 9581, section 3.3).
+// A duration of RFC 9581 as it stands on the wire: its whole seconds, rounded down, and the rest as a count
+// of its unit, which is never negative (RFC 9581, section 3.3).
 struct seconds_and_fraction {
     std::int64_t seconds = 0;
     std::int64_t fraction = 0;
@@ -138,7 +134,8 @@ struct seconds_and_fraction {
 };
 
 template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t units_of_a_second_of = static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
+inline constexpr std::uint64_t units_of_a_second_of =
+    static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
 
 template <duration_of_rfc9581 D>
 inline constexpr std::int64_t greatest_fraction_of_a_second_of = D{std::chrono::seconds{1}}.count() - 1;
@@ -152,13 +149,15 @@ template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_frac
     return {std::chrono::floor<std::chrono::seconds>(since).count(), fraction.count()};
 }
 
-template <duration_of_rfc9581 D> inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
+template <duration_of_rfc9581 D>
+inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
 template <duration_of_rfc9581 D>
 inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
 
-// The duration of seconds and a fraction that lie between the least and the greatest of D: no product and no sum
-// leaves the range of the count of D.
-template <duration_of_rfc9581 D> constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
+// The duration of seconds and a fraction that lie between the least and the greatest of D: no product and no
+// sum leaves the range of the count of D.
+template <duration_of_rfc9581 D>
+constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
 {
     constexpr std::chrono::seconds one_second{1};
     const D fraction{static_cast<typename D::rep>(parts.fraction)};
@@ -166,23 +165,22 @@ template <duration_of_rfc9581 D> constexpr D duration_of_seconds_and_fraction_in
                               : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
 }
 
-// The key of the fraction of D: -3 for milliseconds, -6 for microseconds, -9 for nanoseconds (RFC 9581, section
-// 3.3). A negative key -n has the argument n - 1 on the wire.
+// The key of the fraction of D: -3 for milliseconds, -6 for microseconds, -9 for nanoseconds (RFC 9581,
+// section 3.3). A negative key -n has the argument n - 1 on the wire.
 template <duration_of_rfc9581 D>
 inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
-    static_cast<std::uint64_t>(std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
-        return ten_to_the(digits) < units_of_a_second_of<D>;
-    }))) - 1;
+    static_cast<std::uint64_t>(
+        std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
+                                  return ten_to_the(digits) < units_of_a_second_of<D>;
+                              }))) -
+    1;
 
-// The layout of a time and of a duration of RFC 9581 (tags 1001 and 1002): the tag, a map that starts with the
-// key of the base time, the whole seconds in 8 bytes, and for a unit finer than a second the key of the fraction
-// and the fraction in 4 bytes. Each item has a fixed width, so the item has a fixed size.
-template <std::size_t Pairs> struct map_that_starts_with_the_base_time {
-};
-template <class D> struct key_of_the_fraction_of_rfc9581 {
-};
-template <class D> struct seconds_and_fraction_of_rfc9581 {
-};
+// The layout of a time and of a duration of RFC 9581 (tags 1001 and 1002): the tag, a map that starts with
+// the key of the base time, the whole seconds in 8 bytes, and for a unit finer than a second the key of the
+// fraction and the fraction in 4 bytes. Each item has a fixed width, so the item has a fixed size.
+template <std::size_t Pairs> struct map_that_starts_with_the_base_time {};
+template <class D> struct key_of_the_fraction_of_rfc9581 {};
+template <class D> struct seconds_and_fraction_of_rfc9581 {};
 template <extended_time_or_duration T>
 inline constexpr bool has_a_fraction_on_the_wire =
     !std::same_as<typename duration_of_the_extended_type<T>::type, std::chrono::seconds>;
@@ -191,7 +189,8 @@ inline constexpr std::size_t place_of_the_map_of_rfc9581 =
     head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size;
 template <extended_time_or_duration T>
 inline constexpr std::size_t place_of_the_seconds_of_rfc9581 =
-    place_of_the_map_of_rfc9581<T> + head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U).size +
+    place_of_the_map_of_rfc9581<T> +
+    head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U).size +
     head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).size;
 template <extended_time_or_duration T>
 inline constexpr std::size_t place_of_the_key_of_the_fraction_of_rfc9581 =
@@ -199,15 +198,19 @@ inline constexpr std::size_t place_of_the_key_of_the_fraction_of_rfc9581 =
 template <extended_time_or_duration T>
 inline constexpr std::size_t place_of_the_fraction_of_rfc9581 =
     place_of_the_key_of_the_fraction_of_rfc9581<T> +
-    head_in_shortest_form(major_type::negative_integer,
-                          argument_of_the_key_of_the_fraction_of<typename duration_of_the_extended_type<T>::type>).size;
+    head_in_shortest_form(
+        major_type::negative_integer,
+        argument_of_the_key_of_the_fraction_of<typename duration_of_the_extended_type<T>::type>)
+        .size;
 template <extended_time_or_duration T>
 inline constexpr std::size_t size_of_an_item_of_rfc9581 =
-    has_a_fraction_on_the_wire<T> ? place_of_the_fraction_of_rfc9581<T> + rfc8949::size_of_initial_byte + sizeof(std::uint32_t)
-                                  : place_of_the_key_of_the_fraction_of_rfc9581<T>;
+    has_a_fraction_on_the_wire<T>
+        ? place_of_the_fraction_of_rfc9581<T> + rfc8949::size_of_initial_byte + sizeof(std::uint32_t)
+        : place_of_the_key_of_the_fraction_of_rfc9581<T>;
 
 template <class T> inline constexpr bool has_a_fixed_size = schema_leaf<T>;
-template <class E, std::size_t N> inline constexpr bool has_a_fixed_size<std::array<E, N>> = has_a_fixed_size<E>;
+template <class E, std::size_t N>
+inline constexpr bool has_a_fixed_size<std::array<E, N>> = has_a_fixed_size<E>;
 template <std::size_t N> inline constexpr bool has_a_fixed_size<std::array<std::byte, N>> = true;
 template <tagged_standard_type T> inline constexpr bool has_a_fixed_size<T> = true;
 template <extended_time_or_duration T> inline constexpr bool has_a_fixed_size<T> = true;
@@ -243,7 +246,8 @@ template <> inline constexpr bool is_a_schema_type<std::span<const std::byte>> =
 template <class E, class A>
 inline constexpr bool is_a_schema_type<std::vector<E, A>> =
     std::same_as<E, std::byte> || (!std::same_as<E, bool> && is_a_schema_type<E>);
-template <class E, std::size_t N> inline constexpr bool is_a_schema_type<std::array<E, N>> = is_a_schema_type<E>;
+template <class E, std::size_t N>
+inline constexpr bool is_a_schema_type<std::array<E, N>> = is_a_schema_type<E>;
 template <std::size_t N> inline constexpr bool is_a_schema_type<std::array<std::byte, N>> = true;
 template <class E, class A>
 inline constexpr bool is_a_schema_type<std::deque<E, A>> =
@@ -254,15 +258,16 @@ inline constexpr bool is_a_schema_type<std::list<E, A>> =
 template <class E>
 inline constexpr bool is_a_schema_type<std::span<const E>> = !std::same_as<E, bool> && is_a_schema_type<E>;
 
-// A std::vector, a std::deque, a std::list or a std::span of const elements: an array whose count the type does
-// not state. They have one form on the wire.
+// A std::vector, a std::deque, a std::list or a std::span of const elements: an array whose count the type
+// does not state. They have one form on the wire.
 template <class T>
-inline constexpr bool is_a_sequence_of_any_count = is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_span_of_const<T>;
-
+inline constexpr bool is_a_sequence_of_any_count =
+    is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_span_of_const<T>;
 
 // An optional is null or its value, so the value itself must not be null or an optional.
 template <class T>
-inline constexpr bool is_a_schema_type<std::optional<T>> = is_a_schema_type<T> && !is_an_optional<T> && !schema_null<T>;
+inline constexpr bool is_a_schema_type<std::optional<T>> =
+    is_a_schema_type<T> && !is_an_optional<T> && !schema_null<T>;
 // The index of the alternative stands on the wire as a uint8.
 template <class... Ts>
 inline constexpr bool is_a_schema_type<std::variant<Ts...>> =
@@ -270,9 +275,9 @@ inline constexpr bool is_a_schema_type<std::variant<Ts...>> =
 // A NaN breaks the order that a sorted map requires, and 0.0 and -0.0 are two keys on the wire and one in
 // C++, so a key is no floating-point number.
 template <map T>
-inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_type> &&
-                                            is_a_schema_type<typename T::mapped_type> &&
-                                            !schema_floating<typename T::key_type>;
+inline constexpr bool is_a_schema_type<T> =
+    is_a_schema_type<typename T::key_type> && is_a_schema_type<typename T::mapped_type> &&
+    !schema_floating<typename T::key_type>;
 
 // A set of the standard library whose insert says whether the element is new. A set over a sorted
 // container is not taken: a fill of one element at a time takes quadratic time for an input in descending
@@ -286,21 +291,25 @@ concept schema_set = requires(T &value, typename T::key_type key) {
 } && !requires { typename T::container_type; } && !map<T>;
 
 template <schema_set T>
-inline constexpr bool is_a_schema_type<T> = is_a_schema_type<typename T::key_type> && !schema_floating<typename T::key_type>;
+inline constexpr bool is_a_schema_type<T> =
+    is_a_schema_type<typename T::key_type> && !schema_floating<typename T::key_type>;
 
 template <class T>
 concept set_of_fixed_elements = schema_set<T> && has_a_fixed_size<typename T::key_type>;
 
-inline constexpr std::size_t size_of_the_tag_head_of_a_set = head_in_shortest_form(major_type::tag, tag_of_a_set).size;
+inline constexpr std::size_t size_of_the_tag_head_of_a_set =
+    head_in_shortest_form(major_type::tag, tag_of_a_set).size;
 
 template <class T>
-concept map_of_fixed_pairs = map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
+concept map_of_fixed_pairs =
+    map<T> && has_a_fixed_size<typename T::key_type> && has_a_fixed_size<typename T::mapped_type>;
 
-// A std::vector, a std::deque, a std::list or a std::array whose elements have a dynamic size: a pair of a table
-// of offsets and the elements. A std::span is written in this form and is not read.
+// A std::vector, a std::deque, a std::list or a std::array whose elements have a dynamic size: a pair of a
+// table of offsets and the elements. A std::span is written in this form and is not read.
 template <class T>
-concept sequence_of_dynamic_elements = (is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_std_array<T>) && !byte_string<T> &&
-                                       !byte_string_of_fixed_size<T> && !has_a_fixed_size<std::ranges::range_value_t<T>>;
+concept sequence_of_dynamic_elements =
+    (is_a_vector<T> || is_a_deque_or_a_list<T> || is_a_std_array<T>) && !byte_string<T> &&
+    !byte_string_of_fixed_size<T> && !has_a_fixed_size<std::ranges::range_value_t<T>>;
 template <class T, std::size_t... I>
 constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 {
@@ -308,7 +317,8 @@ constexpr bool every_member_is_a_schema_type(std::index_sequence<I...>) noexcept
 }
 template <class T> consteval bool refuses_a_member_with_a_tag_of_its_entry() noexcept
 {
-    constexpr bool has_one = a_member_has_a_tag_of_its_entry<T>(std::make_index_sequence<count_of_members<T>>{});
+    constexpr bool has_one =
+        a_member_has_a_tag_of_its_entry<T>(std::make_index_sequence<count_of_members<T>>{});
     static_assert(!has_one, "cbor: cbor::schema takes no member with a tag of its entry");
     return !has_one;
 }
@@ -332,8 +342,7 @@ concept schema_struct_of_fixed_size = schema_struct<T> && has_a_fixed_size<T>;
 template <class T>
 concept schema_struct_of_dynamic_size = schema_struct<T> && !has_a_fixed_size<T>;
 
-template <std::size_t Count> struct array_of {
-};
+template <std::size_t Count> struct array_of {};
 
 inline constexpr std::size_t size_of_an_offset = rfc8949::size_of_initial_byte + sizeof(std::uint32_t);
 
@@ -347,30 +356,31 @@ concept typed_std_array = is_a_std_array<T> && typed_array_element<typename T::v
 template <class T>
 concept typed_vector = is_a_sequence_of_any_count<T> && typed_array_element<typename T::value_type>;
 
-// A std::deque of numbers is read and written through a block of this many elements, so that the sink takes many
-// elements in one piece. A std::list keeps its nodes over a read and is read and written one element at a time:
-// a bench showed the block to be the slower form for it.
+// A std::deque of numbers is read and written through a block of this many elements, so that the sink takes
+// many elements in one piece. A std::list keeps its nodes over a read and is read and written one element at
+// a time: a bench showed the block to be the slower form for it.
 inline constexpr std::size_t count_of_elements_in_a_block_of_a_typed_array = 256;
 
-template <class E, std::size_t Count> struct typed_array_of {
-};
+template <class E, std::size_t Count> struct typed_array_of {};
 
-template <std::size_t Count> struct byte_string_of {
-};
+template <std::size_t Count> struct byte_string_of {};
 
 template <byte_string_of_fixed_size T>
 inline constexpr std::size_t size_of_the_head_of_a_byte_string_of_fixed_size =
     head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).size;
 
 template <typed_array_element E>
-inline constexpr std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(std::uint8_t)> tag_head_of_a_typed_array =
-    head_in_native_width(major_type::tag, tag_of_a_typed_array<E>());
+inline constexpr std::array<std::byte, rfc8949::size_of_initial_byte + sizeof(std::uint8_t)>
+    tag_head_of_a_typed_array = head_in_native_width(major_type::tag, tag_of_a_typed_array<E>());
 
-inline constexpr std::size_t size_of_the_tag_head_of_a_typed_array = rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
-inline constexpr std::size_t size_of_the_heads_of_a_typed_vector = size_of_the_tag_head_of_a_typed_array + size_of_an_offset;
+inline constexpr std::size_t size_of_the_tag_head_of_a_typed_array =
+    rfc8949::size_of_initial_byte + sizeof(std::uint8_t);
+inline constexpr std::size_t size_of_the_heads_of_a_typed_vector =
+    size_of_the_tag_head_of_a_typed_array + size_of_an_offset;
 
 template <typed_std_array T>
-inline constexpr std::size_t size_of_the_bytes_of_a_typed_std_array = std::tuple_size_v<T> * sizeof(typename T::value_type);
+inline constexpr std::size_t size_of_the_bytes_of_a_typed_std_array =
+    std::tuple_size_v<T> * sizeof(typename T::value_type);
 
 template <typed_std_array T>
 inline constexpr std::size_t size_of_the_heads_of_a_typed_std_array =
@@ -378,7 +388,6 @@ inline constexpr std::size_t size_of_the_heads_of_a_typed_std_array =
     head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).size;
 
 template <class T> constexpr std::size_t encoded_size_of() noexcept;
-
 
 template <class M> constexpr std::size_t size_among_the_fixed_members() noexcept
 {
@@ -399,12 +408,14 @@ constexpr std::size_t sum_of_the_sizes_of_fixed_members(std::index_sequence<I...
     return (std::size_t{0} + ... + size_among_the_fixed_members<type_of_member<I, T>>());
 }
 
-template <class T, std::size_t... I> constexpr std::size_t size_of_the_jump_table(std::index_sequence<I...>) noexcept
+template <class T, std::size_t... I>
+constexpr std::size_t size_of_the_jump_table(std::index_sequence<I...>) noexcept
 {
     return (std::size_t{0} + ... + size_in_the_jump_table<type_of_member<I, T>>());
 }
 
-template <class T, std::size_t... I> constexpr std::size_t count_of_dynamic_members(std::index_sequence<I...>) noexcept
+template <class T, std::size_t... I>
+constexpr std::size_t count_of_dynamic_members(std::index_sequence<I...>) noexcept
 {
     return (std::size_t{0} + ... + (has_a_fixed_size<type_of_member<I, T>> ? 0 : 1));
 }
@@ -462,19 +473,20 @@ template <class T> constexpr std::size_t encoded_size_of() noexcept
 
 template <class T, std::size_t I> constexpr std::size_t offset_of_the_element() noexcept
 {
-    return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size + I * encoded_size_of<typename T::value_type>();
+    return head_in_shortest_form(major_type::array, std::tuple_size_v<T>).size +
+           I * encoded_size_of<typename T::value_type>();
 }
 
 // The place of a fixed member, or the place of the entry of a dynamic member in the jump table.
 template <class T, std::size_t I> constexpr std::size_t offset_of_the_member() noexcept
 {
     const std::size_t heads = size_of_the_tag_head_of<T>() + size_of_the_head_of_the_array<T>();
-    const std::size_t fixed_members_before = heads + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<I>{});
+    const std::size_t fixed_members_before =
+        heads + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<I>{});
     if constexpr (has_a_fixed_size<type_of_member<I, T>>)
         return fixed_members_before;
     else
-        return heads +
-               sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<count_of_members<T>>{}) +
+        return heads + sum_of_the_sizes_of_fixed_members<T>(std::make_index_sequence<count_of_members<T>>{}) +
                size_of_the_jump_table<T>(std::make_index_sequence<I>{});
 }
 
@@ -503,11 +515,14 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
             !give(std::type_identity<std::int64_t>{}, place_at<At + place_of_the_seconds_of_rfc9581<T>>{}))
             return false;
         if constexpr (has_a_fraction_on_the_wire<T>) {
-            if (!give(key_of_the_fraction_of_rfc9581<D>{}, place_at<At + place_of_the_key_of_the_fraction_of_rfc9581<T>>{}) ||
-                !give(std::type_identity<std::uint32_t>{}, place_at<At + place_of_the_fraction_of_rfc9581<T>>{}))
+            if (!give(key_of_the_fraction_of_rfc9581<D>{},
+                      place_at<At + place_of_the_key_of_the_fraction_of_rfc9581<T>>{}) ||
+                !give(std::type_identity<std::uint32_t>{},
+                      place_at<At + place_of_the_fraction_of_rfc9581<T>>{}))
                 return false;
         }
-        return give(seconds_and_fraction_of_rfc9581<D>{}, place_at<At + place_of_the_seconds_of_rfc9581<T>>{});
+        return give(seconds_and_fraction_of_rfc9581<D>{},
+                    place_at<At + place_of_the_seconds_of_rfc9581<T>>{});
     } else if constexpr (typed_std_array<T>) {
         return give(typed_array_of<typename T::value_type, std::tuple_size_v<T>>{}, place_at<At>{});
     } else if constexpr (byte_string_of_fixed_size<T>) {
@@ -516,20 +531,23 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
         if (!give(array_of<std::tuple_size_v<T>>{}, place_at<At>{}))
             return false;
         return [&]<std::size_t... I>(std::index_sequence<I...>) {
-            return (visit_the_layout<typename T::value_type, At + offset_of_the_element<T, I>()>(give) && ...);
+            return (visit_the_layout<typename T::value_type, At + offset_of_the_element<T, I>()>(give) &&
+                    ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
         if constexpr (struct_with_a_tag<T>) {
             if (!give(tag_head_with<tag_number_of<T>()>{}, place_at<At>{}))
                 return false;
         }
-        if (!give(array_of<count_of_items_of_the_struct<T>()>{}, place_at<At + size_of_the_tag_head_of<T>()>{}))
+        if (!give(array_of<count_of_items_of_the_struct<T>()>{},
+                  place_at<At + size_of_the_tag_head_of<T>()>{}))
             return false;
         const auto visit_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
                 return visit_the_layout<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(give);
             else
-                return give(std::type_identity<std::uint32_t>{}, place_at<At + offset_of_the_member<T, I>()>{});
+                return give(std::type_identity<std::uint32_t>{},
+                            place_at<At + offset_of_the_member<T, I>()>{});
         };
         return [&]<std::size_t... I>(std::index_sequence<I...>) {
             return (visit_the_member(std::in_place_index<I>) && ...);
@@ -543,7 +561,8 @@ constexpr std::span<const B, Size> part(std::span<const B, N> all) noexcept
     return all.template subspan<At, Size>();
 }
 
-template <std::size_t At, byte B, std::size_t N> constexpr std::uint8_t byte_at(std::span<const B, N> all) noexcept
+template <std::size_t At, byte B, std::size_t N>
+constexpr std::uint8_t byte_at(std::span<const B, N> all) noexcept
 {
     return to_uint8(part<At, rfc8949::size_of_initial_byte>(all).front());
 }
@@ -555,14 +574,15 @@ constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
         return byte_at<At + rfc8949::size_of_initial_byte>(all);
     } else {
         std::array<B, sizeof(U)> in_network_byte_order{};
-        std::ranges::copy(part<At + rfc8949::size_of_initial_byte, sizeof(U)>(all), in_network_byte_order.begin());
+        std::ranges::copy(part<At + rfc8949::size_of_initial_byte, sizeof(U)>(all),
+                          in_network_byte_order.begin());
         const U loaded = std::bit_cast<U>(in_network_byte_order);
         return std::endian::native == std::endian::little ? std::byteswap(loaded) : loaded;
     }
 }
 
-inline constexpr std::uint8_t bit_of_the_negative_major_type =
-    std::uint8_t{1} << rfc8949::bits_of_additional_information;
+inline constexpr std::uint8_t bit_of_the_negative_major_type = std::uint8_t{1}
+                                                               << rfc8949::bits_of_additional_information;
 inline constexpr std::uint8_t every_bit = std::numeric_limits<std::uint8_t>::max();
 
 template <schema_leaf T> constexpr std::uint8_t head_of() noexcept
@@ -594,11 +614,13 @@ template <schema_leaf T> constexpr std::uint8_t mask_of_the_head_of() noexcept
 
 template <byte B, std::size_t N> struct heads_are_compared {
     std::span<const B, N> all;
-    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
+    template <class T, std::size_t At>
+    constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
     {
         return (byte_at<At>(all) & mask_of_the_head_of<T>()) == head_of<T>();
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
     {
         const shortest_head expected = head_in_shortest_form(major_type::array, Count);
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
@@ -613,9 +635,11 @@ template <byte B, std::size_t N> struct heads_are_compared {
         return std::ranges::equal(tag_head_of_a_typed_array<E>,
                                   part<At, size_of_the_tag_head_of_a_typed_array>(all), is_the_byte) &&
                std::ranges::equal(of_the_bytes.used(),
-                                  all.subspan(At + size_of_the_tag_head_of_a_typed_array, of_the_bytes.size), is_the_byte);
+                                  all.subspan(At + size_of_the_tag_head_of_a_typed_array, of_the_bytes.size),
+                                  is_the_byte);
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(byte_string_of<Count>, place_at<At>) const noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(byte_string_of<Count>, place_at<At>) const noexcept
     {
         const shortest_head expected = head_in_shortest_form(major_type::byte_string, Count);
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
@@ -626,27 +650,36 @@ template <byte B, std::size_t N> struct heads_are_compared {
         const shortest_head expected = head_in_shortest_form(major_type::tag, Number);
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
     }
-    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept { return true; }
+    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept
+    {
+        return true;
+    }
     template <std::size_t Pairs, std::size_t At>
     constexpr bool operator()(map_that_starts_with_the_base_time<Pairs>, place_at<At>) const noexcept
     {
         const shortest_head of_the_map = head_in_shortest_form(major_type::map, Pairs);
-        const shortest_head of_the_key = head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
+        const shortest_head of_the_key =
+            head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
         return std::ranges::equal(of_the_map.used(), all.subspan(At, of_the_map.size), equal_bytes) &&
-               std::ranges::equal(of_the_key.used(), all.subspan(At + of_the_map.size, of_the_key.size), equal_bytes);
+               std::ranges::equal(of_the_key.used(), all.subspan(At + of_the_map.size, of_the_key.size),
+                                  equal_bytes);
     }
-    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
     {
-        const shortest_head expected = head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
+        const shortest_head expected =
+            head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
         return std::ranges::equal(expected.used(), all.subspan(At, expected.size), equal_bytes);
     }
-    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
     {
         return true;
     }
 };
 
-template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(std::span<const B, N> all, T &value) noexcept;
+template <class T, std::size_t At, byte B, std::size_t N>
+constexpr void load(std::span<const B, N> all, T &value) noexcept;
 
 // The whole seconds and the fraction of an item of RFC 9581 as they stand in the bytes, with no check.
 template <duration_of_rfc9581 D, std::size_t At, byte B, std::size_t N>
@@ -657,7 +690,8 @@ constexpr seconds_and_fraction seconds_and_fraction_at(std::span<const B, N> all
     if constexpr (!std::same_as<D, std::chrono::seconds>) {
         constexpr std::size_t place_of_the_fraction =
             At + rfc8949::size_of_initial_byte + sizeof(std::int64_t) +
-            head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>).size;
+            head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>)
+                .size;
         found.fraction = std::int64_t{argument_after_the_head_at<std::uint32_t, place_of_the_fraction>(all)};
     }
     return found;
@@ -665,7 +699,8 @@ constexpr seconds_and_fraction seconds_and_fraction_at(std::span<const B, N> all
 
 template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     std::span<const B, N> all;
-    template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
+    template <class T, std::size_t At>
+    constexpr bool operator()(std::type_identity<T>, place_at<At>) const noexcept
     {
         if constexpr (schema_signed<type_on_the_wire_t<T>>)
             return std::in_range<type_on_the_wire_t<T>>(
@@ -673,7 +708,8 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
         else
             return true;
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(array_of<Count>, place_at<At>) const noexcept
     {
         return true;
     }
@@ -682,7 +718,8 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     {
         return true;
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(byte_string_of<Count>, place_at<At>) const noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(byte_string_of<Count>, place_at<At>) const noexcept
     {
         return true;
     }
@@ -696,15 +733,17 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
     {
         return true;
     }
-    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) const noexcept
     {
         return true;
     }
-    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) const noexcept
     {
         const seconds_and_fraction found = seconds_and_fraction_at<D, At>(all);
-        return found.fraction <= greatest_fraction_of_a_second_of<D> && found >= least_seconds_and_fraction_of<D> &&
-               found <= greatest_seconds_and_fraction_of<D>;
+        return found.fraction <= greatest_fraction_of_a_second_of<D> &&
+               found >= least_seconds_and_fraction_of<D> && found <= greatest_seconds_and_fraction_of<D>;
     }
     template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept
     {
@@ -727,7 +766,8 @@ template <class Check> struct first_place_that_fails {
     }
 };
 
-template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(std::span<const B, N> all, T &value) noexcept
+template <class T, std::size_t At, byte B, std::size_t N>
+constexpr void load(std::span<const B, N> all, T &value) noexcept
 {
     if constexpr (schema_enumeration<T>) {
         std::underlying_type_t<T> integer{};
@@ -768,12 +808,13 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     } else if constexpr (schema_null<T>) {
         value = T{};
     } else if constexpr (typed_std_array<T>) {
-        copy_the_elements_from(
-            std::span<const B>{part<At + size_of_the_heads_of_a_typed_std_array<T>, size_of_the_bytes_of_a_typed_std_array<T>>(all)},
-            std::span<typename T::value_type>{value});
+        copy_the_elements_from(std::span<const B>{part<At + size_of_the_heads_of_a_typed_std_array<T>,
+                                                       size_of_the_bytes_of_a_typed_std_array<T>>(all)},
+                               std::span<typename T::value_type>{value});
     } else if constexpr (byte_string_of_fixed_size<T>) {
         constexpr std::size_t size = std::tuple_size_v<T>;
-        const std::span<const B, size> content = part<At + size_of_the_head_of_a_byte_string_of_fixed_size<T>, size>(all);
+        const std::span<const B, size> content =
+            part<At + size_of_the_head_of_a_byte_string_of_fixed_size<T>, size>(all);
         if constexpr (size == 0) {
             std::ignore = content;
         } else if consteval {
@@ -814,7 +855,8 @@ inline constexpr std::size_t place_in_the_object_of_member = [] {
 
 #if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
 template <class M>
-concept part_of_a_word = schema_unsigned<M> || schema_signed<M> || boolean<M> || floating_point<M> || schema_enumeration<M>;
+concept part_of_a_word =
+    schema_unsigned<M> || schema_signed<M> || boolean<M> || floating_point<M> || schema_enumeration<M>;
 
 inline constexpr std::size_t words_of_a_vector = 4;
 inline constexpr std::size_t bytes_of_a_word = sizeof(std::uint64_t);
@@ -824,7 +866,8 @@ inline constexpr bool member_lies_in_one_word =
     part_of_a_word<type_of_member<I, T>> && !std::meta::is_bit_field(public_members_of<T>[I]) &&
     place_in_the_object_of_member<T, I> % bytes_of_a_word + sizeof(type_of_member<I, T>) <= bytes_of_a_word;
 
-template <class T, std::size_t... I> constexpr bool every_member_lies_in_one_word(std::index_sequence<I...>) noexcept
+template <class T, std::size_t... I>
+constexpr bool every_member_lies_in_one_word(std::index_sequence<I...>) noexcept
 {
     return (member_lies_in_one_word<T, I> && ...);
 }
@@ -832,8 +875,8 @@ template <class T, std::size_t... I> constexpr bool every_member_lies_in_one_wor
 template <class T>
 concept struct_of_whole_words =
     std::endian::native == std::endian::little && structure<T> && !lists_its_members<T> &&
-    std::is_trivially_copyable_v<T> &&
-    sizeof(T) % bytes_of_a_word == 0 && sizeof(T) / bytes_of_a_word >= words_of_a_vector &&
+    std::is_trivially_copyable_v<T> && sizeof(T) % bytes_of_a_word == 0 &&
+    sizeof(T) / bytes_of_a_word >= words_of_a_vector &&
     every_member_lies_in_one_word<T>(std::make_index_sequence<count_of_members<T>>{});
 
 template <part_of_a_word M> constexpr std::uint64_t bits_in_the_object_of(M value) noexcept
@@ -857,13 +900,15 @@ constexpr void load_in_one_piece(std::span<const B, N> all, T &value) noexcept
         load<T, At>(all, value);
     } else {
         constexpr std::size_t words = sizeof(T) / bytes_of_a_word;
-        const auto word = [&]<std::size_t W, std::size_t... I>(std::in_place_index_t<W>, std::index_sequence<I...>) {
+        const auto word = [&]<std::size_t W, std::size_t... I>(std::in_place_index_t<W>,
+                                                               std::index_sequence<I...>) {
             const auto part = [&]<std::size_t J>(std::in_place_index_t<J>) -> std::uint64_t {
                 if constexpr (place_in_the_object_of_member<T, J> / bytes_of_a_word == W) {
                     type_of_member<J, T> loaded{};
                     load<type_of_member<J, T>, At + offset_of_the_member<T, J>()>(all, loaded);
                     return bits_in_the_object_of(loaded)
-                           << (rfc8949::bits_of_a_byte * (place_in_the_object_of_member<T, J> % bytes_of_a_word));
+                           << (rfc8949::bits_of_a_byte *
+                               (place_in_the_object_of_member<T, J> % bytes_of_a_word));
                 } else {
                     return 0;
                 }
@@ -879,17 +924,18 @@ constexpr void load_in_one_piece(std::span<const B, N> all, T &value) noexcept
         for (std::size_t first = 0; first < words_in_vectors; first += words_of_a_vector) {
             const std::simd::vec<std::uint64_t, words_of_a_vector> wide(
                 [&](int i) { return made[first + static_cast<std::size_t>(i)]; });
-            std::simd::unchecked_store(wide, std::span{image}.subspan(first).template first<words_of_a_vector>());
+            std::simd::unchecked_store(wide,
+                                       std::span{image}.subspan(first).template first<words_of_a_vector>());
         }
-        std::ranges::copy(std::span{made}.subspan(words_in_vectors), std::span{image}.subspan(words_in_vectors).begin());
+        std::ranges::copy(std::span{made}.subspan(words_in_vectors),
+                          std::span{image}.subspan(words_in_vectors).begin());
         std::ranges::copy(std::as_bytes(std::span{image}),
                           std::as_writable_bytes(std::span<T, 1>{std::addressof(value), 1}).begin());
     }
 }
 
 template <class Signature> struct parameter_as_declared;
-template <class R, class A> struct parameter_as_declared<std::function<R(A)>> : std::type_identity<A> {
-};
+template <class R, class A> struct parameter_as_declared<std::function<R(A)>> : std::type_identity<A> {};
 template <class F, class Leaf>
 concept takes_its_item_by_value = requires {
     typename parameter_as_declared<decltype(std::function{std::declval<F &>()})>::type;
@@ -897,20 +943,22 @@ concept takes_its_item_by_value = requires {
 
 template <class F, class Leaf>
 using leaf_that_the_walk_fills =
-    std::conditional_t<struct_of_whole_words<Leaf> && takes_its_item_by_value<F, Leaf>, filled_in_one_piece<Leaf>, Leaf>;
+    std::conditional_t<struct_of_whole_words<Leaf> && takes_its_item_by_value<F, Leaf>,
+                       filled_in_one_piece<Leaf>, Leaf>;
 #else
 template <class F, class Leaf> using leaf_that_the_walk_fills = Leaf;
 #endif
 
-template <class T, std::size_t At, std::size_t N> constexpr void store(std::span<std::byte, N> out, const T &value)
+template <class T, std::size_t At, std::size_t N>
+constexpr void store(std::span<std::byte, N> out, const T &value)
 {
     if constexpr (schema_enumeration<T>) {
         store<std::underlying_type_t<T>, At>(out, std::to_underlying(value));
     } else if constexpr (schema_null<T>) {
         std::ranges::copy(data_item_of(nullptr), out.template subspan<At, encoded_size_of<T>()>().begin());
     } else if constexpr (schema_float16<T>) {
-        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
-                                     std::bit_cast<std::uint16_t>(value));
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
+                                     major_type::simple_or_float, std::bit_cast<std::uint16_t>(value));
     } else if constexpr (tagged_wrapper<T>) {
         constexpr std::size_t size_of_the_tag_head = size_of_the_tag_head_of<T>();
         constexpr shortest_head tag_head = head_in_shortest_form(major_type::tag, tag_number_of<T>());
@@ -919,7 +967,8 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
         if constexpr (is_a_tagged_item<T>) {
             store<content_of_t<T>, At + size_of_the_tag_head>(out, value.content);
         } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
-            store<std::int64_t, At + size_of_the_tag_head>(out, std::int64_t{value.time_since_epoch().count()});
+            store<std::int64_t, At + size_of_the_tag_head>(out,
+                                                           std::int64_t{value.time_since_epoch().count()});
         } else {
             if (!value.ok()) [[unlikely]]
                 throw_invalid_argument(date_is_not_valid);
@@ -927,19 +976,19 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
                 out, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
         }
     } else if constexpr (schema_unsigned<T>) {
-        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::unsigned_integer,
-                                     value);
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
+                                     major_type::unsigned_integer, value);
     } else if constexpr (schema_signed<T>) {
         using argument = std::make_unsigned_t<T>;
         put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
                                      value < 0 ? major_type::negative_integer : major_type::unsigned_integer,
                                      static_cast<argument>(value < 0 ? ~value : value));
     } else if constexpr (std::same_as<T, float>) {
-        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
-                                     std::bit_cast<std::uint32_t>(value));
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
+                                     major_type::simple_or_float, std::bit_cast<std::uint32_t>(value));
     } else if constexpr (std::same_as<T, double>) {
-        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(), major_type::simple_or_float,
-                                     std::bit_cast<std::uint64_t>(value));
+        put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
+                                     major_type::simple_or_float, std::bit_cast<std::uint64_t>(value));
     } else if constexpr (extended_time_or_duration<T>) {
         using D = typename duration_of_the_extended_type<T>::type;
         D since{};
@@ -948,28 +997,37 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
         else
             since = value;
         const seconds_and_fraction parts = seconds_and_fraction_of(since);
-        constexpr shortest_head of_the_tag = head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>);
-        constexpr shortest_head of_the_map = head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U);
-        constexpr shortest_head of_the_key = head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
+        constexpr shortest_head of_the_tag =
+            head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>);
+        constexpr shortest_head of_the_map =
+            head_in_shortest_form(major_type::map, has_a_fraction_on_the_wire<T> ? 2U : 1U);
+        constexpr shortest_head of_the_key =
+            head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time);
         constexpr std::size_t place_of_the_map = place_of_the_map_of_rfc9581<T>;
         constexpr std::size_t place_of_the_key = place_of_the_map + of_the_map.size;
         constexpr std::size_t place_of_the_seconds = place_of_the_seconds_of_rfc9581<T>;
         std::ranges::copy(std::span{of_the_tag.bytes}.template first<place_of_the_map>(),
                           out.template subspan<At, place_of_the_map>().begin());
-        std::ranges::copy(std::span{of_the_map.bytes}.template first<place_of_the_key - place_of_the_map>(),
-                          out.template subspan<At + place_of_the_map, place_of_the_key - place_of_the_map>().begin());
-        std::ranges::copy(std::span{of_the_key.bytes}.template first<place_of_the_seconds - place_of_the_key>(),
-                          out.template subspan<At + place_of_the_key, place_of_the_seconds - place_of_the_key>().begin());
+        std::ranges::copy(
+            std::span{of_the_map.bytes}.template first<place_of_the_key - place_of_the_map>(),
+            out.template subspan<At + place_of_the_map, place_of_the_key - place_of_the_map>().begin());
+        std::ranges::copy(
+            std::span{of_the_key.bytes}.template first<place_of_the_seconds - place_of_the_key>(),
+            out.template subspan<At + place_of_the_key, place_of_the_seconds - place_of_the_key>().begin());
         store<std::int64_t, At + place_of_the_seconds>(out, parts.seconds);
         if constexpr (has_a_fraction_on_the_wire<T>) {
-            constexpr shortest_head of_the_key_of_the_fraction =
-                head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
+            constexpr shortest_head of_the_key_of_the_fraction = head_in_shortest_form(
+                major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>);
             constexpr std::size_t place_of_its_key = place_of_the_key_of_the_fraction_of_rfc9581<T>;
             constexpr std::size_t place_of_the_fraction = place_of_the_fraction_of_rfc9581<T>;
-            std::ranges::copy(std::span{of_the_key_of_the_fraction.bytes}.template first<place_of_the_fraction - place_of_its_key>(),
-                              out.template subspan<At + place_of_its_key, place_of_the_fraction - place_of_its_key>().begin());
+            std::ranges::copy(
+                std::span{of_the_key_of_the_fraction.bytes}
+                    .template first<place_of_the_fraction - place_of_its_key>(),
+                out.template subspan<At + place_of_its_key, place_of_the_fraction - place_of_its_key>()
+                    .begin());
             store<std::uint32_t, At + place_of_the_fraction>(
-                out, static_cast<std::uint32_t>(std::clamp<std::int64_t>(parts.fraction, 0, greatest_fraction_of_a_second_of<D>)));
+                out, static_cast<std::uint32_t>(
+                         std::clamp<std::int64_t>(parts.fraction, 0, greatest_fraction_of_a_second_of<D>)));
         }
     } else if constexpr (schema_leaf<T>) {
         std::ranges::copy(data_item_of(value), out.template subspan<At, encoded_size_of<T>()>().begin());
@@ -1007,9 +1065,11 @@ template <class T, std::size_t At, std::size_t N> constexpr void store(std::span
             std::ranges::copy(std::span{tag_head.bytes}.template first<size_of_the_tag_head>(),
                               out.template subspan<At, size_of_the_tag_head>().begin());
         }
-        constexpr shortest_head head = head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
-        std::ranges::copy(std::span{head.bytes}.template first<size_of_the_head_of_the_array<T>()>(),
-                          out.template subspan<At + size_of_the_tag_head, size_of_the_head_of_the_array<T>()>().begin());
+        constexpr shortest_head head =
+            head_in_shortest_form(major_type::array, count_of_items_of_the_struct<T>());
+        std::ranges::copy(
+            std::span{head.bytes}.template first<size_of_the_head_of_the_array<T>()>(),
+            out.template subspan<At + size_of_the_tag_head, size_of_the_head_of_the_array<T>()>().begin());
         const auto store_the_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
                 store<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(out, member<I>(value));
@@ -1037,7 +1097,8 @@ inline constexpr std::size_t least_count_of_elements_of_a_byte_shuffle = 4;
 
 template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noexcept;
 
-template <class T, std::size_t... I> constexpr bool every_member_is_a_run_of_bytes_in_memory(std::index_sequence<I...>) noexcept
+template <class T, std::size_t... I>
+constexpr bool every_member_is_a_run_of_bytes_in_memory(std::index_sequence<I...>) noexcept
 {
     return ((every_value_is_a_run_of_bytes_in_memory<type_of_member<I, T>>() &&
              !std::meta::is_bit_field(public_members_of<T>[I])) &&
@@ -1046,17 +1107,19 @@ template <class T, std::size_t... I> constexpr bool every_member_is_a_run_of_byt
 
 template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noexcept
 {
-    if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> || schema_null<T> ||
-                  schema_enumeration<T>)
+    if constexpr (schema_unsigned<T> || schema_signed<T> || schema_floating<T> || boolean<T> ||
+                  schema_null<T> || schema_enumeration<T>)
         return true;
     else if constexpr (std::same_as<T, std::chrono::sys_seconds>)
         return sizeof(T) == sizeof(std::int64_t);
     else if constexpr (is_a_std_array<T>)
-        return std::tuple_size_v<T> > 0 && sizeof(T) == std::tuple_size_v<T> * sizeof(typename T::value_type) &&
+        return std::tuple_size_v<T> > 0 &&
+               sizeof(T) == std::tuple_size_v<T> * sizeof(typename T::value_type) &&
                (typed_std_array<T> || byte_string_of_fixed_size<T> ||
                 every_value_is_a_run_of_bytes_in_memory<typename T::value_type>());
     else if constexpr (schema_struct_of_fixed_size<T>)
-        return !lists_its_members<T> && std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> &&
+        return !lists_its_members<T> && std::is_trivially_copyable_v<T> &&
+               std::is_default_constructible_v<T> &&
                std::meta::bases_of(^^T, std::meta::access_context::unchecked()).empty() &&
                every_member_is_a_run_of_bytes_in_memory<T>(std::make_index_sequence<count_of_members<T>>{});
     else
@@ -1091,11 +1154,12 @@ inline constexpr std::uint8_t bit_of_the_sign = std::uint8_t{1} << (rfc8949::bit
 inline constexpr std::uint8_t bits_of_a_bool = rfc8949::information_of_false ^ rfc8949::information_of_true;
 
 template <class T>
-constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &tables, std::size_t place_on_the_wire,
-                                                 std::size_t place_in_memory)
+constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &tables,
+                                                 std::size_t place_on_the_wire, std::size_t place_in_memory)
 {
     if constexpr (schema_enumeration<T>) {
-        fill_the_tables_of_a_byte_shuffle<std::underlying_type_t<T>>(tables, place_on_the_wire, place_in_memory);
+        fill_the_tables_of_a_byte_shuffle<std::underlying_type_t<T>>(tables, place_on_the_wire,
+                                                                     place_in_memory);
     } else if constexpr (schema_null<T>) {
     } else if constexpr (boolean<T>) {
         tables.frame[place_on_the_wire] = head_of<bool>();
@@ -1119,20 +1183,24 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
             tables.has_a_signed_integer = true;
             tables.frame[place_on_the_wire] = head_of<T>();
             tables.change_for_a_negative[place_on_the_wire] = change_of_the_major_type_for_a_negative;
-            tables.sign_from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(most_significant);
+            tables.sign_from_which_byte_of_memory[place_on_the_wire] =
+                static_cast<std::uint8_t>(most_significant);
             tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
             tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
-            tables.bits_that_every_value_has[place_on_the_wire + rfc8949::size_of_initial_byte] = bit_of_the_sign;
+            tables.bits_that_every_value_has[place_on_the_wire + rfc8949::size_of_initial_byte] =
+                bit_of_the_sign;
             for (std::size_t k = 0; k < sizeof(T); ++k) {
-                tables.change_for_a_negative[place_on_the_wire + rfc8949::size_of_initial_byte + k] = change_of_every_bit;
+                tables.change_for_a_negative[place_on_the_wire + rfc8949::size_of_initial_byte + k] =
+                    change_of_every_bit;
                 tables.sign_from_which_byte_of_memory[place_on_the_wire + rfc8949::size_of_initial_byte + k] =
                     static_cast<std::uint8_t>(most_significant);
-                tables.head_from_which_byte_of_the_wire[place_in_memory + k] = static_cast<std::uint8_t>(place_on_the_wire);
+                tables.head_from_which_byte_of_the_wire[place_in_memory + k] =
+                    static_cast<std::uint8_t>(place_on_the_wire);
             }
         }
     } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
-        fill_the_tables_of_a_byte_shuffle<std::int64_t>(tables, place_on_the_wire + size_of_the_tag_head_of<T>(),
-                                                        place_in_memory);
+        fill_the_tables_of_a_byte_shuffle<std::int64_t>(
+            tables, place_on_the_wire + size_of_the_tag_head_of<T>(), place_in_memory);
     } else if constexpr (typed_std_array<T> || byte_string_of_fixed_size<T>) {
         constexpr std::size_t size_of_the_heads = [] {
             if constexpr (typed_std_array<T>)
@@ -1152,13 +1220,15 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
     } else if constexpr (is_a_std_array<T>) {
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (fill_the_tables_of_a_byte_shuffle<typename T::value_type>(
-                 tables, place_on_the_wire + offset_of_the_element<T, I>(), place_in_memory + I * sizeof(typename T::value_type)),
+                 tables, place_on_the_wire + offset_of_the_element<T, I>(),
+                 place_in_memory + I * sizeof(typename T::value_type)),
              ...);
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
     } else {
         [&]<std::size_t... I>(std::index_sequence<I...>) {
-            (fill_the_tables_of_a_byte_shuffle<type_of_member<I, T>>(tables, place_on_the_wire + offset_of_the_member<T, I>(),
-                                                                     place_in_memory + place_in_the_object_of_member<T, I>),
+            (fill_the_tables_of_a_byte_shuffle<type_of_member<I, T>>(
+                 tables, place_on_the_wire + offset_of_the_member<T, I>(),
+                 place_in_memory + place_in_the_object_of_member<T, I>),
              ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
@@ -1171,9 +1241,11 @@ inline constexpr tables_of_a_byte_shuffle tables_of_the_byte_shuffle_of = [] {
     tables.sign_from_which_byte_of_memory.fill(no_byte_of_memory);
     tables.from_which_byte_of_the_wire.fill(no_byte_of_memory);
     tables.head_from_which_byte_of_the_wire.fill(no_byte_of_memory);
-    std::ranges::transform(encoded(E{}), tables.frame.begin(), [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
+    std::ranges::transform(encoded(E{}), tables.frame.begin(),
+                           [](std::byte b) { return std::to_integer<std::uint8_t>(b); });
     std::ranges::fill(std::span{tables.bits_that_every_value_has}.first(encoded_size_of<E>()), every_bit);
-    std::ranges::copy(std::span{tables.frame}.first(encoded_size_of<E>()), tables.value_of_those_bits.begin());
+    std::ranges::copy(std::span{tables.frame}.first(encoded_size_of<E>()),
+                      tables.value_of_those_bits.begin());
     fill_the_tables_of_a_byte_shuffle<E>(tables, 0, 0);
     return tables;
 }();
@@ -1192,7 +1264,8 @@ template <std::size_t L> using vector_of_signed_bytes = std::simd::vec<std::int8
 template <std::size_t L> using vector_of_unsigned_bytes = std::simd::vec<std::uint8_t, static_cast<int>(L)>;
 
 template <std::size_t L>
-CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L> vector_of_the_bytes(std::span<const std::byte, L> from) noexcept
+CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L>
+vector_of_the_bytes(std::span<const std::byte, L> from) noexcept
 {
     std::array<std::byte, L> bytes;
     std::copy(from.begin(), from.end(), bytes.begin());
@@ -1200,7 +1273,8 @@ CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L> vector_of_the_bytes(std::spa
 }
 
 template <std::size_t L>
-CBOR_ALWAYS_INLINE inline void copy_a_vector_to_the_bytes(std::span<std::byte, L> to, const vector_of_signed_bytes<L> &from) noexcept
+CBOR_ALWAYS_INLINE inline void copy_a_vector_to_the_bytes(std::span<std::byte, L> to,
+                                                          const vector_of_signed_bytes<L> &from) noexcept
 {
     std::array<std::int8_t, L> bytes;
     std::simd::unchecked_store(from, bytes);
@@ -1244,7 +1318,8 @@ inline constexpr bool the_piece_takes_a_byte_of_the_window = [] {
     return false;
 }();
 
-template <class E, std::size_t L> inline constexpr std::size_t bytes_that_a_byte_shuffle_loads = (sizeof(E) + L - 1) / L * L;
+template <class E, std::size_t L>
+inline constexpr std::size_t bytes_that_a_byte_shuffle_loads = (sizeof(E) + L - 1) / L * L;
 template <class E, std::size_t L>
 inline constexpr std::size_t bytes_that_a_byte_shuffle_stores = (encoded_size_of<E>() + L - 1) / L * L;
 
@@ -1259,8 +1334,10 @@ CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(vector_of_signed_by
             if constexpr (Table == table_of_a_byte_shuffle::of_the_signs_on_the_wire)
                 window = window >> bits_below_the_sign_bit_of_a_byte;
             piece |= std::simd::permute(window, [](int i) consteval {
-                const std::uint8_t from = source_of_the_byte_at<E, Table>(Piece * L + static_cast<std::size_t>(i));
-                return from != no_byte_of_memory && from / L == Window ? static_cast<int>(from % L) : std::simd::zero_element;
+                const std::uint8_t from =
+                    source_of_the_byte_at<E, Table>(Piece * L + static_cast<std::size_t>(i));
+                return from != no_byte_of_memory && from / L == Window ? static_cast<int>(from % L)
+                                                                       : std::simd::zero_element;
             });
         }
     };
@@ -1270,18 +1347,23 @@ CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(vector_of_signed_by
 }
 
 template <class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_stores<E, L>> out,
-                                                                std::span<const std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory) noexcept
+CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(
+    std::span<std::byte, bytes_that_a_byte_shuffle_stores<E, L>> out,
+    std::span<const std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory) noexcept
 {
     using V = vector_of_signed_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
     const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
-        V piece = vector_of_the_bytes<L>(std::as_bytes(std::span{tables.frame}.template subspan<Piece * L, L>()));
-        take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_on_the_wire>(piece, memory);
+        V piece =
+            vector_of_the_bytes<L>(std::as_bytes(std::span{tables.frame}.template subspan<Piece * L, L>()));
+        take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_on_the_wire>(
+            piece, memory);
         if constexpr (tables.has_a_signed_integer) {
             V negative{};
-            take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_signs_on_the_wire>(negative, memory);
-            const V change = vector_of_the_bytes<L>(std::as_bytes(std::span{tables.change_for_a_negative}.template subspan<Piece * L, L>()));
+            take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_signs_on_the_wire>(
+                negative, memory);
+            const V change = vector_of_the_bytes<L>(
+                std::as_bytes(std::span{tables.change_for_a_negative}.template subspan<Piece * L, L>()));
             piece ^= negative & change;
         }
         copy_a_vector_to_the_bytes<L>(out.template subspan<Piece * L, L>(), piece);
@@ -1291,13 +1373,15 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(std::span<std::b
     }(std::make_index_sequence<bytes_that_a_byte_shuffle_stores<E, L> / L>{});
 }
 
-template <std::size_t Bytes, std::size_t Step> constexpr std::size_t count_of_whole_runs_in(std::size_t size) noexcept
+template <std::size_t Bytes, std::size_t Step>
+constexpr std::size_t count_of_whole_runs_in(std::size_t size) noexcept
 {
     return size >= Bytes ? (size - Bytes) / Step + 1 : 0;
 }
 
 template <class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::span<std::byte> room, std::span<const E> elements) noexcept
+CBOR_ALWAYS_INLINE inline std::size_t
+shuffle_the_elements_that_lie_whole(std::span<std::byte> room, std::span<const E> elements) noexcept
 {
     constexpr std::size_t size_of_one = encoded_size_of<E>();
     constexpr std::size_t bytes_of_a_load = bytes_that_a_byte_shuffle_loads<E, L>;
@@ -1306,13 +1390,15 @@ CBOR_ALWAYS_INLINE inline std::size_t shuffle_the_elements_that_lie_whole(std::s
     const std::size_t count = std::min(count_of_whole_runs_in<bytes_of_a_load, sizeof(E)>(memory.size()),
                                        count_of_whole_runs_in<bytes_of_a_store, size_of_one>(room.size()));
     for (std::size_t i = 0; i < count; ++i)
-        shuffle_the_bytes_of_one_element<E, L>(room.subspan(i * size_of_one).template first<bytes_of_a_store>(),
-                                               memory.subspan(i * sizeof(E)).template first<bytes_of_a_load>());
+        shuffle_the_bytes_of_one_element<E, L>(
+            room.subspan(i * size_of_one).template first<bytes_of_a_store>(),
+            memory.subspan(i * sizeof(E)).template first<bytes_of_a_load>());
     return count;
 }
 
 template <element_of_a_byte_shuffle E>
-CBOR_FLATTEN std::size_t shuffle_the_first_elements(std::span<std::byte> room, std::span<const E> elements) noexcept
+CBOR_FLATTEN std::size_t shuffle_the_first_elements(std::span<std::byte> room,
+                                                    std::span<const E> elements) noexcept
 {
     if constexpr (the_target_has_vectors_for_a_byte_shuffle)
         return shuffle_the_elements_that_lie_whole<E, bytes_of_a_vector_of_the_target>(room, elements);
@@ -1321,22 +1407,25 @@ CBOR_FLATTEN std::size_t shuffle_the_first_elements(std::span<std::byte> room, s
 }
 
 template <std::size_t L, std::size_t At>
-CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L> vector_of_a_table(const std::array<std::uint8_t, bytes_of_the_widest_vector> &table) noexcept
+CBOR_ALWAYS_INLINE inline vector_of_signed_bytes<L>
+vector_of_a_table(const std::array<std::uint8_t, bytes_of_the_widest_vector> &table) noexcept
 {
     return vector_of_the_bytes<L>(std::as_bytes(std::span{table}.template subspan<At, L>()));
 }
 
 template <class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
+CBOR_ALWAYS_INLINE inline bool
+the_wire_has_the_layout_of(std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
     using V = vector_of_signed_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
     V differing(std::int8_t{0});
-    const auto compare = [&]<std::size_t Window>(std::in_place_index_t<Window>) __attribute__((always_inline)) {
-        const V window = vector_of_the_bytes<L>(wire.template subspan<Window * L, L>());
-        differing |= (window & vector_of_a_table<L, Window * L>(tables.bits_that_every_value_has)) ^
-                     vector_of_a_table<L, Window * L>(tables.value_of_those_bits);
-    };
+    const auto compare =
+        [&]<std::size_t Window>(std::in_place_index_t<Window>) __attribute__((always_inline)) {
+            const V window = vector_of_the_bytes<L>(wire.template subspan<Window * L, L>());
+            differing |= (window & vector_of_a_table<L, Window * L>(tables.bits_that_every_value_has)) ^
+                         vector_of_a_table<L, Window * L>(tables.value_of_those_bits);
+        };
     [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
         (compare(std::in_place_index<Window>), ...);
     }(std::make_index_sequence<bytes_that_a_byte_shuffle_stores<E, L> / L>{});
@@ -1344,20 +1433,25 @@ CBOR_ALWAYS_INLINE inline bool the_wire_has_the_layout_of(std::span<const std::b
 }
 
 template <class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory,
-                                                                  std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
+CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(
+    std::span<std::byte, bytes_that_a_byte_shuffle_loads<E, L>> memory,
+    std::span<const std::byte, bytes_that_a_byte_shuffle_stores<E, L>> wire) noexcept
 {
     using V = vector_of_signed_bytes<L>;
     using U = vector_of_unsigned_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
     const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
         V piece(std::int8_t{0});
-        take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_in_memory>(piece, wire);
+        take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_values_in_memory>(piece,
+                                                                                                     wire);
         piece &= vector_of_a_table<L, Piece * L>(tables.bits_that_memory_keeps);
         if constexpr (tables.has_a_signed_integer) {
             V heads(std::int8_t{0});
-            take_the_bytes_of_the_windows<E, L, Piece, table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(heads, wire);
-            const V moved = std::bit_cast<V>(std::bit_cast<U>(heads) << bits_above_the_bit_of_the_negative_major_type);
+            take_the_bytes_of_the_windows<E, L, Piece,
+                                          table_of_a_byte_shuffle::of_the_heads_of_signed_integers_in_memory>(
+                heads, wire);
+            const V moved =
+                std::bit_cast<V>(std::bit_cast<U>(heads) << bits_above_the_bit_of_the_negative_major_type);
             piece ^= moved >> bits_below_the_sign_bit_of_a_byte;
         }
         copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
@@ -1368,7 +1462,8 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(std::span<std:
 }
 
 template <bool types_are_checked, class E, std::size_t L>
-CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span<E> elements, std::span<const std::byte> wire) noexcept
+CBOR_ALWAYS_INLINE inline std::size_t
+load_the_elements_that_lie_whole(std::span<E> elements, std::span<const std::byte> wire) noexcept
 {
     constexpr std::size_t size_of_one = encoded_size_of<E>();
     constexpr std::size_t bytes_in_memory = bytes_that_a_byte_shuffle_loads<E, L>;
@@ -1382,16 +1477,19 @@ CBOR_ALWAYS_INLINE inline std::size_t load_the_elements_that_lie_whole(std::span
             if (!the_wire_has_the_layout_of<E, L>(of_the_element)) [[unlikely]]
                 return i;
         }
-        shuffle_the_bytes_into_one_element<E, L>(memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
+        shuffle_the_bytes_into_one_element<E, L>(
+            memory.subspan(i * sizeof(E)).template first<bytes_in_memory>(), of_the_element);
     }
     return count;
 }
 
 template <bool types_are_checked, element_of_a_byte_shuffle E>
-CBOR_FLATTEN std::size_t load_the_first_elements(std::span<E> elements, std::span<const std::byte> wire) noexcept
+CBOR_FLATTEN std::size_t load_the_first_elements(std::span<E> elements,
+                                                 std::span<const std::byte> wire) noexcept
 {
     if constexpr (the_target_has_vectors_for_a_byte_shuffle)
-        return load_the_elements_that_lie_whole<types_are_checked, E, bytes_of_a_vector_of_the_target>(elements, wire);
+        return load_the_elements_that_lie_whole<types_are_checked, E, bytes_of_a_vector_of_the_target>(
+            elements, wire);
     else
         return 0;
 }
@@ -1408,8 +1506,8 @@ template <class T, byte B, std::size_t N>
     return {arguments.found, errc::result_out_of_range};
 }
 
-// For each byte of a layout: the bits that every item of the layout has there, and their value. The bytes of a
-// head are whole; the head of a signed integer is without the bit of the negative major type, and the first
+// For each byte of a layout: the bits that every item of the layout has there, and their value. The bytes of
+// a head are whole; the head of a signed integer is without the bit of the negative major type, and the first
 // byte of its argument has the bit that no number of the type has; a bool is without its last bit.
 template <std::size_t N> struct bits_of_a_layout {
     std::array<std::uint8_t, N> bits{};
@@ -1433,25 +1531,30 @@ template <std::size_t N> struct layout_is_recorded {
             found.bits[At + rfc8949::size_of_initial_byte] = std::uint8_t{1} << (rfc8949::bits_of_a_byte - 1);
         return true;
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(array_of<Count>, place_at<At>) noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(array_of<Count>, place_at<At>) noexcept
     {
         every_bit_of(head_in_shortest_form(major_type::array, Count).used(), At);
         return true;
     }
-    template <class E, std::size_t Count, std::size_t At> constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) noexcept
+    template <class E, std::size_t Count, std::size_t At>
+    constexpr bool operator()(typed_array_of<E, Count>, place_at<At>) noexcept
     {
         using T = std::array<E, Count>;
         every_bit_of(tag_head_of_a_typed_array<E>, At);
-        every_bit_of(head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).used(),
-                     At + size_of_the_tag_head_of_a_typed_array);
+        every_bit_of(
+            head_in_shortest_form(major_type::byte_string, size_of_the_bytes_of_a_typed_std_array<T>).used(),
+            At + size_of_the_tag_head_of_a_typed_array);
         return true;
     }
-    template <std::size_t Count, std::size_t At> constexpr bool operator()(byte_string_of<Count>, place_at<At>) noexcept
+    template <std::size_t Count, std::size_t At>
+    constexpr bool operator()(byte_string_of<Count>, place_at<At>) noexcept
     {
         every_bit_of(head_in_shortest_form(major_type::byte_string, Count).used(), At);
         return true;
     }
-    template <std::uint64_t Number, std::size_t At> constexpr bool operator()(tag_head_with<Number>, place_at<At>) noexcept
+    template <std::uint64_t Number, std::size_t At>
+    constexpr bool operator()(tag_head_with<Number>, place_at<At>) noexcept
     {
         every_bit_of(head_in_shortest_form(major_type::tag, Number).used(), At);
         return true;
@@ -1466,15 +1569,21 @@ template <std::size_t N> struct layout_is_recorded {
     {
         const shortest_head of_the_map = head_in_shortest_form(major_type::map, Pairs);
         every_bit_of(of_the_map.used(), At);
-        every_bit_of(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used(), At + of_the_map.size);
+        every_bit_of(head_in_shortest_form(major_type::unsigned_integer, key_of_the_base_time).used(),
+                     At + of_the_map.size);
         return true;
     }
-    template <class D, std::size_t At> constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(key_of_the_fraction_of_rfc9581<D>, place_at<At>) noexcept
     {
-        every_bit_of(head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>).used(), At);
+        every_bit_of(
+            head_in_shortest_form(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>)
+                .used(),
+            At);
         return true;
     }
-    template <class D, std::size_t At> constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) noexcept
+    template <class D, std::size_t At>
+    constexpr bool operator()(seconds_and_fraction_of_rfc9581<D>, place_at<At>) noexcept
     {
         found.an_argument_needs_its_own_check = true;
         return true;
@@ -1494,7 +1603,8 @@ inline constexpr std::size_t least_size_of_a_layout_that_is_compared_in_words = 
 // The layout is compared in words of eight bytes; the last word ends with the layout and can lie over the
 // word before it.
 template <std::size_t N, std::size_t W>
-inline constexpr std::size_t place_of_the_compared_word = std::min(W * bytes_of_a_compared_word, N - bytes_of_a_compared_word);
+inline constexpr std::size_t place_of_the_compared_word =
+    std::min(W * bytes_of_a_compared_word, N - bytes_of_a_compared_word);
 
 template <std::size_t N, std::size_t At>
 constexpr std::uint64_t word_of_the_table(const std::array<std::uint8_t, N> &table) noexcept
@@ -1504,14 +1614,16 @@ constexpr std::uint64_t word_of_the_table(const std::array<std::uint8_t, N> &tab
     return std::bit_cast<std::uint64_t>(bytes);
 }
 
-template <std::size_t At, byte B, std::size_t N> constexpr std::uint64_t word_at(std::span<const B, N> all) noexcept
+template <std::size_t At, byte B, std::size_t N>
+constexpr std::uint64_t word_at(std::span<const B, N> all) noexcept
 {
     std::array<B, bytes_of_a_compared_word> bytes{};
     std::ranges::copy(part<At, bytes_of_a_compared_word>(all), bytes.begin());
     return std::bit_cast<std::uint64_t>(bytes);
 }
 
-template <class T, byte B, std::size_t N> constexpr bool the_layout_is_the_one_of(std::span<const B, N> all) noexcept
+template <class T, byte B, std::size_t N>
+constexpr bool the_layout_is_the_one_of(std::span<const B, N> all) noexcept
 {
     if constexpr (N >= least_size_of_a_layout_that_is_compared_in_words) {
         constexpr const bits_of_a_layout<N> &table = bits_of_the_layout_of<T, N>;
@@ -1567,9 +1679,10 @@ inline constexpr std::uint8_t initial_byte_before_a_count_of_four_bytes =
     to_uint8(head_in_native_width(Major, std::uint32_t{0}).front());
 
 inline constexpr std::size_t count_of_items_of_an_array_of_dynamic_elements = 2;
-inline constexpr std::uint8_t initial_byte_of_an_array_of_dynamic_elements =
-    to_uint8(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).bytes.front());
-inline constexpr std::size_t size_before_the_table_of_an_array = rfc8949::size_of_initial_byte + size_of_an_offset;
+inline constexpr std::uint8_t initial_byte_of_an_array_of_dynamic_elements = to_uint8(
+    head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).bytes.front());
+inline constexpr std::size_t size_before_the_table_of_an_array =
+    rfc8949::size_of_initial_byte + size_of_an_offset;
 inline constexpr std::size_t size_of_the_heads_of_an_array_of_dynamic_elements =
     size_before_the_table_of_an_array + size_of_an_offset;
 
@@ -1602,8 +1715,8 @@ template <byte B> class CBOR_VIEW jump_table
     std::uint32_t count = 0;
     std::size_t place_of_the_entries = 0;
     constexpr jump_table() noexcept = default;
-    constexpr jump_table(std::uint32_t count_of_the_entries, std::span<const B> the_entries, std::size_t place,
-                         cursor<B> after) noexcept
+    constexpr jump_table(std::uint32_t count_of_the_entries, std::span<const B> the_entries,
+                         std::size_t place, cursor<B> after) noexcept
         : offsets{the_entries}, next{after}, count{count_of_the_entries}, place_of_the_entries{place}
     {
     }
@@ -1644,7 +1757,8 @@ constexpr cursor<B> read_the_count_again(cursor<B> at, std::uint32_t count, std:
 {
     const std::size_t place = encoded.size() - at.remaining();
     std::uint32_t again = 0;
-    cursor<B> next = read_a_count_of_four_bytes<types_are_checked, Major>(std::move(at), again, encoded, report);
+    cursor<B> next =
+        read_a_count_of_four_bytes<types_are_checked, Major>(std::move(at), again, encoded, report);
     if (!next) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
@@ -1657,15 +1771,16 @@ constexpr cursor<B> read_the_count_again(cursor<B> at, std::uint32_t count, std:
 }
 
 template <bool types_are_checked, byte B, class Report>
-constexpr bool the_entry_names_the_start_or_report(const jump_table<B> &table, std::span<const B> of_the_entry,
-                                                   std::size_t start, Report &report) noexcept
+constexpr bool the_entry_names_the_start_or_report(const jump_table<B> &table,
+                                                   std::span<const B> of_the_entry, std::size_t start,
+                                                   Report &report) noexcept
 {
     const std::span<const B, size_of_an_offset> entry = of_the_entry.template first<size_of_an_offset>();
     const bool has_the_head = !types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>();
     if (!has_the_head || argument_after_the_head_at<std::uint32_t, 0>(entry) != start) [[unlikely]] {
         report(errc::incorrect_type,
-               table.place_of_the_entries +
-                   static_cast<std::size_t>(std::ranges::distance(table.entries().begin(), of_the_entry.begin())));
+               table.place_of_the_entries + static_cast<std::size_t>(std::ranges::distance(
+                                                table.entries().begin(), of_the_entry.begin())));
         return false;
     }
     return true;
@@ -1680,7 +1795,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     front_and_rest<B> item = split_at_or_report_the_end(std::move(at), size, encoded, report);
     if (!item.rest()) [[unlikely]]
         return {};
-    if (!load_the_fixed_part<types_are_checked>(item.front().template first<size>(), value, place, report)) [[unlikely]]
+    if (!load_the_fixed_part<types_are_checked>(item.front().template first<size>(), value, place, report))
+        [[unlikely]]
         return {};
     return item.rest();
 }
@@ -1707,17 +1823,19 @@ template <bool types_are_checked, byte B, string T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     std::uint32_t length = 0;
-    cursor<B> after_the_head =
-        read_a_count_of_four_bytes<types_are_checked, major_type_of<T>>(std::move(at), length, encoded, report);
+    cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type_of<T>>(
+        std::move(at), length, encoded, report);
     if (!after_the_head) [[unlikely]]
         return {};
-    front_and_rest<B> content = split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
+    front_and_rest<B> content =
+        split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
     if (!content.rest()) [[unlikely]]
         return {};
 #if defined(WITH_UTF8CHECKS)
     if constexpr (types_are_checked && is_a_checked_text_string<T>) {
         if (!is_valid_utf8(content.front())) [[unlikely]] {
-            report(errc::invalid_utf8, encoded.size() - content.rest().remaining() - length - size_of_an_offset);
+            report(errc::invalid_utf8,
+                   encoded.size() - content.rest().remaining() - length - size_of_an_offset);
             return {};
         }
     }
@@ -1728,13 +1846,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 
 template <bool types_are_checked, byte B, class T, class Report>
     requires(is_a_vector<T> || is_a_deque_or_a_list<T>) && has_a_fixed_size<std::ranges::range_value_t<T>> &&
-            (!std::same_as<std::ranges::range_value_t<T>, std::byte>) && (!typed_array_element<std::ranges::range_value_t<T>>)
+            (!std::same_as<std::ranges::range_value_t<T>, std::byte>) &&
+            (!typed_array_element<std::ranges::range_value_t<T>>)
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
 {
     constexpr std::size_t size = encoded_size_of<std::ranges::range_value_t<T>>();
     std::uint32_t count = 0;
-    cursor<B> after_the_head =
-        read_a_count_of_four_bytes<types_are_checked, major_type::array>(std::move(at), count, encoded, report);
+    cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type::array>(
+        std::move(at), count, encoded, report);
     if (!after_the_head) [[unlikely]]
         return {};
     const std::size_t place = encoded.size() - after_the_head.remaining();
@@ -1749,13 +1868,15 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             if (count >= least_count_of_elements_of_a_byte_shuffle) {
                 const std::size_t count_of_the_loaded = load_the_first_elements<types_are_checked>(
                     std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front()));
-                for (auto [element, bytes] :
-                     std::views::zip(value, chunk<size>(content.front())) | std::views::drop(count_of_the_loaded)) {
+                for (auto [element, bytes] : std::views::zip(value, chunk<size>(content.front())) |
+                                                 std::views::drop(count_of_the_loaded)) {
                     const std::span<const B> of_the_element{bytes};
                     const std::size_t place_of_the_element =
-                        place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
-                    if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
-                                                                place_of_the_element, report)) [[unlikely]]
+                        place + static_cast<std::size_t>(
+                                    std::ranges::distance(content.front().begin(), of_the_element.begin()));
+                    if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(),
+                                                                element, place_of_the_element, report))
+                        [[unlikely]]
                         return {};
                 }
                 return content.rest();
@@ -1766,7 +1887,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     for (auto [element, bytes] : std::views::zip(value, chunk<size>(content.front()))) {
         const std::span<const B> of_the_element{bytes};
         const std::size_t place_of_the_element =
-            place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
+            place +
+            static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
         if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                     place_of_the_element, report)) [[unlikely]]
             return {};
@@ -1783,7 +1905,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 {
     using E = typename T::value_type;
     const std::size_t place = encoded.size() - at.remaining();
-    front_and_rest<B> tag = split_at_or_report_the_end(std::move(at), size_of_the_tag_head_of_a_typed_array, encoded, report);
+    front_and_rest<B> tag =
+        split_at_or_report_the_end(std::move(at), size_of_the_tag_head_of_a_typed_array, encoded, report);
     if (!tag.rest()) [[unlikely]]
         return {};
     if constexpr (types_are_checked) {
@@ -1798,7 +1921,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         tag.rest(), length, encoded, report);
     if (!after_the_head) [[unlikely]]
         return {};
-    front_and_rest<B> content = split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
+    front_and_rest<B> content =
+        split_at_or_report_the_end(std::move(after_the_head), length, encoded, report);
     if (!content.rest()) [[unlikely]]
         return {};
     const std::uint32_t count = length >> shift_of_a_typed_array<E>;
@@ -1817,9 +1941,12 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     } else {
         value.clear();
         std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
-        const std::span<const B> of_whole_elements = content.front().first(saturating_mul(std::size_t{count}, sizeof(E)));
-        for (auto bytes_of_a_block : chunk<count_of_elements_in_a_block_of_a_typed_array * sizeof(E)>(of_whole_elements)) {
-            const std::span<E> elements_of_the_block = std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
+        const std::span<const B> of_whole_elements =
+            content.front().first(saturating_mul(std::size_t{count}, sizeof(E)));
+        for (auto bytes_of_a_block :
+             chunk<count_of_elements_in_a_block_of_a_typed_array * sizeof(E)>(of_whole_elements)) {
+            const std::span<E> elements_of_the_block =
+                std::span<E>{block}.first(bytes_of_a_block.size() / sizeof(E));
             copy_the_elements_from(std::span<const B>{bytes_of_a_block}, elements_of_the_block);
             value.append_range(elements_of_the_block);
         }
@@ -1831,8 +1958,9 @@ template <bool types_are_checked, byte B, class T, class Report>
     requires is_a_span_of_const<T> && (!byte_string<T>)
 constexpr cursor<B> read_schema(cursor<B>, T &, std::span<const B>, Report &)
 {
-    static_assert(false, "cbor: a std::span of elements is written and is not read: the bytes of a typed array are not "
-                         "aligned and an array of items has no storage; read into a std::vector");
+    static_assert(
+        false, "cbor: a std::span of elements is written and is not read: the bytes of a typed array are not "
+               "aligned and an array of items has no storage; read into a std::vector");
     return {};
 }
 
@@ -1848,13 +1976,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if (!table.rest()) [[unlikely]]
         return {};
     const std::uint32_t count = table.count;
-    cursor<B> next = read_the_count_again<types_are_checked, major_type::array>(
-        table.rest(), count, encoded, report);
+    cursor<B> next =
+        read_the_count_again<types_are_checked, major_type::array>(table.rest(), count, encoded, report);
     if (!next) [[unlikely]]
         return {};
     if constexpr (!is_a_std_array<T>) {
-        if (the_count_is_more_than_the_bytes_hold(count, least_size_of_a_dynamic_element<std::ranges::range_value_t<T>>(),
-                                                  next.remaining())) [[unlikely]] {
+        if (the_count_is_more_than_the_bytes_hold(
+                count, least_size_of_a_dynamic_element<std::ranges::range_value_t<T>>(), next.remaining()))
+            [[unlikely]] {
             report(errc::unexpected_end, encoded.size());
             return {};
         }
@@ -1866,8 +1995,9 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         }
     }
     for (auto [element, bytes] : std::views::zip(value, chunk<size_of_an_offset>(table.entries()))) {
-        if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
-                                                                   remaining_at_the_start - next.remaining(), report)) [[unlikely]]
+        if (!the_entry_names_the_start_or_report<types_are_checked>(
+                table, std::span<const B>{bytes}, remaining_at_the_start - next.remaining(), report))
+            [[unlikely]]
             return {};
         next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
         if (!next) [[unlikely]]
@@ -1879,7 +2009,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 // A tagged item whose content has a dynamic size: the tag head, then the content.
 template <bool types_are_checked, byte B, class T, tag_of_the_type Tag, class Report>
     requires(!has_a_fixed_size<T>)
-constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, std::span<const B> encoded, Report &report)
+constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, std::span<const B> encoded,
+                                Report &report)
 {
     constexpr std::size_t size = size_of_the_tag_head_of<basic_tagged_item<T, Tag>>();
     const std::size_t place = encoded.size() - at.remaining();
@@ -1899,11 +2030,13 @@ constexpr cursor<B> read_schema(cursor<B> at, basic_tagged_item<T, Tag> &value, 
 // An optional is null or the item of its value. Which of the two stands there is data, so both modes compare
 // the first byte with null.
 template <bool types_are_checked, byte B, class T, class Report>
-constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span<const B> encoded, Report &report)
+constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span<const B> encoded,
+                                Report &report)
 {
     const std::size_t left = at.remaining();
     const std::span<const B> rest = split_at(std::move(at), left).front();
-    front_and_rest<B> initial = split_at_or_report_the_end(start_at(rest), rfc8949::size_of_initial_byte, encoded, report);
+    front_and_rest<B> initial =
+        split_at_or_report_the_end(start_at(rest), rfc8949::size_of_initial_byte, encoded, report);
     if (!initial.rest()) [[unlikely]]
         return {};
     if (is_the_head_of_null(initial.front().front())) {
@@ -1913,9 +2046,9 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
     return read_schema<types_are_checked>(start_at(rest), value.emplace(), encoded, report);
 }
 
-// A variant whose alternative its tag selects: every alternative is a struct or a cbor::tagged_item. It stands
-// on the wire as the item of its alternative alone. A variant with another alternative (a number, a text, a type
-// that the library tags itself) is an array of two with the index of the alternative.
+// A variant whose alternative its tag selects: every alternative is a struct or a cbor::tagged_item. It
+// stands on the wire as the item of its alternative alone. A variant with another alternative (a number, a
+// text, a type that the library tags itself) is an array of two with the index of the alternative.
 template <class T> inline constexpr bool is_a_variant_selected_by_its_tags = false;
 template <class... Ts>
 inline constexpr bool is_a_variant_selected_by_its_tags<std::variant<Ts...>> =
@@ -1931,7 +2064,8 @@ inline constexpr std::size_t size_of_the_longest_tag_head = std::max({size_of_th
 
 // The index of the alternative whose tag head, in its shortest form, the bytes start with, or the count of
 // the alternatives where they start with none. Each compare first checks its bounds.
-template <class... Ts, byte B> constexpr std::size_t alternative_of_the_tag_head(std::span<const B> item) noexcept
+template <class... Ts, byte B>
+constexpr std::size_t alternative_of_the_tag_head(std::span<const B> item) noexcept
 {
     std::size_t selected = sizeof...(Ts);
     const auto compare_the_head = [&]<std::size_t I>(std::in_place_index_t<I>) {
@@ -1954,14 +2088,17 @@ inline constexpr std::size_t place_of_the_index_of_a_variant = rfc8949::size_of_
 // A variant is an array of two: the index of its alternative as a uint8, and the item of the alternative.
 // The index selects the read that runs, so both modes refuse an index that the type does not have.
 template <bool types_are_checked, byte B, class... Ts, class Report>
-constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded, Report &report)
+constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded,
+                                Report &report)
 {
     const std::size_t place = encoded.size() - at.remaining();
     if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>) {
         static_assert(the_tags_of_the_alternatives_differ<Ts...>(),
-                      "cbor: the tag selects the alternative of a std::variant, so no two alternatives have one tag number");
+                      "cbor: the tag selects the alternative of a std::variant, so no two alternatives have "
+                      "one tag number");
         // The tag selects the read that runs, so both modes compare it. An item that starts with the tag head
-        // of no alternative is an incorrect type; bytes that end inside every tag head are the end of the bytes.
+        // of no alternative is an incorrect type; bytes that end inside every tag head are the end of the
+        // bytes.
         const std::span<const B> item = bytes_left_at(std::move(at));
         const std::size_t selected = alternative_of_the_tag_head<Ts...>(item);
         if (selected == sizeof...(Ts)) [[unlikely]] {
@@ -1976,42 +2113,45 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
             if (selected != I)
                 return;
             auto *const held = std::get_if<I>(&value);
-            behind = read_schema<types_are_checked>(start_at(item), held != nullptr ? *held : value.template emplace<I>(),
-                                                    encoded, report);
+            behind = read_schema<types_are_checked>(
+                start_at(item), held != nullptr ? *held : value.template emplace<I>(), encoded, report);
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (read_the_alternative(std::in_place_index<I>), ...);
         }(std::index_sequence_for<Ts...>{});
         return behind;
     } else {
-    front_and_rest<B> heads = split_at_or_report_the_end(std::move(at), size_of_the_heads_of_a_variant, encoded, report);
-    if (!heads.rest()) [[unlikely]]
-        return {};
-    const std::span<const B, size_of_the_heads_of_a_variant> all =
-        heads.front().template first<size_of_the_heads_of_a_variant>();
-    if constexpr (types_are_checked) {
-        if (byte_at<0>(all) != initial_byte_of_an_array_of_dynamic_elements ||
-            byte_at<place_of_the_index_of_a_variant>(all) != head_of<std::uint8_t>()) [[unlikely]] {
-            report(errc::incorrect_type, place);
+        front_and_rest<B> heads =
+            split_at_or_report_the_end(std::move(at), size_of_the_heads_of_a_variant, encoded, report);
+        if (!heads.rest()) [[unlikely]]
+            return {};
+        const std::span<const B, size_of_the_heads_of_a_variant> all =
+            heads.front().template first<size_of_the_heads_of_a_variant>();
+        if constexpr (types_are_checked) {
+            if (byte_at<0>(all) != initial_byte_of_an_array_of_dynamic_elements ||
+                byte_at<place_of_the_index_of_a_variant>(all) != head_of<std::uint8_t>()) [[unlikely]] {
+                report(errc::incorrect_type, place);
+                return {};
+            }
+        }
+        const std::size_t index =
+            argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(all);
+        if (index >= sizeof...(Ts)) [[unlikely]] {
+            report(errc::result_out_of_range, place + place_of_the_index_of_a_variant);
             return {};
         }
-    }
-    const std::size_t index = argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(all);
-    if (index >= sizeof...(Ts)) [[unlikely]] {
-        report(errc::result_out_of_range, place + place_of_the_index_of_a_variant);
-        return {};
-    }
-    cursor<B> next = heads.rest();
-    const auto the_alternative_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
-        if (index != I)
-            return false;
-        next = read_schema<types_are_checked>(std::move(next), value.template emplace<I>(), encoded, report);
-        return true;
-    };
-    [&]<std::size_t... I>(std::index_sequence<I...>) {
-        std::ignore = (the_alternative_is_read(std::in_place_index<I>) || ...);
-    }(std::index_sequence_for<Ts...>{});
-    return next;
+        cursor<B> next = heads.rest();
+        const auto the_alternative_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
+            if (index != I)
+                return false;
+            next =
+                read_schema<types_are_checked>(std::move(next), value.template emplace<I>(), encoded, report);
+            return true;
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            std::ignore = (the_alternative_is_read(std::in_place_index<I>) || ...);
+        }(std::index_sequence_for<Ts...>{});
+        return next;
     }
 }
 
@@ -2026,7 +2166,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     value.clear();
     const auto after_the_tag_of_a_set = [&](cursor<B> from) -> cursor<B> {
         const std::size_t place_of_the_tag = encoded.size() - from.remaining();
-        front_and_rest<B> tag = split_at_or_report_the_end(std::move(from), size_of_the_tag_head_of_a_set, encoded, report);
+        front_and_rest<B> tag =
+            split_at_or_report_the_end(std::move(from), size_of_the_tag_head_of_a_set, encoded, report);
         if (!tag.rest()) [[unlikely]]
             return {};
         if constexpr (types_are_checked) {
@@ -2057,13 +2198,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         for (const auto bytes : chunk<size>(content.front())) {
             const std::span<const B> of_the_element{bytes};
             const std::size_t place_of_the_element =
-                place_of_the_elements +
-                static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_element.begin()));
+                place_of_the_elements + static_cast<std::size_t>(std::ranges::distance(
+                                            content.front().begin(), of_the_element.begin()));
             element_type element{};
             if (!load_the_fixed_part<types_are_checked>(of_the_element.template first<size>(), element,
                                                         place_of_the_element, report)) [[unlikely]]
                 return {};
-            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element, report)) [[unlikely]]
+            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element,
+                                          report)) [[unlikely]]
                 return {};
         }
         return content.rest();
@@ -2080,15 +2222,17 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         if (!next) [[unlikely]]
             return {};
         for (const auto bytes : chunk<size_of_an_offset>(table.entries())) {
-            if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
-                                                                       remaining_at_the_start - next.remaining(), report)) [[unlikely]]
+            if (!the_entry_names_the_start_or_report<types_are_checked>(
+                    table, std::span<const B>{bytes}, remaining_at_the_start - next.remaining(), report))
+                [[unlikely]]
                 return {};
             const std::size_t place_of_the_element = encoded.size() - next.remaining();
             element_type element{};
             next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
             if (!next) [[unlikely]]
                 return {};
-            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element, report)) [[unlikely]]
+            if (!the_key_is_new_or_report(value.insert(std::move(element)).second, place_of_the_element,
+                                          report)) [[unlikely]]
                 return {};
         }
         return next;
@@ -2109,28 +2253,31 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         constexpr std::size_t size_of_the_mapped = encoded_size_of<mapped_type>();
         constexpr std::size_t size_of_a_pair = size_of_the_key + size_of_the_mapped;
         std::uint32_t count = 0;
-        cursor<B> after_the_head =
-            read_a_count_of_four_bytes<types_are_checked, major_type::map>(std::move(at), count, encoded, report);
+        cursor<B> after_the_head = read_a_count_of_four_bytes<types_are_checked, major_type::map>(
+            std::move(at), count, encoded, report);
         if (!after_the_head) [[unlikely]]
             return {};
         const std::size_t place = encoded.size() - after_the_head.remaining();
-        front_and_rest<B> content = split_at_the_items_or_report_the_end(std::move(after_the_head), count, size_of_a_pair, encoded, report);
+        front_and_rest<B> content = split_at_the_items_or_report_the_end(std::move(after_the_head), count,
+                                                                         size_of_a_pair, encoded, report);
         if (!content.rest()) [[unlikely]]
             return {};
         for (const auto bytes : chunk<size_of_a_pair>(content.front())) {
             const std::span<const B> of_the_pair{bytes};
             const std::span<const B, size_of_a_pair> pair = of_the_pair.template first<size_of_a_pair>();
             const std::size_t place_of_the_pair =
-                place + static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_pair.begin()));
+                place +
+                static_cast<std::size_t>(std::ranges::distance(content.front().begin(), of_the_pair.begin()));
             key_type key{};
-            if (!load_the_fixed_part<types_are_checked>(pair.template first<size_of_the_key>(), key, place_of_the_pair,
-                                                        report)) [[unlikely]]
+            if (!load_the_fixed_part<types_are_checked>(pair.template first<size_of_the_key>(), key,
+                                                        place_of_the_pair, report)) [[unlikely]]
                 return {};
             const auto [position, is_new] = value.try_emplace(std::move(key));
             if (!the_key_is_new_or_report(is_new, place_of_the_pair, report)) [[unlikely]]
                 return {};
-            if (!load_the_fixed_part<types_are_checked>(pair.template last<size_of_the_mapped>(), position->second,
-                                                        place_of_the_pair + size_of_the_key, report)) [[unlikely]]
+            if (!load_the_fixed_part<types_are_checked>(pair.template last<size_of_the_mapped>(),
+                                                        position->second, place_of_the_pair + size_of_the_key,
+                                                        report)) [[unlikely]]
                 return {};
         }
         return content.rest();
@@ -2140,13 +2287,14 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         if (!table.rest()) [[unlikely]]
             return {};
         const std::uint32_t count = table.count;
-        cursor<B> next = read_the_count_again<types_are_checked, major_type::map>(
-            table.rest(), count, encoded, report);
+        cursor<B> next =
+            read_the_count_again<types_are_checked, major_type::map>(table.rest(), count, encoded, report);
         if (!next) [[unlikely]]
             return {};
         for (const auto bytes : chunk<size_of_an_offset>(table.entries())) {
-            if (!the_entry_names_the_start_or_report<types_are_checked>(table, std::span<const B>{bytes},
-                                                                       remaining_at_the_start - next.remaining(), report)) [[unlikely]]
+            if (!the_entry_names_the_start_or_report<types_are_checked>(
+                    table, std::span<const B>{bytes}, remaining_at_the_start - next.remaining(), report))
+                [[unlikely]]
                 return {};
             const std::size_t place_of_the_key = encoded.size() - next.remaining();
             key_type key{};
@@ -2165,7 +2313,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
 }
 
 template <class T>
-inline constexpr std::size_t size_of_the_head_of_a_tuple = head_in_shortest_form(major_type::array, count_of_members<T>).size;
+inline constexpr std::size_t size_of_the_head_of_a_tuple =
+    head_in_shortest_form(major_type::array, count_of_members<T>).size;
 
 template <bool types_are_checked, byte B, tuple_in_order T, class Report>
 constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
@@ -2215,7 +2364,8 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         } else {
             constexpr std::size_t place_of_the_entry = offset_of_the_member<T, I>();
             const std::size_t start_of_the_member = remaining_at_the_start - next.remaining();
-            if (argument_after_the_head_at<std::uint32_t, place_of_the_entry>(all) != start_of_the_member) [[unlikely]] {
+            if (argument_after_the_head_at<std::uint32_t, place_of_the_entry>(all) != start_of_the_member)
+                [[unlikely]] {
                 report(errc::incorrect_type, place + place_of_the_entry);
                 return false;
             }
@@ -2253,7 +2403,8 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
     } else if constexpr (string<T>) {
         return saturating_add(std::uint64_t{size_of_an_offset}, std::uint64_t{value.size()});
     } else if constexpr (is_a_tagged_item<T>) {
-        return saturating_add(std::uint64_t{size_of_the_tag_head_of<T>()}, size_of_the_encoding(value.content));
+        return saturating_add(std::uint64_t{size_of_the_tag_head_of<T>()},
+                              size_of_the_encoding(value.content));
     } else if constexpr (tuple_in_order<T>) {
         std::uint64_t sum = size_of_the_head_of_a_tuple<T>;
         [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -2295,30 +2446,33 @@ template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) 
             saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
                            saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &pair) {
-            return saturating_add(sum, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
+            return saturating_add(
+                sum, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
         });
     } else if constexpr (set_of_fixed_elements<T>) {
         return saturating_add(std::uint64_t{size_of_the_tag_head_of_a_set + size_of_an_offset},
                               saturating_mul(std::uint64_t{value.size()},
                                              std::uint64_t{encoded_size_of<typename T::key_type>()}));
     } else if constexpr (schema_set<T>) {
-        const std::uint64_t heads_and_table =
-            saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
-                           saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+        const std::uint64_t heads_and_table = saturating_add(
+            std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
+            saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &element) {
             return saturating_add(sum, size_of_the_encoding(element));
         });
     } else if constexpr (typed_vector<T>) {
-        return saturating_add(std::uint64_t{size_of_the_heads_of_a_typed_vector},
-                              saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(typename T::value_type)}));
+        return saturating_add(
+            std::uint64_t{size_of_the_heads_of_a_typed_vector},
+            saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(typename T::value_type)}));
     } else if constexpr (has_a_fixed_size<std::ranges::range_value_t<T>>) {
-        return saturating_add(std::uint64_t{size_of_an_offset},
-                            saturating_mul(std::uint64_t{value.size()},
-                                                std::uint64_t{encoded_size_of<std::ranges::range_value_t<T>>()}));
+        return saturating_add(
+            std::uint64_t{size_of_an_offset},
+            saturating_mul(std::uint64_t{value.size()},
+                           std::uint64_t{encoded_size_of<std::ranges::range_value_t<T>>()}));
     } else {
         const std::uint64_t heads_and_table =
             saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
-                         saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+                           saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         return std::ranges::fold_left(value, heads_and_table, [](std::uint64_t sum, const auto &element) {
             return saturating_add(sum, size_of_the_encoding(element));
         });
@@ -2370,7 +2524,8 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
                 sink.has_invalid_utf8 = true;
         }
 #endif
-        put_the_head_in_native_width_into(sink, major_type_of<T>, saturating_cast<std::uint32_t>(value.size()));
+        put_the_head_in_native_width_into(sink, major_type_of<T>,
+                                          saturating_cast<std::uint32_t>(value.size()));
         sink.put(value);
     } else if constexpr (is_a_tagged_item<T>) {
         sink.put(head_in_shortest_form(major_type::tag, tag_number_of<T>()).used());
@@ -2387,8 +2542,9 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             std::uint64_t offset = size;
             const auto store_the_entry = [&]<std::size_t I>(std::in_place_index_t<I>) {
                 if constexpr (!has_a_fixed_size<type_of_member<I, T>>) {
-                    put_the_head_in_native_width(fixed.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>(),
-                                                 major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
+                    put_the_head_in_native_width(
+                        fixed.template subspan<offset_of_the_member<T, I>(), size_of_an_offset>(),
+                        major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
                     offset = saturating_add(offset, size_of_the_encoding(member<I>(value)));
                 }
             };
@@ -2424,8 +2580,10 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             return;
         }
         if constexpr (!is_a_variant_selected_by_its_tags<T>) {
-            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
-            put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint8_t>(value.index()));
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements)
+                         .used());
+            put_the_head_in_native_width_into(sink, major_type::unsigned_integer,
+                                              saturating_cast<std::uint8_t>(value.index()));
         }
         const auto put_the_alternative = [&]<std::size_t I>(std::in_place_index_t<I>) {
             if (value.index() == I)
@@ -2435,21 +2593,25 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             (put_the_alternative(std::in_place_index<I>), ...);
         }(std::make_index_sequence<std::variant_size_v<T>>{});
     } else if constexpr (map_of_fixed_pairs<T>) {
-        put_the_head_in_native_width_into(sink, major_type::map, saturating_cast<std::uint32_t>(value.size()));
+        put_the_head_in_native_width_into(sink, major_type::map,
+                                          saturating_cast<std::uint32_t>(value.size()));
         for (const auto &pair : value) {
             put_the_item_of_fixed_size(sink, pair.first);
             put_the_item_of_fixed_size(sink, pair.second);
         }
     } else if constexpr (map<T>) {
         const std::uint32_t count = saturating_cast<std::uint32_t>(value.size());
-        sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+        sink.put(
+            head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
         put_the_head_in_native_width_into(sink, major_type::array, count);
         std::uint64_t offset =
             saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
                            saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
         for (const auto &pair : value) {
-            put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
-            offset = saturating_add(offset, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
+            put_the_head_in_native_width_into(sink, major_type::unsigned_integer,
+                                              saturating_cast<std::uint32_t>(offset));
+            offset = saturating_add(
+                offset, saturating_add(size_of_the_encoding(pair.first), size_of_the_encoding(pair.second)));
         }
         put_the_head_in_native_width_into(sink, major_type::map, count);
         for (const auto &pair : value) {
@@ -2464,13 +2626,16 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             for (const auto &element : value)
                 put_the_item_of_fixed_size(sink, element);
         } else {
-            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements)
+                         .used());
             put_the_head_in_native_width_into(sink, major_type::array, count);
-            std::uint64_t offset = saturating_add(
-                std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements + size_of_the_tag_head_of_a_set},
-                saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+            std::uint64_t offset =
+                saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements +
+                                             size_of_the_tag_head_of_a_set},
+                               saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
             for (const auto &element : value) {
-                put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
+                put_the_head_in_native_width_into(sink, major_type::unsigned_integer,
+                                                  saturating_cast<std::uint32_t>(offset));
                 offset = saturating_add(offset, size_of_the_encoding(element));
             }
             sink.put(head_in_shortest_form(major_type::tag, tag_of_a_set).used());
@@ -2481,9 +2646,9 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
     } else if constexpr (typed_vector<T>) {
         using E = typename T::value_type;
         sink.put(tag_head_of_a_typed_array<E>);
-        put_the_head_in_native_width_into(
-            sink, major_type::byte_string,
-            saturating_cast<std::uint32_t>(saturating_mul(std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
+        put_the_head_in_native_width_into(sink, major_type::byte_string,
+                                          saturating_cast<std::uint32_t>(saturating_mul(
+                                              std::uint64_t{value.size()}, std::uint64_t{sizeof(E)})));
         if constexpr (!is_a_deque_or_a_list<T>) {
             put_the_elements(sink, std::span<const E>{value});
         } else if constexpr (!std::ranges::random_access_range<T>) {
@@ -2492,7 +2657,8 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             std::array<E, count_of_elements_in_a_block_of_a_typed_array> block;
             for (auto elements_of_a_block : chunk<count_of_elements_in_a_block_of_a_typed_array>(value)) {
                 const auto end_of_the_copied = std::ranges::copy(elements_of_a_block, block.begin()).out;
-                const auto count_of_the_copied = static_cast<std::size_t>(std::ranges::distance(block.begin(), end_of_the_copied));
+                const auto count_of_the_copied =
+                    static_cast<std::size_t>(std::ranges::distance(block.begin(), end_of_the_copied));
                 put_the_elements(sink, std::span<const E>{block}.first(count_of_the_copied));
             }
         }
@@ -2508,29 +2674,36 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
                 if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
                     if !consteval {
                         if (value.size() >= least_count_of_elements_of_a_byte_shuffle) {
-                            const std::size_t count_of_the_shuffled = shuffle_the_first_elements(room, std::span<const E>{value});
+                            const std::size_t count_of_the_shuffled =
+                                shuffle_the_first_elements(room, std::span<const E>{value});
                             for (auto [bytes_of_the_element, element] :
-                                 std::views::zip(chunk<size_of_one>(room), value) | std::views::drop(count_of_the_shuffled))
-                                store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
+                                 std::views::zip(chunk<size_of_one>(room), value) |
+                                     std::views::drop(count_of_the_shuffled))
+                                store<E, 0>(
+                                    std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(),
+                                    element);
                             return;
                         }
                     }
                 }
 #endif
                 for (auto [bytes_of_the_element, element] : std::views::zip(chunk<size_of_one>(room), value))
-                    store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(), element);
+                    store<E, 0>(std::span<std::byte>{bytes_of_the_element}.template first<size_of_one>(),
+                                element);
             } else {
                 for (const auto &element : value)
                     put_the_item_of_fixed_size(sink, element);
             }
         } else {
-            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements).used());
+            sink.put(head_in_shortest_form(major_type::array, count_of_items_of_an_array_of_dynamic_elements)
+                         .used());
             put_the_head_in_native_width_into(sink, major_type::array, count);
             std::uint64_t offset =
                 saturating_add(std::uint64_t{size_of_the_heads_of_an_array_of_dynamic_elements},
-                             saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
+                               saturating_mul(std::uint64_t{value.size()}, std::uint64_t{size_of_an_offset}));
             for (const auto &element : value) {
-                put_the_head_in_native_width_into(sink, major_type::unsigned_integer, saturating_cast<std::uint32_t>(offset));
+                put_the_head_in_native_width_into(sink, major_type::unsigned_integer,
+                                                  saturating_cast<std::uint32_t>(offset));
                 offset = saturating_add(offset, size_of_the_encoding(element));
             }
             put_the_head_in_native_width_into(sink, major_type::array, count);
@@ -2542,7 +2715,8 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
 
 // The bytes of `item` from `offset` on. For an offset outside of `item` it gives no bytes, and the read that
 // follows finds the end of the message.
-template <byte B> constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
+template <byte B>
+constexpr std::span<const B> bytes_from(std::span<const B> item, std::uint64_t offset) noexcept
 {
     front_and_rest<B> parts = split_at(start_at(item), offset);
     const std::size_t left = parts.rest().remaining();
@@ -2621,12 +2795,13 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         const std::span<const B, size> all = fixed.front().template first<size>();
         cursor<B> end = fixed.rest();
         const auto pass_the_last_dynamic_member = [&]<std::size_t I>(std::in_place_index_t<I>) {
-            constexpr bool is_the_last = !has_a_fixed_size<type_of_member<I, T>> &&
-                                         size_of_the_jump_table<T>(std::make_index_sequence<I + 1>{}) ==
-                                             size_of_the_jump_table<T>(std::make_index_sequence<count_of_members<T>>{});
+            constexpr bool is_the_last =
+                !has_a_fixed_size<type_of_member<I, T>> &&
+                size_of_the_jump_table<T>(std::make_index_sequence<I + 1>{}) ==
+                    size_of_the_jump_table<T>(std::make_index_sequence<count_of_members<T>>{});
             if constexpr (is_the_last)
-                end = skip_schema<type_of_member<I, T>>(start_at(
-                    bytes_from(item, argument_after_the_head_at<std::uint32_t, offset_of_the_member<T, I>()>(all))));
+                end = skip_schema<type_of_member<I, T>>(start_at(bytes_from(
+                    item, argument_after_the_head_at<std::uint32_t, offset_of_the_member<T, I>()>(all))));
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
             (pass_the_last_dynamic_member(std::in_place_index<I>), ...);
@@ -2634,8 +2809,9 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         return end;
     } else if constexpr (map_of_fixed_pairs<T> || set_of_fixed_elements<T> || string<T> || typed_vector<T> ||
                          (is_a_sequence_of_any_count<T> && has_a_fixed_size<std::ranges::range_value_t<T>>)) {
-        constexpr std::size_t place_of_the_count =
-            typed_vector<T> ? size_of_the_tag_head_of_a_typed_array : (schema_set<T> ? size_of_the_tag_head_of_a_set : 0);
+        constexpr std::size_t place_of_the_count = typed_vector<T>
+                                                       ? size_of_the_tag_head_of_a_typed_array
+                                                       : (schema_set<T> ? size_of_the_tag_head_of_a_set : 0);
         constexpr std::size_t size_of_the_heads = place_of_the_count + size_of_an_offset;
         constexpr std::size_t size_of_one = [] {
             if constexpr (string<T> || typed_vector<T>)
@@ -2648,9 +2824,10 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         front_and_rest<B> heads = split_at(std::move(at), size_of_the_heads);
         if (!heads.rest()) [[unlikely]]
             return {};
-        const std::uint32_t count =
-            argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads.front().template first<size_of_the_heads>());
-        return split_at(heads.rest(), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one})).rest();
+        const std::uint32_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(
+            heads.front().template first<size_of_the_heads>());
+        return split_at(heads.rest(), saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_one}))
+            .rest();
     } else {
         // A std::vector, a std::array or a map with a table of offsets: the last entry leads to the last
         // element, and the end of that element is the end of the item.
@@ -2660,7 +2837,8 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
             return {};
         const std::uint32_t count = argument_after_the_head_at<std::uint32_t, rfc8949::size_of_initial_byte>(
             heads.front().template first<size_before_the_table_of_an_array>());
-        const std::uint64_t size_of_the_table = saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset});
+        const std::uint64_t size_of_the_table =
+            saturating_mul(std::uint64_t{count}, std::uint64_t{size_of_an_offset});
         if (count == 0)
             return split_at(heads.rest(),
                             size_of_an_offset + (schema_set<T> ? size_of_the_tag_head_of_a_set : 0))
@@ -2671,10 +2849,12 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
             size_of_an_offset);
         if (!last_entry.rest()) [[unlikely]]
             return {};
-        cursor<B> at_the_last = start_at(bytes_from(
-            item, argument_after_the_head_at<std::uint32_t, 0>(last_entry.front().template first<size_of_an_offset>())));
+        cursor<B> at_the_last =
+            start_at(bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(
+                                          last_entry.front().template first<size_of_an_offset>())));
         if constexpr (map<T>)
-            return skip_schema<typename T::mapped_type>(skip_schema<typename T::key_type>(std::move(at_the_last)));
+            return skip_schema<typename T::mapped_type>(
+                skip_schema<typename T::key_type>(std::move(at_the_last)));
         else
             return skip_schema<std::ranges::range_value_t<T>>(std::move(at_the_last));
     }
@@ -2699,56 +2879,49 @@ constexpr std::uint64_t place_of_the_element(std::uint64_t count_before) noexcep
 }
 
 template <class Named, class V>
-concept is_read_as =
-    std::same_as<Named, V> ||
+concept is_read_as = std::same_as<Named, V> ||
 #if defined(CBOR_FILLS_A_STRUCT_IN_ONE_PIECE)
-    std::same_as<filled_in_one_piece<Named>, V> ||
+                     std::same_as<filled_in_one_piece<Named>, V> ||
 #endif
-    (text_string<Named> && text_string<V> && !is_a_checked_text_string<Named> && !is_a_checked_text_string<V>) ||
-    (byte_string<Named> && byte_string<V>);
+                     (text_string<Named> && text_string<V> && !is_a_checked_text_string<Named> &&
+                      !is_a_checked_text_string<V>) ||
+                     (byte_string<Named> && byte_string<V>);
 
 // The type of the item that the segments of Path from segment K on name in a Current. A std::optional on the
 // way is passed, as the read passes it.
-template <class Current, path_expression Path, std::size_t K> struct type_at_the_schema_path {
-};
+template <class Current, path_expression Path, std::size_t K> struct type_at_the_schema_path {};
 template <class Current, path_expression Path, std::size_t K>
     requires(K == Path.count && !is_an_optional<Current>)
-struct type_at_the_schema_path<Current, Path, K> : std::type_identity<Current> {
-};
+struct type_at_the_schema_path<Current, Path, K> : std::type_identity<Current> {};
 template <class Current, path_expression Path, std::size_t K>
     requires is_an_optional<Current>
-struct type_at_the_schema_path<Current, Path, K> : type_at_the_schema_path<typename Current::value_type, Path, K> {
-};
+struct type_at_the_schema_path<Current, Path, K>
+    : type_at_the_schema_path<typename Current::value_type, Path, K> {};
 template <structure Current, path_expression Path, std::size_t K>
     requires(K < Path.count && Path.segments[K].is_a_name &&
-             index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name,
-                                                             Path.segments[K].size_of_the_name)) <
+             index_of_the_member<Current>(
+                 Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name)) <
                  count_of_members<Current>)
 struct type_at_the_schema_path<Current, Path, K>
     : type_at_the_schema_path<
           type_of_member<index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name,
                                                                          Path.segments[K].size_of_the_name)),
                          Current>,
-          Path, K + 1> {
-};
+          Path, K + 1> {};
 template <class Current, path_expression Path, std::size_t K>
     requires(K < Path.count && !Path.segments[K].is_a_name &&
              (is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current> &&
              !byte_string_of_fixed_size<Current>)
 struct type_at_the_schema_path<Current, Path, K>
-    : type_at_the_schema_path<std::ranges::range_value_t<Current>, Path, K + 1> {
-};
+    : type_at_the_schema_path<std::ranges::range_value_t<Current>, Path, K + 1> {};
 
 // As what a walk gives an item of the type L to the function of the user: a text and a byte string as a view
 // of the bytes, every other type as itself. A std::u8string stays itself, because its read checks UTF-8.
-template <class L> struct given_by_a_walk : std::type_identity<L> {
-};
+template <class L> struct given_by_a_walk : std::type_identity<L> {};
 template <text_string L>
     requires(!is_a_checked_text_string<L>)
-struct given_by_a_walk<L> : std::type_identity<std::string_view> {
-};
-template <byte_string L> struct given_by_a_walk<L> : std::type_identity<std::span<const std::byte>> {
-};
+struct given_by_a_walk<L> : std::type_identity<std::string_view> {};
+template <byte_string L> struct given_by_a_walk<L> : std::type_identity<std::span<const std::byte>> {};
 
 // The value of a path with a selector: the function of the user, the one object that is filled for each item,
 // and the place of the first array that a selector stands on.
@@ -2769,9 +2942,10 @@ template <path_expression Path, std::size_t K> constexpr bool a_selector_stands_
 // Follows the segments of Path from segment K on. `item` starts at the item of the type Current and ends
 // where the message ends. A name becomes a member at compile time. Each dynamic member and each element of
 // dynamic size on the way costs one load from a jump table.
-template <bool types_are_checked, bool goes_forward_only, path_expression Path, std::size_t K, class Current, byte B,
-          class V, class Arguments>
-CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item, std::span<const B> encoded,
+template <bool types_are_checked, bool goes_forward_only, path_expression Path, std::size_t K, class Current,
+          byte B, class V, class Arguments>
+CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item,
+                                                             std::span<const B> encoded,
                                                              const Arguments &arguments, V &value)
 {
     static_assert(goes_forward_only == Path.selects_several_items());
@@ -2783,7 +2957,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
     };
     report_of_the_error report;
     if constexpr (K == Path.count && !(is_an_optional<Current> && !is_an_optional<V>)) {
-        static_assert(is_read_as<Current, V>, "cbor: the value has the type of the member that the path names");
+        static_assert(is_read_as<Current, V>,
+                      "cbor: the value has the type of the member that the path names");
         const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
         if (!end) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
@@ -2792,29 +2967,34 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         else
             return {place, errc{}};
     } else if constexpr (is_an_optional<Current>) {
-        front_and_rest<B> initial = split_at_or_report_the_end(start_at(item), rfc8949::size_of_initial_byte, encoded, report);
+        front_and_rest<B> initial =
+            split_at_or_report_the_end(start_at(item), rfc8949::size_of_initial_byte, encoded, report);
         if (!initial.rest()) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
         if (is_the_head_of_null(initial.front().front())) [[unlikely]]
             return failed(errc::path_not_found, place);
-        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K, typename Current::value_type>(item, encoded, arguments, value);
+        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K,
+                                       typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
         static_assert(!Path.segments[K].is_a_name,
                       "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
-        static_assert(!Path.segments[K].takes_an_argument && !Path.segments[K].is_a_slice,
-                      "cbor: the index of an element of a std::pair or of a std::tuple is written in the path, "
-                      "because the type of the element follows from it");
+        static_assert(
+            !Path.segments[K].takes_an_argument && !Path.segments[K].is_a_slice,
+            "cbor: the index of an element of a std::pair or of a std::tuple is written in the path, "
+            "because the type of the element follows from it");
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
         constexpr std::size_t I =
             std::size_t{count_of_elements_before(Path.segments[K].index, count_of_the_elements)};
         static_assert(I < count_of_the_elements,
                       "cbor: the std::pair or the std::tuple has no element at the index of the path");
         constexpr std::size_t size_of_the_head = size_of_the_head_of_a_tuple<Current>;
-        front_and_rest<B> head = split_at_or_report_the_end(start_at(item), size_of_the_head, encoded, report);
+        front_and_rest<B> head =
+            split_at_or_report_the_end(start_at(item), size_of_the_head, encoded, report);
         if (!head.rest()) [[unlikely]]
             return failed(report.found.ec, report.found.offset);
         if constexpr (types_are_checked) {
-            const heads_are_compared<B, size_of_the_head> heads{head.front().template first<size_of_the_head>()};
+            const heads_are_compared<B, size_of_the_head> heads{
+                head.front().template first<size_of_the_head>()};
             if (!heads(array_of<count_of_the_elements>{}, place_at<0>{})) [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
@@ -2825,13 +3005,15 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         if (!next) [[unlikely]]
             return failed(errc::unexpected_end, encoded.size());
         const std::size_t left = next.remaining();
-        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, type_of_member<I, Current>>(
-            split_at(std::move(next), left).front(), encoded, arguments, value);
+        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1,
+                                       type_of_member<I, Current>>(split_at(std::move(next), left).front(),
+                                                                   encoded, arguments, value);
     } else if constexpr (Path.segments[K].is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
         constexpr std::size_t I = index_of_the_member<Current>(
             Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
-        static_assert(I < count_of_members<Current>, "cbor: the struct has no member with the name of the path");
+        static_assert(I < count_of_members<Current>,
+                      "cbor: the struct has no member with the name of the path");
         using M = type_of_member<I, Current>;
         constexpr std::size_t size = size_of_the_fixed_part<Current>();
         constexpr std::size_t offset = offset_of_the_member<Current, I>();
@@ -2845,12 +3027,13 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 if (!heads(tag_head_with<tag_number_of<Current>()>{}, place_at<0>{})) [[unlikely]]
                     return failed(errc::incorrect_type, place);
             }
-            if (!heads(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<size_of_the_tag_head_of<Current>()>{}))
-                [[unlikely]]
+            if (!heads(array_of<count_of_items_of_the_struct<Current>()>{},
+                       place_at<size_of_the_tag_head_of<Current>()>{})) [[unlikely]]
                 return failed(errc::incorrect_type, place);
         }
         if constexpr (has_a_fixed_size<M>) {
-            return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(bytes_from(item, offset), encoded, arguments, value);
+            return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(
+                bytes_from(item, offset), encoded, arguments, value);
         } else {
             if constexpr (types_are_checked) {
                 if (byte_at<offset>(all) != head_of<std::uint32_t>()) [[unlikely]]
@@ -2865,10 +3048,11 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 bytes_from(item, start_of_the_member), encoded, arguments, value);
         }
     } else {
-        static_assert((is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current> &&
-                          !byte_string_of_fixed_size<Current>,
-                      "cbor: an index or a selector of the path selects from a std::vector, a std::deque, a std::list, "
-                      "a std::span or a std::array; a byte string has no elements");
+        static_assert(
+            (is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current> &&
+                !byte_string_of_fixed_size<Current>,
+            "cbor: an index or a selector of the path selects from a std::vector, a std::deque, a std::list, "
+            "a std::span or a std::array; a byte string has no elements");
         using E = std::ranges::range_value_t<Current>;
         constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
         constexpr bool is_a_slice = Path.segments[K].is_a_slice;
@@ -2876,7 +3060,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         // type of an argument is known here, so an index of an unsigned type costs one compare.
         const auto count_before_the_index = [&](std::uint64_t count) -> std::uint64_t {
             if constexpr (takes_an_argument)
-                return count_of_elements_before_an_argument(std::get<Path.count_of_arguments_before(K)>(arguments), count);
+                return count_of_elements_before_an_argument(
+                    std::get<Path.count_of_arguments_before(K)>(arguments), count);
             else
                 return count_of_elements_before(Path.segments[K].index, count);
         };
@@ -2893,7 +3078,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     return failed(errc::path_not_found, place);
                 return read_the_element(before, value);
             } else {
-                static_assert(is_a_walk_of_a_schema<V>, "cbor: the value of a path with a selector is a function");
+                static_assert(is_a_walk_of_a_schema<V>,
+                              "cbor: the value of a path with a selector is a function");
                 if (!value.an_array_was_entered) {
                     value.an_array_was_entered = true;
                     value.place_of_the_first_array = place;
@@ -2910,8 +3096,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                         of_the_element = read_the_element(before, value);
                     } else {
                         of_the_element = read_the_element(before, value.leaf);
-                        if (of_the_element.ec == errc{}) [[likely]]
-                        {
+                        if (of_the_element.ec == errc{}) [[likely]] {
                             if constexpr (is_filled_in_one_piece<std::remove_cvref_t<decltype(value.leaf)>>)
                                 value.each(std::as_const(value.leaf.item));
                             else
@@ -2929,7 +3114,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             }
         };
         if constexpr (typed_array_element<E>) {
-            static_assert(K + 1 == Path.count, "cbor: an element of a container of numbers is the end of a path");
+            static_assert(K + 1 == Path.count,
+                          "cbor: an element of a container of numbers is the end of a path");
             static_assert(is_a_slice || std::same_as<E, V>,
                           "cbor: the value has the type of the element that the path names");
             // `elements` starts at the first element and ends where the message ends.
@@ -2937,7 +3123,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 return [&, elements](std::uint64_t before, E &number) -> decode_result {
                     const std::span<const B> at_the_index =
                         bytes_from(elements, place_of_the_element<0, sizeof(E)>(before));
-                    front_and_rest<B> of_the_element = split_at_or_report_the_end(start_at(at_the_index), sizeof(E), encoded, report);
+                    front_and_rest<B> of_the_element =
+                        split_at_or_report_the_end(start_at(at_the_index), sizeof(E), encoded, report);
                     if (!of_the_element.rest()) [[unlikely]]
                         return failed(report.found.ec, report.found.offset);
                     number = from_little_endian<E>(of_the_element.front().template first<sizeof(E)>());
@@ -2951,14 +3138,18 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
                 static_assert(std::in_range<std::uint32_t>(count_of_the_array));
                 constexpr std::uint64_t written_index =
-                    takes_an_argument || is_a_slice ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
+                    takes_an_argument || is_a_slice
+                        ? 0
+                        : count_of_elements_before(Path.segments[K].index, count_of_the_array);
                 static_assert(takes_an_argument || is_a_slice || written_index < count_of_the_array,
                               "cbor: the std::array has no element at the index of the path");
                 constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
-                front_and_rest<B> whole = split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
+                front_and_rest<B> whole =
+                    split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
                 if (!whole.rest()) [[unlikely]]
                     return failed(report.found.ec, report.found.offset);
-                const std::span<const B, size_of_the_array> all = whole.front().template first<size_of_the_array>();
+                const std::span<const B, size_of_the_array> all =
+                    whole.front().template first<size_of_the_array>();
                 if constexpr (types_are_checked) {
                     const heads_are_compared<B, size_of_the_array> heads{all};
                     if (!heads(typed_array_of<E, count_of_the_array>{}, place_at<0>{})) [[unlikely]]
@@ -2969,7 +3160,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     count_of_the_array, end_of_the_reads,
                     read_the_number_in(bytes_from(item, size_of_the_heads_of_a_typed_std_array<Current>)));
             } else {
-                front_and_rest<B> before_the_elements = split_at_or_report_the_end(start_at(item), size_of_the_heads_of_a_typed_vector, encoded, report);
+                front_and_rest<B> before_the_elements = split_at_or_report_the_end(
+                    start_at(item), size_of_the_heads_of_a_typed_vector, encoded, report);
                 if (!before_the_elements.rest()) [[unlikely]]
                     return failed(report.found.ec, report.found.offset);
                 const std::span<const B, size_of_the_heads_of_a_typed_vector> heads =
@@ -2992,23 +3184,28 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 }
                 const std::uint64_t count = length >> shift_of_a_typed_array<E>;
                 std::size_t end_of_the_reads = place + size_of_the_heads_of_a_typed_vector;
-                return read_what_the_segment_selects(count, end_of_the_reads,
-                                                     read_the_number_in(bytes_left_at(before_the_elements.rest())));
+                return read_what_the_segment_selects(
+                    count, end_of_the_reads, read_the_number_in(bytes_left_at(before_the_elements.rest())));
             }
         } else if constexpr (has_a_fixed_size<Current>) {
             constexpr std::size_t count_of_the_array = std::tuple_size_v<Current>;
             static_assert(std::in_range<std::uint32_t>(count_of_the_array));
             constexpr std::uint64_t written_index =
-                takes_an_argument || is_a_slice ? 0 : count_of_elements_before(Path.segments[K].index, count_of_the_array);
+                takes_an_argument || is_a_slice
+                    ? 0
+                    : count_of_elements_before(Path.segments[K].index, count_of_the_array);
             static_assert(takes_an_argument || is_a_slice || written_index < count_of_the_array,
                           "cbor: the std::array has no element at the index of the path");
             constexpr std::size_t size_of_the_array = encoded_size_of<Current>();
-            constexpr std::size_t size_of_the_head = size_of_the_array - count_of_the_array * encoded_size_of<E>();
-            front_and_rest<B> whole = split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
+            constexpr std::size_t size_of_the_head =
+                size_of_the_array - count_of_the_array * encoded_size_of<E>();
+            front_and_rest<B> whole =
+                split_at_or_report_the_end(start_at(item), size_of_the_array, encoded, report);
             if (!whole.rest()) [[unlikely]]
                 return failed(report.found.ec, report.found.offset);
             if constexpr (types_are_checked) {
-                const heads_are_compared<B, size_of_the_array> heads{whole.front().template first<size_of_the_array>()};
+                const heads_are_compared<B, size_of_the_array> heads{
+                    whole.front().template first<size_of_the_array>()};
                 if (!heads(array_of<count_of_the_array>{}, place_at<0>{})) [[unlikely]]
                     return failed(errc::incorrect_type, place);
             }
@@ -3016,27 +3213,32 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             return read_what_the_segment_selects(
                 count_of_the_array, end_of_the_reads, [&](std::uint64_t before, auto &into) -> decode_result {
                     return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
-                        bytes_from(item, place_of_the_element<size_of_the_head, encoded_size_of<E>()>(before)), encoded,
-                        arguments, into);
+                        bytes_from(item,
+                                   place_of_the_element<size_of_the_head, encoded_size_of<E>()>(before)),
+                        encoded, arguments, into);
                 });
         } else {
             constexpr bool elements_are_fixed = has_a_fixed_size<E>;
-            constexpr std::size_t size_of_the_heads = elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
+            constexpr std::size_t size_of_the_heads =
+                elements_are_fixed ? size_of_an_offset : size_before_the_table_of_an_array;
             constexpr std::size_t place_of_the_count = size_of_the_heads - size_of_an_offset;
-            front_and_rest<B> before_the_elements = split_at_or_report_the_end(start_at(item), size_of_the_heads, encoded, report);
+            front_and_rest<B> before_the_elements =
+                split_at_or_report_the_end(start_at(item), size_of_the_heads, encoded, report);
             if (!before_the_elements.rest()) [[unlikely]]
                 return failed(report.found.ec, report.found.offset);
-            const std::span<const B, size_of_the_heads> heads = before_the_elements.front().template first<size_of_the_heads>();
+            const std::span<const B, size_of_the_heads> heads =
+                before_the_elements.front().template first<size_of_the_heads>();
             if constexpr (types_are_checked) {
                 const bool has_the_first_head =
                     elements_are_fixed || byte_at<0>(heads) == initial_byte_of_an_array_of_dynamic_elements;
-                if (!has_the_first_head ||
-                    byte_at<place_of_the_count>(heads) != initial_byte_before_a_count_of_four_bytes<major_type::array>)
+                if (!has_the_first_head || byte_at<place_of_the_count>(heads) !=
+                                               initial_byte_before_a_count_of_four_bytes<major_type::array>)
                     [[unlikely]]
                     return failed(errc::incorrect_type, place);
             }
             const std::uint64_t count = argument_after_the_head_at<std::uint32_t, place_of_the_count>(heads);
-            constexpr std::size_t size_of_one = elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
+            constexpr std::size_t size_of_one =
+                elements_are_fixed ? size_among_the_fixed_members<E>() : size_of_an_offset;
             // Behind the heads, and for elements of dynamic size also behind the table and the second count:
             // the first place at which an element of dynamic size may start. The count has 32 bits and the
             // sizes are constants, so the sum has no overflow in 64 bits.
@@ -3044,7 +3246,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 elements_are_fixed ? std::uint64_t{size_of_the_heads}
                                    : place_of_the_element<size_of_the_heads_of_an_array_of_dynamic_elements,
                                                           size_of_an_offset>(count);
-            std::size_t end_of_the_reads = saturating_add(place, saturating_cast<std::size_t>(size_before_the_first_element));
+            std::size_t end_of_the_reads =
+                saturating_add(place, saturating_cast<std::size_t>(size_before_the_first_element));
             return read_what_the_segment_selects(
                 count, end_of_the_reads, [&](std::uint64_t before, auto &into) -> decode_result {
                     const std::span<const B> at_the_index =
@@ -3053,7 +3256,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
                             at_the_index, encoded, arguments, into);
                     } else {
-                        front_and_rest<B> of_the_entry = split_at_or_report_the_end(start_at(at_the_index), size_of_an_offset, encoded, report);
+                        front_and_rest<B> of_the_entry = split_at_or_report_the_end(
+                            start_at(at_the_index), size_of_an_offset, encoded, report);
                         if (!of_the_entry.rest()) [[unlikely]]
                             return failed(report.found.ec, report.found.offset);
                         const std::span<const B, size_of_an_offset> entry =
@@ -3062,7 +3266,8 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                             if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
                                 return failed(errc::incorrect_type, encoded.size() - at_the_index.size());
                         }
-                        const std::uint64_t start_of_the_element = argument_after_the_head_at<std::uint32_t, 0>(entry);
+                        const std::uint64_t start_of_the_element =
+                            argument_after_the_head_at<std::uint32_t, 0>(entry);
                         if constexpr (goes_forward_only) {
                             // The walk goes forward only: an element starts at or behind the end of the
                             // last read.
@@ -3080,33 +3285,38 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
 // The item of fixed place that a path names in a type of fixed size: its type, and its place from the first
 // byte of the encoding. A name selects a member of a struct; a written index selects an element of a
 // std::array of items. A path that names no such item has no `type` here.
-template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {
-};
+template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {};
 template <class Current, path_expression Path, std::size_t K>
     requires(K == Path.count && has_a_fixed_size<Current>)
 struct item_at_the_path<Current, Path, K> : std::type_identity<Current> {
     static constexpr std::size_t place = 0;
 };
 template <class Current, path_expression Path, std::size_t K>
-inline constexpr std::size_t index_of_the_member_at_the_segment =
-    index_of_the_member<Current>(Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
+inline constexpr std::size_t index_of_the_member_at_the_segment = index_of_the_member<Current>(
+    Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name));
 template <structure Current, path_expression Path, std::size_t K>
-    requires(K < Path.count && Path.segments[K].is_a_name &&
-             index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> &&
-             has_a_fixed_size<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>> && requires {
-                 typename item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>,
-                                           Path, K + 1>::type;
-             })
+    requires(
+        K < Path.count && Path.segments[K].is_a_name &&
+        index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> &&
+        has_a_fixed_size<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>> &&
+        requires {
+            typename item_at_the_path<
+                type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
+                K + 1>::type;
+        })
 struct item_at_the_path<Current, Path, K>
-    : item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path, K + 1> {
+    : item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
+                       K + 1> {
     static constexpr std::size_t place =
         offset_of_the_member<Current, index_of_the_member_at_the_segment<Current, Path, K>>() +
-        item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path, K + 1>::place;
+        item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
+                         K + 1>::place;
 };
 template <class E, std::size_t N, path_expression Path, std::size_t K>
     requires(K < Path.count && !Path.segments[K].is_a_name && !Path.segments[K].takes_an_argument &&
              !Path.segments[K].is_a_slice && !typed_std_array<std::array<E, N>> &&
-             !byte_string_of_fixed_size<std::array<E, N>> && count_of_elements_before(Path.segments[K].index, N) < N &&
+             !byte_string_of_fixed_size<std::array<E, N>> &&
+             count_of_elements_before(Path.segments[K].index, N) < N &&
              requires { typename item_at_the_path<E, Path, K + 1>::type; })
 struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
     static constexpr std::size_t place =
@@ -3119,8 +3329,8 @@ template <class T, auto Path>
 concept names_an_item_of_fixed_place = requires { typename item_at_the_path<T, Path, 0>::type; };
 
 // Gives to `give` the heads that the checked read of the path compares: of each struct and std::array on the
-// way, and every head of the item that the path names. `At` is the place of the Current. It stops at the first
-// call that gives false.
+// way, and every head of the item that the path names. `At` is the place of the Current. It stops at the
+// first call that gives false.
 template <class Current, path_expression Path, std::size_t K, std::size_t At, class Give>
 constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
 {
@@ -3132,7 +3342,8 @@ constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
             if (!give(tag_head_with<tag_number_of<Current>()>{}, place_at<At>{}))
                 return false;
         }
-        if (!give(array_of<count_of_items_of_the_struct<Current>()>{}, place_at<At + size_of_the_tag_head_of<Current>()>{}))
+        if (!give(array_of<count_of_items_of_the_struct<Current>()>{},
+                  place_at<At + size_of_the_tag_head_of<Current>()>{}))
             return false;
         return visit_the_heads_on_the_way<type_of_member<I, Current>, Path, K + 1,
                                           At + offset_of_the_member<Current, I>()>(give);
@@ -3152,15 +3363,15 @@ template <class T> constexpr void throw_a_length_error_unless_a_uint32_counts_th
         throw_length_error(message_is_too_large);
 }
 
-}
+} // namespace detail
 
 namespace schema
 {
 
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
-/// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar. `destination` is a
-/// contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array or a
-/// `std::span`.
+/// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar. `destination`
+/// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
+/// or a `std::span`.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T>
 [[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
 {
@@ -3172,8 +3383,8 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T
 }
 
 /// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
-/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held before.
-/// It returns the size of `destination` after the item.
+/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
+/// before. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {
@@ -3192,14 +3403,14 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
-/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no
-/// value and for a `std::chrono::year_month_day` that is no date of the calendar. Every struct is written behind
-/// its tag. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with the
-/// whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or more,
-/// which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
-/// `std::vector` of the same elements is; a `std::span` of elements is written and is not read. `destination` is
-/// a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array or a
-/// `std::span`.
+/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds
+/// no value and for a `std::chrono::year_month_day` that is no date of the calendar. Every struct is written
+/// behind its tag. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with
+/// the whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or
+/// more, which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a
+/// `std::span` of const elements are written as a `std::vector` of the same elements is; a `std::span` of
+/// elements is written and is not read. `destination` is a contiguous range of bytes of a fixed size that
+/// outlives the call, such as a `std::array`, a C array or a `std::span`.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size T>
 [[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
 {
@@ -3218,8 +3429,8 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size
 /// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
 /// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
 /// for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no value and for a
-/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held before.
-/// Every struct is written behind its tag. It returns the size of `destination` after the item.
+/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
+/// before. Every struct is written behind its tag. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {
@@ -3236,8 +3447,8 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 }
 
 /// Reads the data item at the start of `encoded` into `value`, and checks that each member has the type that
-/// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`. Every struct stands
-/// behind its tag, also where its tag is a `cbor::optional_tag`: a peer that sends no tag is refused.
+/// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`. Every struct
+/// stands behind its tag, also where its tag is a `cbor::optional_tag`: a peer that sends no tag is refused.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
 CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
 {
@@ -3310,7 +3521,8 @@ constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 
 /// Reads a `T` that has a text or a `std::vector` in it for a peer that the program trusts. It checks that
 /// each length and each count lies inside `encoded` and that the members stand in the order of `T`. It does
-/// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds `T{}`.
+/// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds
+/// `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result unverified_decode(const R &encoded, T &value)
@@ -3347,75 +3559,94 @@ constexpr decode_result unverified_decode(R encoded CBOR_CAPTURED_BY(value), T &
 /// count of pairs does not compile. It checks the type
 /// of each item that it reads. After an error, `value` holds `V{}`. After a success, the offset of the
 /// result is the place of the member.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
+            (!path.selects_several_items())
 constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+                 (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(const R &&encoded, V &value, Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<true, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
 /// `encoded` and each index against the count of its array; it does not check a type or that a
 /// `std::u8string` is UTF-8.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
+            (!path.selects_several_items())
 constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+                 (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(const R &&encoded, V &value, Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
+    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
+             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+          detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
 constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_at_the_schema_path<false, false, path, 0, T>(
+        bytes, bytes, std::tuple<Indices...>{indices...}, value);
 }
 
-
-}
+} // namespace schema
 
 namespace detail
 {
@@ -3423,9 +3654,9 @@ template <class T, path_expression Path>
 using leaf_of_the_walk = typename given_by_a_walk<typename type_at_the_schema_path<T, Path, 0>::type>::type;
 
 template <class T, auto Path, class F>
-concept takes_each_item_of_the_walk =
-    Path.selects_several_items() && requires { typename leaf_of_the_walk<T, Path>; } &&
-    std::invocable<F &, const leaf_of_the_walk<T, Path> &>;
+concept takes_each_item_of_the_walk = Path.selects_several_items() && requires {
+    typename leaf_of_the_walk<T, Path>;
+} && std::invocable<F &, const leaf_of_the_walk<T, Path> &>;
 
 template <bool types_are_checked, class T, path_expression Path, byte B, class F, class Arguments>
 constexpr decode_result call_for_each_item_at_the_schema_path(std::span<const B> bytes, F &each,
@@ -3438,7 +3669,7 @@ constexpr decode_result call_for_each_item_at_the_schema_path(std::span<const B>
         return of_the_walk;
     return {walk.place_of_the_first_array, errc{}};
 }
-}
+} // namespace detail
 
 namespace schema
 {
@@ -3447,15 +3678,17 @@ namespace schema
 /// bytes: `cbor::schema::at_path<"$.cars[*].engine.cc", lot>(encoded, each)`. This form is taken where `path`
 /// holds a wildcard selector (a star in brackets or after a dot) or an array slice selector
 /// (`start:end:step` in brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does
-/// not compile), on a `std::vector`, a `std::deque`, a `std::list`, a `std::span` or a `std::array`. `each` takes the member that `path` names: a text as a
-/// `std::string_view`, a byte string as a `std::span<const std::byte>`, every other type as a reference to
-/// const, which is valid during the call only; what `each` returns is ignored. It checks the type of each
-/// item that it reads. The walk goes forward only: an element or a member that starts before the end of the
-/// bytes that the walk has read is an error, so the work is bounded by the size of `encoded`. An element in
-/// which a `std::optional` on the way is empty, or which has no element at an index of `path`, gives no call
-/// and no error. The call ends at the first error, after the calls for the items before it. After a success,
-/// the offset of the result is the place of the first container that a selector stands on.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+/// not compile), on a `std::vector`, a `std::deque`, a `std::list`, a `std::span` or a `std::array`. `each`
+/// takes the member that `path` names: a text as a `std::string_view`, a byte string as a `std::span<const
+/// std::byte>`, every other type as a reference to const, which is valid during the call only; what `each`
+/// returns is ignored. It checks the type of each item that it reads. The walk goes forward only: an element
+/// or a member that starts before the end of the bytes that the walk has read is an error, so the work is
+/// bounded by the size of `encoded`. An element in which a `std::optional` on the way is empty, or which has
+/// no element at an index of `path`, gives no call and no error. The call ends at the first error, after the
+/// calls for the items before it. After a success, the offset of the result is the place of the first
+/// container that a selector stands on.
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
              (sizeof...(Indices) == path.count_of_arguments())
@@ -3466,18 +3699,21 @@ constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
+                 (!std::ranges::view<std::remove_cv_t<R>>) &&
+                 (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same for a member that `each` gets as a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
+             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
@@ -3485,7 +3721,8 @@ constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
 }
 
 /// The same from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
              std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
@@ -3498,7 +3735,8 @@ constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
 /// The walk for a peer that the program trusts. It checks that each place lies inside `encoded`, each index
 /// and each selector against the count of its container, and that the walk goes forward only; it does not
 /// check a type.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
              (sizeof...(Indices) == path.count_of_arguments())
@@ -3509,17 +3747,20 @@ constexpr decode_result unverified_at_path(const R &encoded, F &&each, Indices..
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
+                 (!std::ranges::view<std::remove_cv_t<R>>) &&
+                 (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result unverified_at_path(const R &&encoded, F &&each, Indices... indices) = delete;
 
 /// The same for a member that `each` gets as a view into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
+             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr decode_result unverified_at_path(R &encoded, F &&each, Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
@@ -3527,7 +3768,8 @@ constexpr decode_result unverified_at_path(R &encoded, F &&each, Indices... indi
 }
 
 /// The same from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F, detail::index_argument... Indices>
+template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+          detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
              std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
@@ -3541,13 +3783,14 @@ constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indic
 /// bytes stand: `cbor::schema::replace_at_path<"$.engine.cc", car>(encoded, cc)`. No other byte changes, and
 /// the bytes keep their size. `path` holds names of members of a fixed size and written indices into a
 /// `std::array` of items, and the member that it names has a fixed size; a path through a text, a
-/// `std::vector`, a `std::deque`, a `std::list`, a `std::span`, a `std::optional` or a `std::variant`, and an element of a `std::array` of numbers, do not
-/// compile. `member` has the type of the member exactly. It checks that the fixed part of `T` lies inside
-/// `encoded`, and the heads that the checked read of the same path compares: of each struct and `std::array` on
-/// the way, and of the member; it does not check the other members. After an error nothing was written. After
-/// a success, the offset of the result is the place of the member. It throws `std::invalid_argument` for a
-/// `std::chrono::year_month_day` that is no date of the calendar, and then nothing was written. A `std::span`
-/// of a fixed extent below the size of the fixed part of `T` does not compile.
+/// `std::vector`, a `std::deque`, a `std::list`, a `std::span`, a `std::optional` or a `std::variant`, and an
+/// element of a `std::array` of numbers, do not compile. `member` has the type of the member exactly. It
+/// checks that the fixed part of `T` lies inside `encoded`, and the heads that the checked read of the same
+/// path compares: of each struct and `std::array` on the way, and of the member; it does not check the other
+/// members. After an error nothing was written. After a success, the offset of the result is the place of the
+/// member. It throws `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the
+/// calendar, and then nothing was written. A `std::span` of a fixed extent below the size of the fixed part
+/// of `T` does not compile.
 template <path_expression path, detail::schema_struct T, byte B, std::size_t N, class V>
     requires detail::names_an_item_of_fixed_place<T, path> &&
              std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
@@ -3584,7 +3827,7 @@ constexpr decode_result replace_at_path(std::vector<B, A> &encoded, const V &mem
     return replace_at_path<path, T>(std::span<B>{encoded}, member);
 }
 
-}
-}
+} // namespace schema
+} // namespace cbor
 
 #endif

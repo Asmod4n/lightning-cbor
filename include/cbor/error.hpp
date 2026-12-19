@@ -42,6 +42,6 @@ struct encode_result {
     explicit operator bool() const && = delete;
 };
 
-}
+} // namespace cbor
 
 #endif

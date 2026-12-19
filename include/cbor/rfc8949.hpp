@@ -38,6 +38,6 @@ inline constexpr std::size_t size_of_initial_byte = 1;
 inline constexpr unsigned bits_of_a_byte = 8;
 inline constexpr std::uint64_t mask_of_a_byte = 0xff;
 
-}
+} // namespace cbor::detail::rfc8949
 
 #endif
