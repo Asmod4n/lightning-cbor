@@ -124,6 +124,23 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
                  COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target u8string_with_no_utf8_check)
     endif()
 
+    # Where exceptions are off, a wrong use ends the process. The allowed form ends with 0.
+    the_file_is_tested(test/wrong_use_without_exceptions.cpp is_tested)
+    if(is_tested)
+        foreach(wrong_use 0 1 2)
+            add_executable(wrong_use_without_exceptions_${wrong_use} test/wrong_use_without_exceptions.cpp)
+            target_link_libraries(wrong_use_without_exceptions_${wrong_use} PRIVATE cbor)
+            target_compile_options(wrong_use_without_exceptions_${wrong_use} PRIVATE ${warnings} -fno-exceptions)
+            target_compile_definitions(wrong_use_without_exceptions_${wrong_use} PRIVATE WRONG_USE=${wrong_use})
+        endforeach()
+        add_test(NAME wrong_use_without_exceptions_0 COMMAND wrong_use_without_exceptions_0)
+        foreach(wrong_use 1 2)
+            add_test(NAME wrong_use_without_exceptions_${wrong_use}
+                     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:wrong_use_without_exceptions_${wrong_use}>
+                             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/the-process-ended.cmake)
+        endforeach()
+    endif()
+
     # A wrong use that must not compile is one file built twice. The allowed form is part of the build. The
     # wrong forms are built by one call that goes on after an error, and each test then finds no object file.
     set_property(GLOBAL PROPERTY wrong_uses "")
