@@ -722,7 +722,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         }
         [&]<std::size_t... K>(std::index_sequence<K...>) {
             std::ignore = ((child.node == K ? (at = pass_the_node<K>(std::move(at)), true) : false) || ...);
-        }(std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>>{});
+        }(std::make_index_sequence<tree.count>{});
         return at;
     }
 
@@ -732,106 +732,99 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
     // another kind than a destination; the single reads then decide.
     template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
     {
-        if constexpr (Node >= std::tuple_size_v<std::remove_cvref_t<decltype(tree.nodes)>>) {
-            return {};
-        } else {
-            if (Node >= tree.count)
-                return {};
-            const node_of_several_paths<Paths> &node = tree.nodes[Node];
-            no_report report;
-            head container{};
+        const node_of_several_paths<Paths> &node = tree.nodes[Node];
+        no_report report;
+        head container{};
+        at = read_head(std::move(at), container);
+        while (at && container.major == major_type::tag) [[unlikely]]
             at = read_head(std::move(at), container);
-            while (at && container.major == major_type::tag) [[unlikely]]
-                at = read_head(std::move(at), container);
-            if (!at) [[unlikely]]
-                return {};
-            std::array<bool, Paths> is_found{};
-            if (container.major == major_type::map) {
-                for (std::uint64_t pairs_read = 0; pairs_read < container.argument; ++pairs_read) {
-                    head key{};
-                    at = read_head(std::move(at), key);
-                    if (!at) [[unlikely]]
+        if (!at) [[unlikely]]
+            return {};
+        std::array<bool, Paths> is_found{};
+        if (container.major == major_type::map) {
+            for (std::uint64_t pairs_read = 0; pairs_read < container.argument; ++pairs_read) {
+                head key{};
+                at = read_head(std::move(at), key);
+                if (!at) [[unlikely]]
+                    return {};
+                std::size_t matched = no_place_in_the_tree;
+                if (key.major == major_type::text_string) {
+                    front_and_rest<B> content = split_at(std::move(at), key.argument);
+                    if (!content.rest()) [[unlikely]]
                         return {};
-                    std::size_t matched = no_place_in_the_tree;
-                    if (key.major == major_type::text_string) {
-                        front_and_rest<B> content = split_at(std::move(at), key.argument);
-                        if (!content.rest()) [[unlikely]]
-                            return {};
-                        for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
-                            const child_of_a_node &child = node.children[c];
-                            if (!is_found[c] && child.is_a_name &&
-                                is_the_name(content.front(),
-                                            std::span<const char>{texts[child.path_with_the_name]}.subspan(
-                                                child.start_of_the_name, child.size_of_the_name)))
-                                matched = c;
-                        }
-                        at = content.rest();
-                    } else if (key.major == major_type::unsigned_integer ||
-                               key.major == major_type::negative_integer) {
-                        for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
-                            if (!is_found[c] && !node.children[c].is_a_name &&
-                                is_the_integer(key, node.children[c].index))
-                                matched = c;
-                    } else {
-                        at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
-                        if (!at) [[unlikely]]
-                            return {};
+                    for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
+                        const child_of_a_node &child = node.children[c];
+                        if (!is_found[c] && child.is_a_name &&
+                            is_the_name(content.front(),
+                                        std::span<const char>{texts[child.path_with_the_name]}.subspan(
+                                            child.start_of_the_name, child.size_of_the_name)))
+                            matched = c;
                     }
-                    if (matched == no_place_in_the_tree) {
-                        at = skip_data_items(std::move(at), 1, encoded, report);
-                    } else {
-                        is_found[matched] = true;
-                        at = take_the_child(std::move(at), node.children[matched]);
-                    }
-                    if (!at) [[unlikely]]
-                        return {};
-                    if (count_of_open_destinations == 0 && !passes_the_whole_item)
-                        return at;
-                }
-                return at;
-            }
-            if (container.major == major_type::array) {
-                // An index from the end and an index from the start can name one element, and the pass reads
-                // an element once; so the single reads take an array that a path enters from its end.
-                for (std::size_t c = 0; c < node.count; ++c)
-                    if (!node.children[c].is_a_name && node.children[c].index < 0) [[unlikely]]
-                        return {};
-                std::uint64_t elements_passed = 0;
-                for (;;) {
-                    std::size_t next = no_place_in_the_tree;
-                    for (std::size_t c = 0; c < node.count; ++c)
+                    at = content.rest();
+                } else if (key.major == major_type::unsigned_integer ||
+                           key.major == major_type::negative_integer) {
+                    for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
                         if (!is_found[c] && !node.children[c].is_a_name &&
-                            (next == no_place_in_the_tree ||
-                             node.children[c].index < node.children[next].index))
-                            next = c;
-                    if (next == no_place_in_the_tree)
-                        break;
-                    is_found[next] = true;
-                    const auto place_of_the_element = static_cast<std::uint64_t>(node.children[next].index);
-                    if (place_of_the_element >= container.argument)
-                        continue;
-                    const std::uint64_t between = place_of_the_element - elements_passed;
-                    if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte,
-                                                              at.remaining())) [[unlikely]]
-                        return {};
-                    at = skip_data_items(std::move(at), between, encoded, report);
+                            is_the_integer(key, node.children[c].index))
+                            matched = c;
+                } else {
+                    at = skip_the_rest_of_the_item(std::move(at), key, encoded, report);
                     if (!at) [[unlikely]]
                         return {};
-                    at = take_the_child(std::move(at), node.children[next]);
-                    if (!at) [[unlikely]]
-                        return {};
-                    if (count_of_open_destinations == 0 && !passes_the_whole_item)
-                        return at;
-                    elements_passed = place_of_the_element + 1;
                 }
-                const std::uint64_t behind = container.argument - elements_passed;
-                if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte,
+                if (matched == no_place_in_the_tree) {
+                    at = skip_data_items(std::move(at), 1, encoded, report);
+                } else {
+                    is_found[matched] = true;
+                    at = take_the_child(std::move(at), node.children[matched]);
+                }
+                if (!at) [[unlikely]]
+                    return {};
+                if (count_of_open_destinations == 0 && !passes_the_whole_item)
+                    return at;
+            }
+            return at;
+        }
+        if (container.major == major_type::array) {
+            // An index from the end and an index from the start can name one element, and the pass reads
+            // an element once; so the single reads take an array that a path enters from its end.
+            for (std::size_t c = 0; c < node.count; ++c)
+                if (!node.children[c].is_a_name && node.children[c].index < 0) [[unlikely]]
+                    return {};
+            std::uint64_t elements_passed = 0;
+            for (;;) {
+                std::size_t next = no_place_in_the_tree;
+                for (std::size_t c = 0; c < node.count; ++c)
+                    if (!is_found[c] && !node.children[c].is_a_name &&
+                        (next == no_place_in_the_tree || node.children[c].index < node.children[next].index))
+                        next = c;
+                if (next == no_place_in_the_tree)
+                    break;
+                is_found[next] = true;
+                const auto place_of_the_element = static_cast<std::uint64_t>(node.children[next].index);
+                if (place_of_the_element >= container.argument)
+                    continue;
+                const std::uint64_t between = place_of_the_element - elements_passed;
+                if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte,
                                                           at.remaining())) [[unlikely]]
                     return {};
-                return skip_data_items(std::move(at), behind, encoded, report);
+                at = skip_data_items(std::move(at), between, encoded, report);
+                if (!at) [[unlikely]]
+                    return {};
+                at = take_the_child(std::move(at), node.children[next]);
+                if (!at) [[unlikely]]
+                    return {};
+                if (count_of_open_destinations == 0 && !passes_the_whole_item)
+                    return at;
+                elements_passed = place_of_the_element + 1;
             }
-            return {};
+            const std::uint64_t behind = container.argument - elements_passed;
+            if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte, at.remaining()))
+                [[unlikely]]
+                return {};
+            return skip_data_items(std::move(at), behind, encoded, report);
         }
+        return {};
     }
 };
 

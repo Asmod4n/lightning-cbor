@@ -164,24 +164,10 @@ inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
 // numbers that the IANA registry calls always invalid.
 constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 {
-    constexpr std::array<std::uint64_t, 18> taken{0,
-                                                  1,
-                                                  2,
-                                                  3,
-                                                  24,
-                                                  28,
-                                                  29,
-                                                  100,
-                                                  258,
-                                                  1001,
-                                                  1002,
-                                                  1004,
-                                                  21334,
-                                                  tag_of_self_described_cbor,
-                                                  std::numeric_limits<std::uint16_t>::max(),
-                                                  std::numeric_limits<std::uint32_t>::max(),
-                                                  std::numeric_limits<std::uint64_t>::max(),
-                                                  76};
+    constexpr auto taken = std::to_array<std::uint64_t>(
+        {0, 1, 2, 3, 24, 28, 29, 100, 258, 1001, 1002, 1004, 21334, tag_of_self_described_cbor,
+         std::numeric_limits<std::uint16_t>::max(), std::numeric_limits<std::uint32_t>::max(),
+         std::numeric_limits<std::uint64_t>::max()});
     constexpr std::uint64_t first_of_the_typed_arrays = 64;
     constexpr std::uint64_t last_of_the_typed_arrays = 87;
     return !std::ranges::contains(taken, number) &&
@@ -1287,9 +1273,11 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     if (found.major != major_type::tag) {
-        if (!the_number_and_its_sign_give_the_value(
-                found.argument, found.major == major_type::negative_integer, value)) [[unlikely]]
-            return {};
+        const T number{found.argument};
+        if constexpr (std::same_as<T, signed_integer_of_128_bits>)
+            value = found.major == major_type::negative_integer ? T{-1} - number : number;
+        else
+            value = number;
         return next;
     }
     const bool is_negative = found.argument == tag_of_a_negative_bignum;
