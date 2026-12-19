@@ -1,0 +1,30 @@
+name: test
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: The image of the compilers of Debian sid
+        run: bash images/update.sh ci
+      - name: Every test on g++-16 at C++26 and clang++-23 at C++23
+        env:
+          TEST_IMAGE: ci
+          TEST_BUILDS: g++-16 26 clang++-23 23
+          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
+        run: |
+          mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/')
+          test/run.sh "${files[@]}"
+      - name: The example of the README against the installed library
+        env:
+          TEST_IMAGE: ci
+        run: test/install.sh
+      - name: The logs of a failed step
+        if: failure()
+        run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
