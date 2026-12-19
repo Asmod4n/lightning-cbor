@@ -1,0 +1,127 @@
+# lightning-cbor
+
+A header-only C++23 library that reads and writes CBOR ([RFC 8949](https://www.rfc-editor.org/rfc/rfc8949))
+directly into plain C++ types. There is no document object in the middle and no recursion. The library itself
+allocates nothing: only the containers of your types allocate.
+
+Version 0.1.0. The API can still change before 1.0.
+
+## The three parts
+
+| Part | What it does |
+|---|---|
+| `cbor::structs` | A struct is a CBOR map with the names of its members as keys. It writes the preferred serialization and reads CBOR from any encoder. |
+| `cbor::structs::at_path` | A JSONPath query ([RFC 9535](https://www.rfc-editor.org/rfc/rfc9535)) reads items out of a message without decoding the whole message. |
+| `cbor::schema` | Two programs that share a struct exchange it as CBOR with fixed widths. Each member stands at a place that is known at compile time. |
+
+## Example
+
+```cpp
+#include <cbor/path.hpp>
+#include <cbor/schema.hpp>
+#include <cbor/structs.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <print>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+struct sensor {
+    std::uint32_t id;
+    std::string name;
+    std::vector<double> readings;
+    std::vector<std::string> places;
+    std::optional<std::string> unit;
+};
+
+struct sample {
+    std::uint32_t sensor;
+    std::int64_t time;
+    double value;
+};
+CBOR_DEFINE_TYPE(sample, 40100);
+
+int main()
+{
+    const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}, "celsius"};
+    std::vector<std::byte> message;
+    cbor::structs::encode(message, boiler);
+
+    sensor read{};
+    const cbor::decode_result result = cbor::structs::decode(message, read);
+    if (!result) {
+        std::println("no sensor: error {} at byte {}", std::to_underlying(result.ec), result.offset);
+        return 1;
+    }
+    std::println("{} {} has {} readings", read.id, read.name, read.readings.size());
+
+    std::string_view building;
+    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(message, building);
+    if (!found)
+        return 1;
+    std::println("the sensor stands in {}", building);
+
+    const sample written{7, 1766102400, 72.25};
+    std::vector<std::byte> record;
+    cbor::schema::encode(record, written);
+    std::int64_t time = 0;
+    const cbor::decode_result at = cbor::schema::at_path<"$.time", sample>(record, time);
+    if (!at)
+        return 1;
+    std::println("the sample was taken at {}", time);
+    return 0;
+}
+```
+
+In `cbor::schema`, every struct names a CBOR tag number with `CBOR_DEFINE_TYPE`. In `cbor::structs`, a tag is
+optional.
+
+This is `test/install/example.cpp`. `test/install.sh` builds it against the installed library and runs it.
+
+## Requirements
+
+- GCC 15 or Clang 21 at C++23. The library reads the members of an aggregate with
+  [Boost.PFR](https://github.com/boostorg/pfr).
+- GCC 16 at C++26 with `-freflection` reads the members by reflection, and Boost.PFR is not needed.
+- A class that is not an aggregate lists its members: `CBOR_DEFINE_TYPE_MEMBERS(type, tag, member...)`.
+
+## Use from CMake
+
+```cmake
+find_package(lightning-cbor 0.1 REQUIRED)
+target_link_libraries(your_target PRIVATE lightning-cbor::cbor)
+```
+
+`add_subdirectory` and `FetchContent` give the same target. The options are:
+
+| Option | Effect |
+|---|---|
+| `WITH_UTF8CHECKS` | A `std::u8string` is checked to be UTF-8 when it is read and written, with simdutf. |
+| `WITH_GMP` | The `mpz_class` of GMP is a data item. |
+
+## Errors
+
+A read returns a `cbor::decode_result` with the place of the error and a `cbor::errc`. An error in the input is
+a value and never an exception. A write returns a `cbor::encode_result`. A use of the library that is wrong does not
+compile where the compiler can see it. For example, a `std::string_view` that would point into a temporary
+buffer does not compile.
+
+## Input from outside
+
+The library checks every count and every bound against the bytes that are left. A count in the input reserves
+memory only for as many elements as those bytes can hold. Two limits stay with the user:
+
+- A container of elements that are large in memory and small on the wire takes that factor more memory than the
+  input has bytes.
+- A `std::unordered_map` and a `std::unordered_set` hash the keys of the peer with their own hash. Give them a
+  keyed hash for input from outside.
+
+The decoders are fuzzed with libFuzzer (`test/fuzz`). The library is checked against ten other CBOR libraries:
+cbor-x, cbor2, ciborium, fxamacker/cbor, jsoncons, libcbor, node-cbor, QCBOR, the Ruby cbor gem and TinyCBOR.
+
+## License
+
+Apache License 2.0. See `LICENSE`.

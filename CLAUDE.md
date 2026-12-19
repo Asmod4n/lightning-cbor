@@ -24,5 +24,5 @@ python3 <(git show state:state.py) in-force
   `git show state:work/CONTENTS.txt`.
 - The branches are `main`, `state` and `dev`. The work stands on `dev`. A session pushes `state` after each change,
   and `dev` when the tests are green.
-- This file is the only Markdown file of the repository.
+- This file and README.md are the only Markdown files of the repository.
 - `images/update.sh` builds the images of the compilers; `interop/image.sh` builds the image of the other libraries.
