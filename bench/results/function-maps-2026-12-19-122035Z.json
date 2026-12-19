@@ -1,0 +1,1657 @@
+{
+ "time": "2026-12-19-122035Z",
+ "block": "maps",
+ "what": "each function of bench/function/maps.cpp over a buffer of COLD_BYTES bytes of items; a = commit a, aa = commit a built again, b = commit b; a ratio is the median over the pairs of starts of one round whose memory probes lie within 5 %",
+ "rows": "",
+ "commit_a": {
+  "given": "a98c59d",
+  "id": "a98c59d5a8466741b242555440e8814f6dba115d"
+ },
+ "commit_b": {
+  "given": "6b877fe",
+  "id": "6b877fef8cf0db078edb1b9a36368bd6263fc834"
+ },
+ "bench_sources_commit": "5a90b192912808ccea748a38cc8c1326b19fdfbf",
+ "image": "compiler",
+ "flags": "-std=c++26 -O2 -march=x86-64-v4 -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe",
+ "flags_added_for_gxx": "-freflection",
+ "flags_added_for_b": "",
+ "compilers": [
+  "g++-16 (Debian 16.2.0-9) 16.2.0",
+  "Debian clang version 23.1.8 (1)"
+ ],
+ "warnings": {
+  "gxx": "-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Werror -Wnull-dereference",
+  "clang": "-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Werror -Wnull-dereference -Wunsafe-buffer-usage"
+ },
+ "link_flags": "-pie -fuse-ld=mold",
+ "gxx_binary": {
+  "binary": "a.gxx",
+  "comment": "String dump of section '.comment':\n  [     0]  GCC: (Debian 16.2.0-9) 16.2.0\n  [    1f]  mold 3.0.0 (compatible with GNU ld)",
+  "libraries": {
+   "libbenchmark.so.1.9.1": "/usr/lib/x86_64-linux-gnu/libbenchmark.so.1.9.1",
+   "libstdc++.so.6": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.37",
+   "libc.so.6": "/usr/lib/x86_64-linux-gnu/libc.so.6",
+   "libm.so.6": "/usr/lib/x86_64-linux-gnu/libm.so.6"
+  }
+ },
+ "clang_binary": {},
+ "rounds": 30,
+ "rounds_limit": 60,
+ "round_seconds_limit": 180,
+ "steady_pairs_needed": 6,
+ "min_time": "0.05s",
+ "cold_bytes": 16384,
+ "build": "build: 11.45 s for 3 binaries",
+ "resolved_march": "cascadelake",
+ "libc": "ldd (Debian GLIBC 2.44-6) 2.44",
+ "level_two_cache": "1024K",
+ "kernel": "6.18.44-fc-v3140",
+ "scheduler": "no sched_ext state (kernel default)",
+ "virtualization": "docker ",
+ "host_in_container": "no",
+ "host_user": "root 0",
+ "container": "podman compiler, user 65534, network none",
+ "cpu": {
+  "model": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+  "flags_sha256": "7927e346002fece28656315e9687eb28a16fd9384218033745c7c71a35f0d5c9",
+  "cpus": 4,
+  "l3": "33792K"
+ },
+ "uid": 65534,
+ "priority": "nice -10 granted",
+ "threads": 1,
+ "pinned": false,
+ "cpu_left_to_the_machine": "each bench process is single-threaded on 4 cpus",
+ "gate_before_build": [
+  "gate: vmstat 1 2",
+  "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------",
+  " r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu",
+  " 0  0      0 15049496   8448 1147316    0    0   177  3163  909    6 51  3 46  0  0  0",
+  " 0  0      0 15049872   8448 1147512    0    0     0     0  181  120  0  0 100  0  0  0",
+  "gate: ps --sort=-pcpu (top 7)",
+  "  PID USER     %CPU  NI COMMAND",
+  "  386 root      1.0   0 claude",
+  "    1 root      0.3   0 process_api",
+  "   15 root      0.0   0 rcu_preempt",
+  "  377 root      0.0   0 environment-man",
+  " 5459 root      0.0   0 kworker/u16:1-writeback",
+  "  365 root      0.0 -20 kworker/3:1H-kblockd",
+  "   49 root      0.0   0 kcompactd0",
+  "gate: busy 0.0% of all cpus (limit 10%), steal 0.0%, iowait 0.0%: idle enough"
+ ],
+ "gate_before_runs": [
+  "gate: vmstat 1 2",
+  "procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------",
+  " r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu",
+  " 0  0      0 14471148   8720 1296544    0    0   177  3161  909    6 51  3 46  0  0  0",
+  " 0  0      0 14501652   8720 1296416    0    0     0     0  191  129  0  0 100  0  0  0",
+  "gate: ps --sort=-pcpu (top 7)",
+  "  PID USER     %CPU  NI COMMAND",
+  "  386 root      1.0   0 claude",
+  "    1 root      0.3   0 process_api",
+  "21300 root      0.0   0 function.sh",
+  "   15 root      0.0   0 rcu_preempt",
+  "  377 root      0.0   0 environment-man",
+  " 5459 root      0.0   0 kworker/u16:1-writeback",
+  "  365 root      0.0 -20 kworker/3:1H-kblockd",
+  "gate: busy 0.0% of all cpus (limit 10%), steal 0.0%, iowait 0.0%: idle enough"
+ ],
+ "steal_limit_percent": 3,
+ "rounds_detail": [
+  {
+   "round": 1,
+   "attempt": 1,
+   "wall_s": 1.6590180397033691,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.1510574018126888
+  },
+  {
+   "round": 2,
+   "attempt": 2,
+   "wall_s": 1.618360996246338,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.15432098765432098
+  },
+  {
+   "round": 3,
+   "attempt": 3,
+   "wall_s": 1.661971092224121,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.15015015015015015
+  },
+  {
+   "round": 4,
+   "attempt": 4,
+   "wall_s": 1.6349151134490967,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.45592705167173253
+  },
+  {
+   "round": 5,
+   "attempt": 5,
+   "wall_s": 1.6836719512939453,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.2958579881656805
+  },
+  {
+   "round": 6,
+   "attempt": 6,
+   "wall_s": 1.6205987930297852,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.15432098765432098
+  },
+  {
+   "round": 7,
+   "attempt": 7,
+   "wall_s": 1.6901848316192627,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.5891016200294551
+  },
+  {
+   "round": 8,
+   "attempt": 8,
+   "wall_s": 1.7467920780181885,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.28694404591104733
+  },
+  {
+   "round": 9,
+   "attempt": 9,
+   "wall_s": 1.684391975402832,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.7407407407407407
+  },
+  {
+   "round": 10,
+   "attempt": 10,
+   "wall_s": 1.7099339962005615,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.29239766081871343
+  },
+  {
+   "round": 11,
+   "attempt": 11,
+   "wall_s": 1.6924819946289062,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.29455081001472755
+  },
+  {
+   "round": 12,
+   "attempt": 12,
+   "wall_s": 1.6125080585479736,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.15552099533437014
+  },
+  {
+   "round": 13,
+   "attempt": 13,
+   "wall_s": 1.628587007522583,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.3067484662576687
+  },
+  {
+   "round": 14,
+   "attempt": 14,
+   "wall_s": 1.637545108795166,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.45662100456621
+  },
+  {
+   "round": 15,
+   "attempt": 15,
+   "wall_s": 1.6218008995056152,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.3081664098613251
+  },
+  {
+   "round": 16,
+   "attempt": 16,
+   "wall_s": 1.666309118270874,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.4491017964071856
+  },
+  {
+   "round": 17,
+   "attempt": 17,
+   "wall_s": 1.6849160194396973,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.14727540500736377
+  },
+  {
+   "round": 18,
+   "attempt": 18,
+   "wall_s": 1.6081578731536865,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.31007751937984496
+  },
+  {
+   "round": 19,
+   "attempt": 19,
+   "wall_s": 1.6621849536895752,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.29850746268656714
+  },
+  {
+   "round": 20,
+   "attempt": 20,
+   "wall_s": 1.6630878448486328,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.45112781954887216
+  },
+  {
+   "round": 21,
+   "attempt": 21,
+   "wall_s": 1.5652289390563965,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.1597444089456869
+  },
+  {
+   "round": 22,
+   "attempt": 22,
+   "wall_s": 1.8203060626983643,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.27472527472527475
+  },
+  {
+   "round": 23,
+   "attempt": 23,
+   "wall_s": 1.577789068222046,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.15873015873015872
+  },
+  {
+   "round": 24,
+   "attempt": 24,
+   "wall_s": 1.6206958293914795,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.30721966205837176
+  },
+  {
+   "round": 25,
+   "attempt": 25,
+   "wall_s": 1.6189768314361572,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.1545595054095827
+  },
+  {
+   "round": 26,
+   "attempt": 26,
+   "wall_s": 1.6660020351409912,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.14992503748125938
+  },
+  {
+   "round": 27,
+   "attempt": 27,
+   "wall_s": 1.6614880561828613,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.3003003003003003
+  },
+  {
+   "round": 28,
+   "attempt": 28,
+   "wall_s": 1.6563551425933838,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.6033182503770739
+  },
+  {
+   "round": 29,
+   "attempt": 29,
+   "wall_s": 1.6276600360870361,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.45941807044410415
+  },
+  {
+   "round": 30,
+   "attempt": 30,
+   "wall_s": 1.6574280261993408,
+   "kept": true,
+   "steal_percent_of_cpu_time": 0.29985007496251875
+  }
+ ],
+ "failed": [],
+ "stderr_of_runs": "2026-12-19T12:20:50+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:50+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:51+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:51+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:52+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:52+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:53+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:54+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.95, 1.93, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:54+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.96, 1.92, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:55+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.96, 1.92, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:55+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.96, 1.92, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:56+00:00\nRunning /run-dir/bin/b.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.96, 1.92, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:56+00:00\nRunning /run-dir/bin/aa.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32 KiB (x4)\n  L2 Unified 1024 KiB (x4)\n  L3 Unified 33792 KiB (x1)\nLoad Average: 0.96, 1.92, 2.38\n***WARNING*** Library was built as DEBUG. Timings may be affected.\n2026-12-19T12:20:57+00:00\nRunning /run-dir/bin/a.gxx\nRun on (4 X 2800 MHz CPU s)\nCPU Caches:\n  L1 Data 32 KiB (x4)\n  L1 Instruction 32",
+ "packages": [],
+ "machine_probe": {
+  "what": "seconds that sysbench cpu takes for 1500 events on one thread, before the first round and after the last round of the run",
+  "after_rounds_tried": [
+   0,
+   30
+  ],
+  "seconds": [
+   0.58,
+   0.5795
+  ],
+  "least_seconds": 0.5795,
+  "greatest_seconds": 0.58
+ },
+ "memory_probe": {
+  "what": "ns of one read pass over COLD_BYTES bytes, as the first and the last row of each start; a pair of starts is steady when its four probes lie within 5 % (greatest over least)",
+  "steady_rounds": {
+   "gxx": {
+    "aa": [
+     12,
+     13,
+     17,
+     18,
+     29,
+     30
+    ],
+    "b": [
+     5,
+     12,
+     13,
+     15,
+     17,
+     18,
+     24,
+     28,
+     29
+    ]
+   },
+   "clang": {
+    "aa": [],
+    "b": []
+   }
+  },
+  "median_ns_of_the_steady_pairs": {
+   "gxx": 156.86889427329004,
+   "clang": null
+  },
+  "least_ns_of_the_steady_pairs": {
+   "gxx": 153.6627661742586,
+   "clang": null
+  },
+  "greatest_ns_of_the_steady_pairs": {
+   "gxx": 192.54648479262,
+   "clang": null
+  },
+  "starts": [
+   {
+    "round": 1,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 191.19603057130402,
+    "memory_probe_after": 303.06373627559714
+   },
+   {
+    "round": 1,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 183.31264101660366,
+    "memory_probe_after": 188.71900627882192
+   },
+   {
+    "round": 1,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 183.29392640079155,
+    "memory_probe_after": 171.11208764469208
+   },
+   {
+    "round": 2,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 154.7939996605995,
+    "memory_probe_after": 159.2652718652313
+   },
+   {
+    "round": 2,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 176.92818216785187,
+    "memory_probe_after": 171.25801661037053
+   },
+   {
+    "round": 2,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 200.96112611783897,
+    "memory_probe_after": 200.9691330840903
+   },
+   {
+    "round": 3,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 187.191512749221,
+    "memory_probe_after": 168.61721552136652
+   },
+   {
+    "round": 3,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 181.01796263864432,
+    "memory_probe_after": 164.03277925821394
+   },
+   {
+    "round": 3,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 158.13337716527857,
+    "memory_probe_after": 154.55402951335708
+   },
+   {
+    "round": 4,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 178.4704669949639,
+    "memory_probe_after": 153.6052734584381
+   },
+   {
+    "round": 4,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 194.0194277913295,
+    "memory_probe_after": 167.38630078553143
+   },
+   {
+    "round": 4,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 153.59482679132196,
+    "memory_probe_after": 154.67769196167507
+   },
+   {
+    "round": 5,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 153.6627661742586,
+    "memory_probe_after": 156.11734175077356
+   },
+   {
+    "round": 5,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 163.61531703215036,
+    "memory_probe_after": 154.82357580483122
+   },
+   {
+    "round": 5,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.98999504006238,
+    "memory_probe_after": 156.51233367301427
+   },
+   {
+    "round": 6,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 157.01169586253857,
+    "memory_probe_after": 202.2250526029103
+   },
+   {
+    "round": 6,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 164.589243292935,
+    "memory_probe_after": 154.9895899629476
+   },
+   {
+    "round": 6,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 154.8180590647222,
+    "memory_probe_after": 155.43974236479735
+   },
+   {
+    "round": 7,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 154.10105258220696,
+    "memory_probe_after": 157.69350899270893
+   },
+   {
+    "round": 7,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 164.6058797769471,
+    "memory_probe_after": 185.39296018977615
+   },
+   {
+    "round": 7,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 154.94584127540446,
+    "memory_probe_after": 175.94366825158048
+   },
+   {
+    "round": 8,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 162.4513975592924,
+    "memory_probe_after": 155.55974714808565
+   },
+   {
+    "round": 8,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 176.23153004938035,
+    "memory_probe_after": 156.2836918343158
+   },
+   {
+    "round": 8,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 171.97273686989118,
+    "memory_probe_after": 161.12491390481907
+   },
+   {
+    "round": 9,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 162.46013544739807,
+    "memory_probe_after": 161.55408887605964
+   },
+   {
+    "round": 9,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 163.8332587784689,
+    "memory_probe_after": 180.06993629386483
+   },
+   {
+    "round": 9,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 154.4720781742763,
+    "memory_probe_after": 163.86772119146002
+   },
+   {
+    "round": 10,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 155.28628390198597,
+    "memory_probe_after": 179.58638183470762
+   },
+   {
+    "round": 10,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 175.5382781784365,
+    "memory_probe_after": 154.96940830216528
+   },
+   {
+    "round": 10,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 173.0541986438509,
+    "memory_probe_after": 173.72029196232313
+   },
+   {
+    "round": 11,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 153.87050365572622,
+    "memory_probe_after": 155.66605510060148
+   },
+   {
+    "round": 11,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 186.0147093369827,
+    "memory_probe_after": 158.07626532905493
+   },
+   {
+    "round": 11,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 162.0464031867419,
+    "memory_probe_after": 169.55615029077555
+   },
+   {
+    "round": 12,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 155.010221692643,
+    "memory_probe_after": 155.37329461986388
+   },
+   {
+    "round": 12,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 154.25311652495944,
+    "memory_probe_after": 156.88063294348242
+   },
+   {
+    "round": 12,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.82773832209153,
+    "memory_probe_after": 154.1687635342785
+   },
+   {
+    "round": 13,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 156.86889427329004,
+    "memory_probe_after": 156.4566717521278
+   },
+   {
+    "round": 13,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 156.4876178381704,
+    "memory_probe_after": 160.08396402038323
+   },
+   {
+    "round": 13,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 157.17967729302748,
+    "memory_probe_after": 154.20663705220954
+   },
+   {
+    "round": 14,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 158.63457329346792,
+    "memory_probe_after": 190.1161139173648
+   },
+   {
+    "round": 14,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 155.62984144581665,
+    "memory_probe_after": 154.78459050523054
+   },
+   {
+    "round": 14,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 153.76065801274467,
+    "memory_probe_after": 155.8952109061883
+   },
+   {
+    "round": 15,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 155.409313701747,
+    "memory_probe_after": 154.46730493665873
+   },
+   {
+    "round": 15,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 168.51687027975717,
+    "memory_probe_after": 155.464025840524
+   },
+   {
+    "round": 15,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 158.87042918880113,
+    "memory_probe_after": 155.98106724361992
+   },
+   {
+    "round": 16,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 166.9801334684638,
+    "memory_probe_after": 154.8110851174212
+   },
+   {
+    "round": 16,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 156.14708526546713,
+    "memory_probe_after": 155.73040410001383
+   },
+   {
+    "round": 16,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 167.5972482390565,
+    "memory_probe_after": 172.69648620522807
+   },
+   {
+    "round": 17,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 156.95870593445395,
+    "memory_probe_after": 154.08481471582107
+   },
+   {
+    "round": 17,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 157.30453694107743,
+    "memory_probe_after": 156.49289904377054
+   },
+   {
+    "round": 17,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 155.51731007162735,
+    "memory_probe_after": 154.38516696861123
+   },
+   {
+    "round": 18,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 160.52569246122593,
+    "memory_probe_after": 154.53297422402864
+   },
+   {
+    "round": 18,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 156.16789084555631,
+    "memory_probe_after": 155.68763662660902
+   },
+   {
+    "round": 18,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 155.4063184646088,
+    "memory_probe_after": 155.11647966445102
+   },
+   {
+    "round": 19,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 155.9767438734443,
+    "memory_probe_after": 184.34088479569306
+   },
+   {
+    "round": 19,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 160.36748791022387,
+    "memory_probe_after": 166.63228930848095
+   },
+   {
+    "round": 19,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 153.55223184475503,
+    "memory_probe_after": 162.59588657459864
+   },
+   {
+    "round": 20,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 153.58737682179589,
+    "memory_probe_after": 157.66152630414243
+   },
+   {
+    "round": 20,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 154.39576481056733,
+    "memory_probe_after": 172.34848270525575
+   },
+   {
+    "round": 20,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 162.2085522552741,
+    "memory_probe_after": 154.79930392818827
+   },
+   {
+    "round": 21,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 167.63324247463297,
+    "memory_probe_after": 155.3189564324021
+   },
+   {
+    "round": 21,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 154.01413777038846,
+    "memory_probe_after": 155.07142524418012
+   },
+   {
+    "round": 21,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 173.53383290206375,
+    "memory_probe_after": 169.48418181945627
+   },
+   {
+    "round": 22,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 154.55056270202917,
+    "memory_probe_after": 158.3518709858058
+   },
+   {
+    "round": 22,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 169.00833589734248,
+    "memory_probe_after": 157.71341669306315
+   },
+   {
+    "round": 22,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 201.43016053114167,
+    "memory_probe_after": 166.00568005693182
+   },
+   {
+    "round": 23,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 154.94168149935643,
+    "memory_probe_after": 181.4990209146788
+   },
+   {
+    "round": 23,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 183.31229617187978,
+    "memory_probe_after": 181.60302913242438
+   },
+   {
+    "round": 23,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.68774419300675,
+    "memory_probe_after": 154.0761690407055
+   },
+   {
+    "round": 24,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 153.85417272159992,
+    "memory_probe_after": 155.51961998616056
+   },
+   {
+    "round": 24,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 180.60958042565835,
+    "memory_probe_after": 180.80750029539072
+   },
+   {
+    "round": 24,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 155.9852809717111,
+    "memory_probe_after": 156.2010454228806
+   },
+   {
+    "round": 25,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 195.7306018684429,
+    "memory_probe_after": 197.07561053173416
+   },
+   {
+    "round": 25,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 158.5758460080573,
+    "memory_probe_after": 157.7344152763294
+   },
+   {
+    "round": 25,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 158.93249585843816,
+    "memory_probe_after": 154.51657998176867
+   },
+   {
+    "round": 26,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 153.78439979791153,
+    "memory_probe_after": 162.61849822053307
+   },
+   {
+    "round": 26,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 154.29330931187147,
+    "memory_probe_after": 180.30692101804968
+   },
+   {
+    "round": 26,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.3446146139882,
+    "memory_probe_after": 157.97116459540928
+   },
+   {
+    "round": 27,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 160.82071347731403,
+    "memory_probe_after": 194.52667032697337
+   },
+   {
+    "round": 27,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 155.344182615554,
+    "memory_probe_after": 169.3681880466167
+   },
+   {
+    "round": 27,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.12261358849685,
+    "memory_probe_after": 161.3301821483878
+   },
+   {
+    "round": 28,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 166.040265274412,
+    "memory_probe_after": 164.9102991587162
+   },
+   {
+    "round": 28,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 180.69572251062993,
+    "memory_probe_after": 162.47247537163895
+   },
+   {
+    "round": 28,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 169.7181682101814,
+    "memory_probe_after": 162.80422202468134
+   },
+   {
+    "round": 29,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 154.89289508406648,
+    "memory_probe_after": 155.82088679036372
+   },
+   {
+    "round": 29,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 158.84789164757254,
+    "memory_probe_after": 157.45167299043632
+   },
+   {
+    "round": 29,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 156.55759114646636,
+    "memory_probe_after": 156.56521924605298
+   },
+   {
+    "round": 30,
+    "tag": "gxx",
+    "arm": "a",
+    "memory_probe_before": 192.54648479262,
+    "memory_probe_after": 192.45541094091152
+   },
+   {
+    "round": 30,
+    "tag": "gxx",
+    "arm": "aa",
+    "memory_probe_before": 190.57238331410542,
+    "memory_probe_after": 184.37236077136586
+   },
+   {
+    "round": 30,
+    "tag": "gxx",
+    "arm": "b",
+    "memory_probe_before": 162.48724977887085,
+    "memory_probe_after": 177.0320384424172
+   }
+  ]
+ },
+ "noise_floor": {
+  "a_over_a_max_deviation_percent": 7.9988885216048855
+ },
+ "difference_test": "B differs from A when the cell has at least 6 steady pairs for A/A and for B/A, the interval of A/A holds 1 or A/A lies within the floor, the interval of B/A does not hold 1, and B/A lies further from 1 than A/A and than the floor of 3 %; an interval is the distribution-free interval of the median from the order statistics, coverage at least 95 %",
+ "cells": {
+  "gxx": {
+   "maps_decode_std_flat_map": {
+    "a": {
+     "repetitions_ns": [
+      123956.07790086365,
+      41212.91257737958,
+      60731.281999323975,
+      39482.01632787508,
+      38749.55398538687,
+      89186.6847942238,
+      40648.06065810995,
+      42650.60505167012,
+      40413.404423524255,
+      99476.25746940405,
+      40060.564014538875,
+      40705.86946532757,
+      39431.56324673459,
+      45929.18944278305,
+      39611.50028326696,
+      42583.45749985062,
+      40972.08860811887,
+      40435.00750079152,
+      84928.69464977963,
+      40628.11026071942,
+      40042.90374305226,
+      43023.73997753959,
+      73743.93899954157,
+      40337.21104200864,
+      89952.38823391606,
+      39301.88264850334,
+      43336.124161528016,
+      44116.26797896756,
+      39294.57293086155,
+      100540.96700497529
+     ],
+     "median_ns": 41092.50059274923,
+     "spread": 2.1989033460258574
+    },
+    "aa": {
+     "repetitions_ns": [
+      72471.86305803186,
+      87108.09126362749,
+      46993.58416445299,
+      48184.76094450686,
+      40728.91579001663,
+      40175.770716713276,
+      53362.09281534514,
+      43142.04794202688,
+      41473.184004363495,
+      40474.31479268715,
+      43466.320743204335,
+      44221.42562589215,
+      39970.698980432404,
+      39127.72303737237,
+      40802.9405176211,
+      40394.65129952305,
+      41375.11690000555,
+      45131.55987678831,
+      42398.28069161099,
+      39187.63044680996,
+      39739.98277956665,
+      45159.705440049875,
+      83566.57036140724,
+      70143.86035996984,
+      39640.51095767936,
+      79513.81023275704,
+      42477.61738270641,
+      41769.78238903311,
+      39393.86376433052,
+      95988.62938233808
+     ],
+     "median_ns": 42437.9490371587,
+     "spread": 1.4532127589089634
+    },
+    "b": {
+     "repetitions_ns": [
+      63244.17099676794,
+      83979.84455208946,
+      38920.22762961633,
+      38882.19103207497,
+      41705.78799337606,
+      42350.80941612262,
+      46632.129704856365,
+      58690.892663285056,
+      49284.44895424667,
+      43091.67042949132,
+      68469.34196791734,
+      43434.78094747689,
+      40655.077015881456,
+      38834.40749052873,
+      39682.114451657304,
+      63112.76199994609,
+      40008.32225797607,
+      39768.47015283465,
+      39349.77034698272,
+      39355.34173672815,
+      43217.318001333224,
+      38701.46196507624,
+      39339.35435286782,
+      39212.20156777788,
+      38892.50977132921,
+      39281.93163926158,
+      41792.50714595759,
+      39535.94191765238,
+      41528.20492401529,
+      51707.05615956398
+     ],
+     "median_ns": 41091.64096994838,
+     "spread": 1.1699398495041846
+    },
+    "a_over_a": {
+     "pairs": 6,
+     "median": 1.0117546748476638,
+     "interval": {
+      "low": 0.9547215651664467,
+      "high": 1.1161506493081486,
+      "coverage": 0.96875
+     },
+     "median_of_all_pairs": 1.0106795925633825,
+     "all_pairs": 30
+    },
+    "b_over_a": {
+     "pairs": 9,
+     "median": 1.001782668363616,
+     "interval": {
+      "low": 0.9721098845168267,
+      "high": 1.067039754167977,
+      "coverage": 0.9609375
+     },
+     "median_of_all_pairs": 0.979996662514137,
+     "all_pairs": 30
+    },
+    "a_over_a_ratio": 1.0117546748476638,
+    "b_over_a_ratio": 1.001782668363616,
+    "reliable": true,
+    "difference_over_noise": false
+   },
+   "maps_decode_std_map": {
+    "a": {
+     "repetitions_ns": [
+      225874.0806404779,
+      89832.62767447832,
+      152639.8951984336,
+      87251.92251943753,
+      84909.04342585083,
+      88466.8168347873,
+      92843.64769722056,
+      87155.74783811948,
+      86649.17202910903,
+      116191.11124429364,
+      85166.35229981186,
+      85412.19509324555,
+      88126.32894873286,
+      101353.16465694708,
+      89598.29102446421,
+      89291.77848759337,
+      91512.50370982014,
+      123438.08186286339,
+      88063.95209106932,
+      85540.75609536972,
+      95552.45652589995,
+      119330.34848307552,
+      95588.32617835987,
+      88511.63480518581,
+      170508.3952916034,
+      84166.03030513437,
+      85073.39157094277,
+      86433.68931206048,
+      98324.05535240605,
+      180141.89922500483
+     ],
+     "median_ns": 89445.03475602879,
+     "spread": 1.6836727337810413
+    },
+    "aa": {
+     "repetitions_ns": [
+      145718.42968535976,
+      166065.10337313218,
+      92917.31442773971,
+      115705.97544212952,
+      84543.92857220447,
+      84585.85887819494,
+      88099.68253705787,
+      87482.6858545376,
+      89581.74111733011,
+      97653.52029518051,
+      84311.79052122138,
+      89082.57560070493,
+      85491.20938534278,
+      85739.421496073,
+      94606.21130142444,
+      92247.5087463681,
+      86704.0847478458,
+      86741.74856507264,
+      102481.71921048555,
+      87263.48032711422,
+      86670.44743414072,
+      94137.29055618194,
+      144043.07158734312,
+      149682.26391782492,
+      88841.98354211595,
+      84245.89928046675,
+      139794.68637066535,
+      90813.49751922024,
+      85533.07469624252,
+      185728.42778835626
+     ],
+     "median_ns": 89332.15835901751,
+     "spread": 1.2045990294440272
+    },
+    "b": {
+     "repetitions_ns": [
+      96297.76510007636,
+      147941.05154578574,
+      84491.92627809424,
+      79628.54180705304,
+      92485.5155484797,
+      80079.93411464508,
+      80120.32444845278,
+      80772.536198907,
+      108283.93990235642,
+      148725.32612789367,
+      84117.07789229094,
+      105482.40560782577,
+      83801.93757148969,
+      83994.54609208654,
+      82777.6662811905,
+      90307.42499990517,
+      82129.57192687593,
+      83889.78972514477,
+      79889.73469384988,
+      114737.39190572857,
+      83654.2167503982,
+      194744.07500739393,
+      79821.7201354398,
+      83064.64277419148,
+      79912.06818422307,
+      81512.71045282883,
+      83443.25265616103,
+      85436.06328905436,
+      81146.07383928918,
+      80904.82799791756
+     ],
+     "median_ns": 83728.07716094394,
+     "spread": 1.4456566777183482
+    },
+    "a_over_a": {
+     "pairs": 6,
+     "median": 0.9587772691507641,
+     "interval": {
+      "low": 0.7027146505844165,
+      "high": 1.042972557998918,
+      "coverage": 0.96875
+     },
+     "median_of_all_pairs": 0.9983244376106506,
+     "all_pairs": 30
+    },
+    "b_over_a": {
+     "pairs": 9,
+     "median": 0.9384601578879075,
+     "interval": {
+      "low": 0.8252921784852264,
+      "high": 1.0892304496310246,
+      "coverage": 0.9609375
+     },
+     "median_of_all_pairs": 0.9253181841905602,
+     "all_pairs": 30
+    },
+    "a_over_a_ratio": 0.9587772691507641,
+    "b_over_a_ratio": 0.9384601578879075,
+    "reliable": true,
+    "difference_over_noise": false
+   },
+   "maps_decode_std_unordered_map": {
+    "a": {
+     "repetitions_ns": [
+      195628.7472239637,
+      65912.1521131,
+      111970.39670885754,
+      67554.79326530166,
+      70307.27490551914,
+      75599.17209064538,
+      67883.30283254838,
+      65801.70479213126,
+      66326.12358376752,
+      126682.11683816968,
+      67850.91316608111,
+      67229.67708066625,
+      73586.65951448152,
+      76996.0847798596,
+      66746.01251344713,
+      70423.80153125175,
+      69190.24950314064,
+      73763.88633271657,
+      129861.78053244208,
+      65748.02097329094,
+      69552.72356969547,
+      67811.65616029411,
+      69631.05930287676,
+      69772.4304389579,
+      140929.98535336516,
+      68291.05528757708,
+      66277.33396181815,
+      67940.44975975069,
+      77266.65049397136,
+      158102.7661485858
+     ],
+     "median_ns": 69591.89143628613,
+     "spread": 1.9754317214115793
+    },
+    "aa": {
+     "repetitions_ns": [
+      119854.29753775874,
+      155117.98222077132,
+      103408.24402803587,
+      70394.34782674779,
+      67335.14285380287,
+      69781.82632936536,
+      87478.934580767,
+      72667.07415015118,
+      68905.90097920685,
+      77932.15528452971,
+      65471.844923844656,
+      72787.88045569048,
+      65147.31208904997,
+      74689.5212262832,
+      66438.99016593114,
+      70323.42277447657,
+      67559.45800662744,
+      66915.66572195975,
+      71321.7119891379,
+      66274.83886249486,
+      66621.0289739092,
+      113956.67071951146,
+      119952.77365000418,
+      132396.71985259373,
+      68827.45284847119,
+      65895.71590652529,
+      67573.53433900226,
+      68805.01510669437,
+      66452.14032039062,
+      147488.05907145014
+     ],
+     "median_ns": 70052.62455192096,
+     "spread": 1.3810342629138757
+    },
+    "b": {
+     "repetitions_ns": [
+      81953.3888337653,
+      129533.6275605907,
+      67440.77682887258,
+      67329.28937515203,
+      71262.3686313845,
+      70029.78916864301,
+      70578.80676182208,
+      73426.63704999062,
+      70228.66410529621,
+      69630.46231715394,
+      103559.54686028474,
+      72651.84484739703,
+      72519.18110942075,
+      67068.51876746524,
+      70578.02480880864,
+      70103.55695042018,
+      67701.07942621077,
+      69555.8763307391,
+      67575.3913872706,
+      72990.6770298053,
+      70408.63242796373,
+      168408.38572014557,
+      67728.10939084315,
+      67760.8883493519,
+      68178.94422885672,
+      69055.02926845037,
+      69794.19002341574,
+      69205.30329652554,
+      69437.72407229232,
+      69045.92532962178
+     ],
+     "median_ns": 69911.98959602937,
+     "spread": 1.5109900861839227
+    },
+    "a_over_a": {
+     "pairs": 6,
+     "median": 0.9200111147839511,
+     "interval": {
+      "low": 0.8600365085785033,
+      "high": 1.082674848614179,
+      "coverage": 0.96875
+     },
+     "median_of_all_pairs": 0.9732367169046736,
+     "all_pairs": 30
+    },
+    "b_over_a": {
+     "pairs": 9,
+     "median": 0.9854935879396632,
+     "interval": {
+      "low": 0.9429529786026054,
+      "high": 1.0574118535483972,
+      "coverage": 0.9609375
+     },
+     "median_of_all_pairs": 0.9960572600250237,
+     "all_pairs": 30
+    },
+    "a_over_a_ratio": 0.9200111147839511,
+    "b_over_a_ratio": 0.9854935879396632,
+    "reliable": true,
+    "difference_over_noise": false
+   },
+   "maps_decode_struct": {
+    "a": {
+     "repetitions_ns": [
+      39008.37108420596,
+      12471.878573867709,
+      21507.335752436804,
+      12347.335847341034,
+      12247.38865251614,
+      14221.130533148911,
+      12199.672720650331,
+      12456.330233883888,
+      20332.897235901448,
+      12432.433525947617,
+      12267.956678185872,
+      12406.988052875524,
+      12257.432745207017,
+      12491.362957319692,
+      12573.737647550197,
+      13542.687749692504,
+      12604.85277411136,
+      13430.748012286973,
+      12212.454153276736,
+      12173.06596997182,
+      13266.632288164876,
+      15090.528526680533,
+      13780.10573485444,
+      12909.14087939145,
+      27377.974820494564,
+      12375.814461899097,
+      13496.502591362572,
+      12623.650782614035,
+      12865.876310090604,
+      31039.982207393517
+     ],
+     "median_ns": 12614.251778362697,
+     "spread": 2.204482024531102
+    },
+    "aa": {
+     "repetitions_ns": [
+      19356.26234616417,
+      25897.151465888826,
+      12300.884622426298,
+      25818.71582961076,
+      12391.610762115877,
+      12256.146946861636,
+      12560.319935790783,
+      15515.2531301982,
+      13966.589203095387,
+      13736.570573307801,
+      12290.809158058906,
+      13016.456750384994,
+      12176.147729453129,
+      12258.539394944131,
+      14321.818781413129,
+      13880.893655220785,
+      16615.4250469071,
+      12507.638643438737,
+      12521.244146693847,
+      13557.238450618113,
+      12351.666434108836,
+      14047.07804297994,
+      25184.124140234893,
+      19898.972646231956,
+      13205.50343848687,
+      12274.276398145648,
+      12170.055311867605,
+      15618.363164973889,
+      12158.772212184023,
+      27399.57552158754
+     ],
+     "median_ns": 13381.370944552491,
+     "spread": 1.2534820986391257
+    },
+    "b": {
+     "repetitions_ns": [
+      17769.89864367335,
+      23001.8749200234,
+      14059.548925563322,
+      12778.76930094231,
+      13544.108780193794,
+      13619.706964010607,
+      12891.022885202363,
+      16907.722254406075,
+      13227.942438161535,
+      25308.22434466095,
+      16573.871579806095,
+      13505.90329641835,
+      13325.231560907157,
+      13172.436601019932,
+      13927.41635463281,
+      14259.164821469645,
+      13109.182743228206,
+      13759.365067053826,
+      13062.354302110354,
+      19144.47927033603,
+      13591.401335368799,
+      33260.66538004965,
+      12746.811856454015,
+      12932.373118415442,
+      14338.438603321209,
+      13375.828481456501,
+      14124.0153100999,
+      14643.845886135632,
+      13221.713665125011,
+      13081.602163716043
+     ],
+     "median_ns": 13605.554149689702,
+     "spread": 1.6093321023804852
+    },
+    "a_over_a": {
+     "pairs": 6,
+     "median": 0.9692044295840653,
+     "interval": {
+      "low": 0.8827187895443169,
+      "high": 1.318176843844849,
+      "coverage": 0.96875
+     },
+     "median_of_all_pairs": 1.006819260845969,
+     "all_pairs": 30
+    },
+    "b_over_a": {
+     "pairs": 9,
+     "median": 1.0871143931927898,
+     "interval": {
+      "low": 1.0244675169593103,
+      "high": 1.1076592135948022,
+      "coverage": 0.9609375
+     },
+     "median_of_all_pairs": 1.0537143260747093,
+     "all_pairs": 30
+    },
+    "a_over_a_ratio": 0.9692044295840653,
+    "b_over_a_ratio": 1.0871143931927898,
+    "reliable": true,
+    "difference_over_noise": true
+   }
+  },
+  "clang": {
+   "maps_decode_std_flat_map": {
+    "a": {
+     "error": "no result"
+    },
+    "aa": {
+     "error": "no result"
+    },
+    "b": {
+     "error": "no result"
+    },
+    "a_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    },
+    "b_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    }
+   },
+   "maps_decode_std_map": {
+    "a": {
+     "error": "no result"
+    },
+    "aa": {
+     "error": "no result"
+    },
+    "b": {
+     "error": "no result"
+    },
+    "a_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    },
+    "b_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    }
+   },
+   "maps_decode_std_unordered_map": {
+    "a": {
+     "error": "no result"
+    },
+    "aa": {
+     "error": "no result"
+    },
+    "b": {
+     "error": "no result"
+    },
+    "a_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    },
+    "b_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    }
+   },
+   "maps_decode_struct": {
+    "a": {
+     "error": "no result"
+    },
+    "aa": {
+     "error": "no result"
+    },
+    "b": {
+     "error": "no result"
+    },
+    "a_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    },
+    "b_over_a": {
+     "pairs": 0,
+     "median": null,
+     "interval": null,
+     "median_of_all_pairs": null,
+     "all_pairs": 0
+    }
+   }
+  }
+ }
+}
