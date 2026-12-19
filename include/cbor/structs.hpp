@@ -651,7 +651,8 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
         return takers > 1 && !the_rule_of_major_type_0_selects;
     };
     for (unsigned initial = 0; initial <= greatest_argument_of_one_byte; ++initial) {
-        head found = head_of_the_initial_byte(static_cast<std::uint8_t>(initial));
+        head found{};
+        read_the_initial_byte(static_cast<std::uint8_t>(initial), found);
         if (found.information > rfc8949::greatest_information_with_following_bytes)
             continue;
         if (found.information < rfc8949::least_information_with_following_bytes) {

@@ -792,12 +792,12 @@ struct head {
     std::uint64_t argument;
 };
 
-constexpr head head_of_the_initial_byte(std::uint8_t initial_byte) noexcept
+constexpr void read_the_initial_byte(std::uint8_t initial_byte, head &found) noexcept
 {
-    const auto information =
-        static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
-    return {major_type{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)},
-            information, information};
+    found.major =
+        major_type{static_cast<std::uint8_t>(initial_byte >> rfc8949::bits_of_additional_information)};
+    found.information = static_cast<std::uint8_t>(initial_byte & rfc8949::mask_of_additional_information);
+    found.argument = found.information;
 }
 
 constexpr std::uint8_t initial_byte_of(major_type major, unsigned information) noexcept
@@ -1159,7 +1159,7 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
     if (!initial.rest()) [[unlikely]]
         return {};
-    found = head_of_the_initial_byte(to_uint8(initial.front().front()));
+    read_the_initial_byte(to_uint8(initial.front().front()), found);
     if (found.information < rfc8949::least_information_with_following_bytes)
         return initial.rest();
     if (found.information > rfc8949::greatest_information_with_following_bytes) [[unlikely]]
@@ -1174,8 +1174,7 @@ template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexc
     return following.rest();
 }
 
-template <byte B, unsigned_integer T>
-CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
@@ -2278,7 +2277,8 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_head(std::span<const B> 
     if (encoded.empty())
         return {encoded.size(), errc::unexpected_end};
     const std::size_t place_of_the_head = 0;
-    const head initial = head_of_the_initial_byte(to_uint8(encoded.front()));
+    head initial{};
+    read_the_initial_byte(to_uint8(encoded.front()), initial);
     const bool has_a_length = initial.major == major_type::byte_string ||
                               initial.major == major_type::text_string ||
                               initial.major == major_type::array || initial.major == major_type::map;
