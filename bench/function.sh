@@ -24,8 +24,9 @@ ROUNDS=${ROUNDS:-60}
 ROUND_SECONDS=${ROUND_SECONDS:-180}
 STEADY_PAIRS=${STEADY_PAIRS:-6}
 MIN_TIME=${MIN_TIME:-0.05s}
-level_two=$(cat /sys/devices/system/cpu/cpu0/cache/index2/size)
-COLD_BYTES=${COLD_BYTES:-$((2 * ${level_two%K} * 1024))}
+level_one_data=$(cat /sys/devices/system/cpu/cpu0/cache/index0/size)
+[ "$(cat /sys/devices/system/cpu/cpu0/cache/index0/type)" = Data ] || { echo "cache index0 is not the level 1 data cache" >&2; exit 2; }
+COLD_BYTES=${COLD_BYTES:-$((${level_one_data%K} * 1024 / 2))}
 NOISE_FLOOR_PERCENT=${NOISE_FLOOR_PERCENT:-3}
 GATE_SECONDS=${GATE_SECONDS:-2}
 
