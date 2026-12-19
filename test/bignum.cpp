@@ -143,7 +143,7 @@ TEST_CASE("a bignum with leading zero bytes is read, and one that is too large i
     unsigned_128 refused = 0;
     auto r = cbor::structs::decode(too_large, refused);
     CHECK(!r);
-    CHECK(r.ec == cbor::errc::value_out_of_range);
+    CHECK(r.ec == cbor::errc::result_out_of_range);
     CHECK(r.offset == 0);
 }
 
@@ -161,7 +161,7 @@ TEST_CASE("an integer of 128 bits refuses what it cannot hold")
     signed_128 with_a_sign = 7;
     auto above = cbor::structs::decode(encoded(two_to_the_power_127), with_a_sign);
     CHECK(!above);
-    CHECK(above.ec == cbor::errc::value_out_of_range);
+    CHECK(above.ec == cbor::errc::result_out_of_range);
     CHECK(above.offset == 0);
 
     // A text behind tag 2 is no bignum: the content of the tag must be a byte string.
@@ -200,8 +200,8 @@ TEST_CASE("a bignum is empty until decode fills it, and holds an integer of 128 
 
     const std::vector<std::byte> bytes_1 = encoded(std::uint64_t{5});
     REQUIRE(cbor::structs::decode(bytes_1, number));
-    REQUIRE(std::holds_alternative<cbor::positive_bignum>(number.value()));
-    CHECK(std::get<cbor::positive_bignum>(number.value()) == 5);
+    REQUIRE(std::holds_alternative<cbor::unsigned_bignum>(number.value()));
+    CHECK(std::get<cbor::unsigned_bignum>(number.value()) == 5);
 
     const std::vector<std::byte> bytes_2 = encoded(std::int64_t{-5});
     REQUIRE(cbor::structs::decode(bytes_2, number));
@@ -210,7 +210,7 @@ TEST_CASE("a bignum is empty until decode fills it, and holds an integer of 128 
 
     const std::vector<std::byte> bytes_3 = encoded(greatest_unsigned);
     REQUIRE(cbor::structs::decode(bytes_3, number));
-    CHECK(std::get<cbor::positive_bignum>(number.value()) == greatest_unsigned);
+    CHECK(std::get<cbor::unsigned_bignum>(number.value()) == greatest_unsigned);
 
     const std::vector<std::byte> bytes_4 = encoded(least_signed);
     REQUIRE(cbor::structs::decode(bytes_4, number));
@@ -219,7 +219,7 @@ TEST_CASE("a bignum is empty until decode fills it, and holds an integer of 128 
     // The value 2^127 is a tag 2 for the unsigned type; a cbor::bignum takes it as a number from 0.
     const std::vector<std::byte> bytes_5 = encoded(two_to_the_power_127);
     REQUIRE(cbor::structs::decode(bytes_5, number));
-    CHECK(std::get<cbor::positive_bignum>(number.value()) == two_to_the_power_127);
+    CHECK(std::get<cbor::unsigned_bignum>(number.value()) == two_to_the_power_127);
 
     // After an error the destination holds what a new one holds.
     const std::vector<std::byte> bytes_6 = encoded(std::string{"12"});
@@ -265,7 +265,7 @@ TEST_CASE("a bignum above 128 bits gives its bytes and its sign")
     with_a_leading_zero.insert(std::next(with_a_leading_zero.begin(), size_of_the_two_heads), std::byte{});
     cbor::bignum number;
     REQUIRE(cbor::structs::decode(with_a_leading_zero, number));
-    CHECK(std::get<cbor::positive_bignum>(number.value()) == greatest_unsigned);
+    CHECK(std::get<cbor::unsigned_bignum>(number.value()) == greatest_unsigned);
 }
 
 // A bignum stands where a data item stands, and its bytes stay alive in a cbor::owning.
@@ -285,7 +285,7 @@ TEST_CASE("a bignum is a member of a struct, an element of a vector, and lives i
     const std::vector<std::byte> bytes_7 = encoded(written_account{"n", two_to_the_power_64, least_signed});
     REQUIRE(cbor::structs::decode(bytes_7, read));
     CHECK(read.name == "n");
-    CHECK(std::get<cbor::positive_bignum>(read.balance.value()) == two_to_the_power_64);
+    CHECK(std::get<cbor::unsigned_bignum>(read.balance.value()) == two_to_the_power_64);
     REQUIRE(read.limit);
     CHECK(std::get<cbor::negative_bignum>(read.limit->value()) == least_signed);
 
@@ -299,7 +299,7 @@ TEST_CASE("a bignum is a member of a struct, an element of a vector, and lives i
     std::vector<cbor::bignum> several;
     REQUIRE(cbor::structs::decode(of_several, several));
     REQUIRE(several.size() == written.size());
-    CHECK(std::get<cbor::positive_bignum>(several.back().value()) == greatest_unsigned);
+    CHECK(std::get<cbor::unsigned_bignum>(several.back().value()) == greatest_unsigned);
 
     cbor::owning<cbor::bignum> kept;
     {

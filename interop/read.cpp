@@ -60,7 +60,7 @@ int main(int, char **argv)
         {"u23", gives(std::uint8_t{23})},
         {"u24", gives(std::uint8_t{24})},
         {"u255", gives(std::uint8_t{255})},
-        {"u256_into_u8", is_refused_as<std::uint8_t>(cbor::errc::value_out_of_range)},
+        {"u256_into_u8", is_refused_as<std::uint8_t>(cbor::errc::result_out_of_range)},
         {"u256", gives(std::uint16_t{256})},
         {"u65536", gives(std::uint32_t{65536})},
         {"u2_32", gives(std::uint64_t{4294967296})},
@@ -69,14 +69,14 @@ int main(int, char **argv)
         {"n1", gives(std::int8_t{-1})},
         {"n25", gives(std::int8_t{-25})},
         {"n_min64", gives(std::numeric_limits<std::int64_t>::min())},
-        {"n_below_min64", is_refused_as<std::int64_t>(cbor::errc::value_out_of_range)},
+        {"n_below_min64", is_refused_as<std::int64_t>(cbor::errc::result_out_of_range)},
         {"pos_into_signed", gives(std::int64_t{1000000})},
         {"neg_into_unsigned", is_refused_as<std::uint32_t>(cbor::errc::incorrect_type)},
         {"bignum_into_u64", is_refused_as<std::uint64_t>(cbor::errc::incorrect_type)},
         {"float_1_5", gives(1.5)},
         {"float_1_5_into_float", gives(1.5F)},
         {"float_0_1", gives(0.1)},
-        {"float_0_1_into_float", is_refused_as<float>(cbor::errc::value_out_of_range)},
+        {"float_0_1_into_float", is_refused_as<float>(cbor::errc::result_out_of_range)},
         {"float_inf", gives(std::numeric_limits<double>::infinity())},
         {"float_into_int", is_refused_as<std::int32_t>(cbor::errc::incorrect_type)},
         {"true", gives(true)},
@@ -107,7 +107,7 @@ int main(int, char **argv)
         {"member_entry_with_no_tag", is_refused_as<entries_rec>(cbor::errc::incorrect_type)},
         {"enum", gives(color::blue)},
         {"time_integer", gives(std::chrono::sys_seconds{std::chrono::seconds{1363896240}})},
-        {"time_with_a_fraction", is_refused_as<std::chrono::sys_seconds>(cbor::errc::value_out_of_range)},
+        {"time_with_a_fraction", is_refused_as<std::chrono::sys_seconds>(cbor::errc::result_out_of_range)},
         {"time_as_a_float_with_no_fraction", gives(std::chrono::sys_seconds{std::chrono::seconds{1363896240}})},
         {"date", gives(std::chrono::year_month_day{year{1980} / month{12} / day{8}})},
         {"self_described", gives(std::string{"x"})},
@@ -124,7 +124,7 @@ int main(int, char **argv)
         {"float_single", gives(1.5)},
         {"etime_shortest", gives(std::chrono::sys_time<std::chrono::milliseconds>{std::chrono::milliseconds{851042397250}})},
         {"etime_with_hints", gives(std::chrono::sys_time<std::chrono::nanoseconds>{std::chrono::seconds{851042397}})},
-        {"etime_tai", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::value_out_of_range)},
+        {"etime_tai", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::result_out_of_range)},
         {"etime_decimal_fraction", is_refused_as<std::chrono::sys_time<std::chrono::milliseconds>>(cbor::errc::incorrect_type)},
         {"duration_negative", gives(std::chrono::milliseconds{-1500})},
         {"typed_array_little_endian", gives(std::vector<std::uint16_t>{1, 515})},
@@ -151,7 +151,7 @@ int main(int, char **argv)
         {"bignum_that_fits_128_bits", [](const std::vector<std::byte> &bytes) {
              cbor::bignum number;
              auto r = cbor::structs::decode(bytes, number);
-             const cbor::positive_bignum *value = std::get_if<cbor::positive_bignum>(&number.value());
+             const cbor::unsigned_bignum *value = std::get_if<cbor::unsigned_bignum>(&number.value());
              return std::string{r && value && *value == static_cast<unsigned_128>(1) << 64 ? "ok" : "FAIL"};
          }},
         {"basic_integer_into_a_bignum", [](const std::vector<std::byte> &bytes) {

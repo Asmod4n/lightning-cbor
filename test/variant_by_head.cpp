@@ -130,7 +130,7 @@ TEST_CASE("major type 0 fills the unsigned alternative and major type 1 the sign
     REQUIRE(fits);
     CHECK(signed_read == only_signed{std::int64_t{7}});
     auto too_large = cbor::structs::decode(encoded(std::numeric_limits<std::uint64_t>::max()), signed_read);
-    CHECK(too_large.ec == cbor::errc::value_out_of_range);
+    CHECK(too_large.ec == cbor::errc::result_out_of_range);
     CHECK(too_large.offset == 0);
 }
 
@@ -147,9 +147,9 @@ TEST_CASE("an integer alternative takes only the values it holds")
     REQUIRE(cbor::structs::decode(encoded(std::int64_t{-128}), read));
     CHECK(read == small{std::int16_t{-128}});
     auto above = cbor::structs::decode(encoded(std::uint64_t{40000}), read);
-    CHECK(above.ec == cbor::errc::value_out_of_range);
+    CHECK(above.ec == cbor::errc::result_out_of_range);
     auto below = cbor::structs::decode(encoded(std::int64_t{-40000}), read);
-    CHECK(below.ec == cbor::errc::value_out_of_range);
+    CHECK(below.ec == cbor::errc::result_out_of_range);
 }
 
 // A head that no alternative takes is an incorrect type at the place of the head; an error inside the selected

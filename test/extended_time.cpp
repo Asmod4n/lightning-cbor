@@ -142,11 +142,11 @@ TEST_CASE("an extended time refuses a fraction finer than its type and a value o
 {
     sys<milliseconds> at{milliseconds{5}};
     auto finer = read_from({a_pair(base, std::int64_t{1}), a_pair(micro, std::uint32_t{500001})}, at);
-    CHECK(finer.ec == cbor::errc::value_out_of_range);
+    CHECK(finer.ec == cbor::errc::result_out_of_range);
     CHECK(at == sys<milliseconds>{});
     seconds whole{};
-    CHECK(read_from({a_pair(base, std::int64_t{1}), a_pair(milli, std::uint32_t{1})}, whole).ec == cbor::errc::value_out_of_range);
-    CHECK(read_from({a_pair(base, 1.5)}, at).ec == cbor::errc::value_out_of_range);
+    CHECK(read_from({a_pair(base, std::int64_t{1}), a_pair(milli, std::uint32_t{1})}, whole).ec == cbor::errc::result_out_of_range);
+    CHECK(read_from({a_pair(base, 1.5)}, at).ec == cbor::errc::result_out_of_range);
 
     // The ends of the type, one unit past each, and seconds that no product holds.
     using limits = std::numeric_limits<std::int64_t>;
@@ -159,13 +159,13 @@ TEST_CASE("an extended time refuses a fraction finer than its type and a value o
     CHECK(took == milliseconds::max());
     REQUIRE(read_from({a_pair(base, least_seconds), a_pair(milli, least_fraction)}, took));
     CHECK(took == milliseconds::min());
-    CHECK(read_from({a_pair(base, greatest_seconds), a_pair(milli, greatest_fraction + 1)}, took).ec == cbor::errc::value_out_of_range);
-    CHECK(read_from({a_pair(base, least_seconds), a_pair(milli, least_fraction - 1)}, took).ec == cbor::errc::value_out_of_range);
-    CHECK(read_from({a_pair(base, limits::max()), a_pair(milli, std::uint32_t{0})}, took).ec == cbor::errc::value_out_of_range);
-    CHECK(read_from({a_pair(base, limits::min()), a_pair(milli, std::uint32_t{0})}, took).ec == cbor::errc::value_out_of_range);
+    CHECK(read_from({a_pair(base, greatest_seconds), a_pair(milli, greatest_fraction + 1)}, took).ec == cbor::errc::result_out_of_range);
+    CHECK(read_from({a_pair(base, least_seconds), a_pair(milli, least_fraction - 1)}, took).ec == cbor::errc::result_out_of_range);
+    CHECK(read_from({a_pair(base, limits::max()), a_pair(milli, std::uint32_t{0})}, took).ec == cbor::errc::result_out_of_range);
+    CHECK(read_from({a_pair(base, limits::min()), a_pair(milli, std::uint32_t{0})}, took).ec == cbor::errc::result_out_of_range);
     CHECK(read_from({a_pair(base, limits::max()), a_pair(atto, std::numeric_limits<std::uint64_t>::max())}, took).ec ==
-          cbor::errc::value_out_of_range);
-    CHECK(read_from({a_pair(base, std::uint64_t{1} << 63)}, took).ec == cbor::errc::value_out_of_range);
+          cbor::errc::result_out_of_range);
+    CHECK(read_from({a_pair(base, std::uint64_t{1} << 63)}, took).ec == cbor::errc::result_out_of_range);
     CHECK(took == milliseconds{});
 }
 
@@ -191,7 +191,7 @@ TEST_CASE("an extended time follows the rules of RFC 9581 for its keys")
     for (const std::int8_t timescale : {std::int8_t{-1}, std::int8_t{-13}, std::int8_t{13}}) {
         REQUIRE(read_from({seconds_of_the_example, a_pair(timescale, std::uint8_t{0})}, at));
         auto tai = read_from({seconds_of_the_example, a_pair(timescale, std::uint8_t{1})}, at);
-        CHECK(tai.ec == cbor::errc::value_out_of_range);
+        CHECK(tai.ec == cbor::errc::result_out_of_range);
         CHECK(read_from({a_pair(timescale, std::string{"x"}), seconds_of_the_example}, at).ec == cbor::errc::incorrect_type);
     }
     CHECK(read_from({seconds_of_the_example, a_pair(std::int8_t{-1}, std::uint8_t{0}), a_pair(std::int8_t{13}, std::uint8_t{0})},
@@ -264,7 +264,7 @@ TEST_CASE("an extended time and a duration stand where a data item stands")
     moment read;
     auto with_tai = cbor::structs::decode(
         under_the_tag_of<milliseconds>({a_pair(base, std::int64_t{1}), a_pair(std::int8_t{13}, std::uint8_t{1})}), read);
-    CHECK(with_tai.ec == cbor::errc::value_out_of_range);
+    CHECK(with_tai.ec == cbor::errc::result_out_of_range);
 
     const std::vector<std::byte> bytes = encoded(std::vector<sample>{sample{}, one});
     nanoseconds took{};
@@ -296,7 +296,7 @@ TEST_CASE("a sys_seconds reads an extended time that has no fraction")
     sys_seconds refused{seconds{7}};
     auto f = cbor::structs::decode(with_a_fraction, refused);
     CHECK(!f);
-    CHECK(f.ec == cbor::errc::value_out_of_range);
+    CHECK(f.ec == cbor::errc::result_out_of_range);
 
     for (std::size_t kept = 0; kept < whole.size(); ++kept) {
         sys_seconds cut{};

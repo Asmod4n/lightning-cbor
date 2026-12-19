@@ -198,12 +198,12 @@ TEST_CASE("an item that is no single character of the type gives its error code"
     CHECK(cbor::structs::decode(encoded(std::uint8_t{7}), any).ec == cbor::errc::incorrect_type);
     CHECK(cbor::structs::decode(encoded(std::vector<std::byte>{std::byte{}}), any).ec == cbor::errc::incorrect_type);
     // No character, more than one, and more bytes than a character has.
-    CHECK(cbor::structs::decode(encoded(std::string{}), any).ec == cbor::errc::value_out_of_range);
-    CHECK(cbor::structs::decode(encoded(std::string{"ab"}), any).ec == cbor::errc::value_out_of_range);
-    CHECK(cbor::structs::decode(encoded(std::string{"abcde"}), any).ec == cbor::errc::value_out_of_range);
+    CHECK(cbor::structs::decode(encoded(std::string{}), any).ec == cbor::errc::result_out_of_range);
+    CHECK(cbor::structs::decode(encoded(std::string{"ab"}), any).ec == cbor::errc::result_out_of_range);
+    CHECK(cbor::structs::decode(encoded(std::string{"abcde"}), any).ec == cbor::errc::result_out_of_range);
     // A character that one unit of the type does not hold.
-    CHECK(cbor::structs::decode(encoded(U'é'), narrow).ec == cbor::errc::value_out_of_range);
-    CHECK(cbor::structs::decode(encoded(U'\U0001F600'), wide).ec == cbor::errc::value_out_of_range);
+    CHECK(cbor::structs::decode(encoded(U'é'), narrow).ec == cbor::errc::result_out_of_range);
+    CHECK(cbor::structs::decode(encoded(U'\U0001F600'), wide).ec == cbor::errc::result_out_of_range);
     // The bytes end inside the text.
     const std::vector<std::byte> whole = encoded(U'€');
     CHECK(cbor::structs::decode(std::span{whole}.first(whole.size() - 1), any).ec == cbor::errc::unexpected_end);

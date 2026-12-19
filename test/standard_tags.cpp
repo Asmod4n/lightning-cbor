@@ -120,7 +120,7 @@ TEST_CASE("a sys_seconds reads the examples of tag 1 in Appendix A of RFC 8949")
 
     const std::vector<std::byte> &with_a_fraction = the_example("1(1363896240.5)").encoded;
     auto of_the_fraction = cbor::structs::decode(with_a_fraction, at);
-    CHECK(of_the_fraction.ec == cbor::errc::value_out_of_range);
+    CHECK(of_the_fraction.ec == cbor::errc::result_out_of_range);
     CHECK(of_the_fraction.offset == tag_head_of(sys_seconds{}, std::int64_t{0}).size());
     CHECK(at == sys_seconds{});
 
@@ -174,11 +174,11 @@ TEST_CASE("a sys_seconds takes an integer of each width and a float with no frac
                                  -std::numeric_limits<double>::infinity()}) {
         at = sys_seconds{std::chrono::seconds{7}};
         auto r = cbor::structs::decode(under_tag_one(refused), at);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(at == sys_seconds{});
     }
     auto of_a_great_integer = cbor::structs::decode(under_tag_one(std::uint64_t{1} << 63), at);
-    CHECK(of_a_great_integer.ec == cbor::errc::value_out_of_range);
+    CHECK(of_a_great_integer.ec == cbor::errc::result_out_of_range);
 
     // Another content and another tag are another type, each at its own place.
     auto of_a_text = cbor::structs::decode(under_tag_one(std::string{"now"}), at);
@@ -204,7 +204,7 @@ TEST_CASE("a year_month_day refuses a count of days outside its years")
     for (const std::int64_t refused : {least - 1, greatest + 1, std::numeric_limits<std::int64_t>::min(),
                                        std::numeric_limits<std::int64_t>::max()}) {
         auto r = cbor::structs::decode(under_tag_one_hundred(refused), on);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(on == year_month_day{});
     }
     auto of_a_float = cbor::structs::decode(under_tag_one_hundred(1.0), on);
@@ -235,7 +235,7 @@ TEST_CASE("an enumeration is read and written as its underlying type")
     REQUIRE(cbor::structs::decode(encoded(std::uint8_t{7}), kind));
     CHECK(std::to_underlying(kind) == 7);
     auto too_great = cbor::structs::decode(encoded(std::uint16_t{256}), kind);
-    CHECK(too_great.ec == cbor::errc::value_out_of_range);
+    CHECK(too_great.ec == cbor::errc::result_out_of_range);
     auto another_type = cbor::structs::decode(encoded(std::string{"one"}), kind);
     CHECK(another_type.ec == cbor::errc::incorrect_type);
     CHECK(kind == small{});
@@ -288,6 +288,6 @@ TEST_CASE("a time and a date are alternatives of a variant that the tag selects"
     REQUIRE(cbor::structs::decode(under_tag_one(2.0), read));
     CHECK(std::get<sys_seconds>(read).time_since_epoch().count() == 2);
     auto with_a_fraction = cbor::structs::decode(under_tag_one(2.5), read);
-    CHECK(with_a_fraction.ec == cbor::errc::value_out_of_range);
+    CHECK(with_a_fraction.ec == cbor::errc::result_out_of_range);
     CHECK(with_a_fraction.offset == tag_head_of(sys_seconds{}, std::int64_t{0}).size());
 }

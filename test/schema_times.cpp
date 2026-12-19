@@ -171,7 +171,7 @@ TEST_CASE("the verified read refuses a time outside the range, and the unverifie
         const std::vector<std::byte> bytes = a_time_of_nanoseconds_with(whole_seconds, a_fraction_in_range);
         auto verified = cbor::schema::decode(bytes, value);
         CHECK_FALSE(verified);
-        CHECK(verified.ec == cbor::errc::value_out_of_range);
+        CHECK(verified.ec == cbor::errc::result_out_of_range);
         holds<time_of<nanoseconds>> some{};
         REQUIRE(cbor::schema::unverified_decode(bytes, some));
         CHECK(some.value == (whole_seconds > 0 ? time_of<nanoseconds>::max() : time_of<nanoseconds>::min()));
@@ -180,7 +180,7 @@ TEST_CASE("the verified read refuses a time outside the range, and the unverifie
     const std::vector<std::byte> with_a_long_fraction = a_time_of_nanoseconds_with(two_to_the_power_33, a_fraction_of_three_seconds);
     auto verified = cbor::schema::decode(with_a_long_fraction, value);
     CHECK_FALSE(verified);
-    CHECK(verified.ec == cbor::errc::value_out_of_range);
+    CHECK(verified.ec == cbor::errc::result_out_of_range);
     holds<time_of<nanoseconds>> some{};
     REQUIRE(cbor::schema::unverified_decode(with_a_long_fraction, some));
     CHECK(some.value == time_of<nanoseconds>{seconds{two_to_the_power_33} + nanoseconds{the_greatest_fraction}});

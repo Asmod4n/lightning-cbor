@@ -107,7 +107,7 @@ TEST_CASE("a plain array of numbers is read into a std::vector of a number type"
     std::vector<std::uint8_t> narrow{9};
     auto too_large = cbor::structs::decode(items, narrow);
     CHECK_FALSE(too_large);
-    CHECK(too_large.ec == cbor::errc::value_out_of_range);
+    CHECK(too_large.ec == cbor::errc::result_out_of_range);
 
     std::vector<double> floats;
     auto of_another_type = cbor::structs::decode(items, floats);

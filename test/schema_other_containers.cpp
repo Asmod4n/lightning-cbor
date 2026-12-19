@@ -117,6 +117,10 @@ struct of_floats {
 struct of_doubles_in_a_deque {
     std::deque<double> numbers;
 };
+struct of_uint16 {
+    std::uint8_t before;
+    std::vector<std::uint16_t> numbers;
+};
 struct copied {
     std::vector<std::byte> bytes;
 };
@@ -136,6 +140,7 @@ CBOR_DEFINE_TYPE(holds_a_list_that_cannot_grow, 2003);
 CBOR_DEFINE_TYPE(holds_three_vectors, 2003);
 CBOR_DEFINE_TYPE(of_floats, 2005);
 CBOR_DEFINE_TYPE(of_doubles_in_a_deque, 2005);
+CBOR_DEFINE_TYPE(of_uint16, 2007);
 CBOR_DEFINE_TYPE(copied, 2006);
 CBOR_DEFINE_TYPE(viewed, 2006);
 CBOR_DEFINE_TYPE(tuple_behind_vectors, 2004);
@@ -289,6 +294,29 @@ TEST_CASE("the verified mode refuses a typed array of another element for a dequ
     CHECK_FALSE(r);
     CHECK(r.ec == cbor::errc::incorrect_type);
     CHECK(value.numbers.empty());
+}
+
+// A typed array of uint16 holds two bytes for each element (RFC 8746, section 2). Three bytes hold no whole
+// count of elements. decode refused them, and at_path read the first element before this test. The library
+// writes no such array: tag 69 belongs to std::vector<std::uint16_t>, and a tagged_item refuses it. So the test
+// takes the bytes of two elements, which stand last behind their count of four bytes in big endian
+// (RFC 8949, section 3), and makes the count and the content one byte shorter, as another encoder can.
+TEST_CASE("the verified mode refuses a typed array whose bytes hold no whole count of elements")
+{
+    std::vector<std::byte> bytes = encoded(of_uint16{7, {1, 2}});
+    constexpr std::size_t bytes_of_two_elements = sizeof(std::uint16_t) * 2;
+    const std::size_t last_byte_of_the_count = bytes.size() - bytes_of_two_elements - 1;
+    REQUIRE(bytes[last_byte_of_the_count] == std::byte{bytes_of_two_elements});
+    bytes[last_byte_of_the_count] = std::byte{bytes_of_two_elements - 1};
+    bytes.pop_back();
+    of_uint16 value{};
+    auto r = cbor::schema::decode(bytes, value);
+    CHECK_FALSE(r);
+    CHECK(r.ec == cbor::errc::incorrect_type);
+    std::uint16_t first = 0;
+    auto p = cbor::schema::at_path<"$.numbers[0]", of_uint16>(bytes, first);
+    CHECK_FALSE(p);
+    CHECK(p.ec == cbor::errc::incorrect_type);
 }
 
 // A std::span of bytes stays the byte string that it was before the other spans came.

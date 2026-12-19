@@ -703,7 +703,7 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
     const std::size_t selected = index_of_the_alternative_that_takes<Ts...>(found);
     if (selected == no_alternative) [[unlikely]] {
         const bool an_alternative_takes_the_major_type = (the_alternative_takes<Ts, false>(found) || ...);
-        report(an_alternative_takes_the_major_type ? errc::value_out_of_range : errc::incorrect_type, place_of_the_head);
+        report(an_alternative_takes_the_major_type ? errc::result_out_of_range : errc::incorrect_type, place_of_the_head);
         return {};
     }
     // Where the variant already holds the selected alternative, the read fills it as it stands, so a text
@@ -887,7 +887,11 @@ namespace structs
 /// every other negative key and every text key is passed. A `std::variant` takes the alternative that the head
 /// of the item selects: its major type, and for a tagged alternative its tag number. An unsigned integer goes to
 /// an alternative that holds no negative number before one that does. A variant in which two alternatives take
-/// the same head does not compile.
+/// the same head does not compile. A count in `encoded` reserves memory only for as many elements as the bytes
+/// left can hold at the least size of an element on the wire; so a container of elements that are large in
+/// memory and small on the wire, such as a `std::vector` of `std::optional` of a large struct read from nulls,
+/// takes that factor more memory than `encoded` has bytes. A `std::unordered_map` and a `std::unordered_set` hash
+/// the keys of the peer with their own hash: for input from outside, give them a keyed hash.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr decode_result decode(const R &encoded, T &value)
@@ -946,7 +950,7 @@ template <detail::output_range_of_bytes R, detail::data_item T>
     if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
     if (sink.is_too_small) [[unlikely]]
-        return {0, errc::output_too_small};
+        return {0, errc::value_too_large};
     return {sink.size, errc{}};
 }
 

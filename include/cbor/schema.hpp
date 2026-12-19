@@ -551,10 +551,14 @@ template <std::size_t At, byte B, std::size_t N> constexpr std::uint8_t byte_at(
 template <std::unsigned_integral U, std::size_t At, byte B, std::size_t N>
 constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
 {
-    std::array<B, sizeof(U)> in_network_byte_order{};
-    std::ranges::copy(part<At + rfc8949::size_of_initial_byte, sizeof(U)>(all), in_network_byte_order.begin());
-    const U loaded = std::bit_cast<U>(in_network_byte_order);
-    return std::endian::native == std::endian::little ? std::byteswap(loaded) : loaded;
+    if constexpr (sizeof(U) == sizeof(std::uint8_t)) {
+        return byte_at<At + rfc8949::size_of_initial_byte>(all);
+    } else {
+        std::array<B, sizeof(U)> in_network_byte_order{};
+        std::ranges::copy(part<At + rfc8949::size_of_initial_byte, sizeof(U)>(all), in_network_byte_order.begin());
+        const U loaded = std::bit_cast<U>(in_network_byte_order);
+        return std::endian::native == std::endian::little ? std::byteswap(loaded) : loaded;
+    }
 }
 
 inline constexpr std::uint8_t bit_of_the_negative_major_type =
@@ -770,7 +774,9 @@ template <class T, std::size_t At, byte B, std::size_t N> constexpr void load(st
     } else if constexpr (byte_string_of_fixed_size<T>) {
         constexpr std::size_t size = std::tuple_size_v<T>;
         const std::span<const B, size> content = part<At + size_of_the_head_of_a_byte_string_of_fixed_size<T>, size>(all);
-        if consteval {
+        if constexpr (size == 0) {
+            std::ignore = content;
+        } else if consteval {
             std::ranges::transform(content, value.begin(), cast_to<std::byte>);
         } else {
             std::ranges::copy(view_as<std::byte, B>(content).template first<size>(), value.begin());
@@ -1399,7 +1405,7 @@ template <class T, byte B, std::size_t N>
         return {heads.found, errc::incorrect_type};
     first_place_that_fails<arguments_are_held_against_their_types<B, N>> arguments{{all}};
     visit_the_layout<T, 0>(arguments);
-    return {arguments.found, errc::value_out_of_range};
+    return {arguments.found, errc::result_out_of_range};
 }
 
 // For each byte of a layout: the bits that every item of the layout has there, and their value. The bytes of a
@@ -1797,7 +1803,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         return {};
     const std::uint32_t count = length >> shift_of_a_typed_array<E>;
     if constexpr (types_are_checked) {
-        if ((count << shift_of_a_typed_array<E>) != length) [[unlikely]] {
+        if (!the_bytes_hold_whole_elements<E>(length)) [[unlikely]] {
             report(errc::incorrect_type, place);
             return {};
         }
@@ -1992,7 +1998,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
     }
     const std::size_t index = argument_after_the_head_at<std::uint8_t, place_of_the_index_of_a_variant>(all);
     if (index >= sizeof...(Ts)) [[unlikely]] {
-        report(errc::value_out_of_range, place + place_of_the_index_of_a_variant);
+        report(errc::result_out_of_range, place + place_of_the_index_of_a_variant);
         return {};
     }
     cursor<B> next = heads.rest();
@@ -2978,9 +2984,13 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     if (!is_a_typed_array) [[unlikely]]
                         return failed(errc::incorrect_type, place);
                 }
-                const std::uint64_t count =
-                    argument_after_the_head_at<std::uint32_t, size_of_the_tag_head_of_a_typed_array>(heads) >>
-                    shift_of_a_typed_array<E>;
+                const std::uint32_t length =
+                    argument_after_the_head_at<std::uint32_t, size_of_the_tag_head_of_a_typed_array>(heads);
+                if constexpr (types_are_checked) {
+                    if (!the_bytes_hold_whole_elements<E>(length)) [[unlikely]]
+                        return failed(errc::incorrect_type, place);
+                }
+                const std::uint64_t count = length >> shift_of_a_typed_array<E>;
                 std::size_t end_of_the_reads = place + size_of_the_heads_of_a_typed_vector;
                 return read_what_the_segment_selects(count, end_of_the_reads,
                                                      read_the_number_in(bytes_left_at(before_the_elements.rest())));
@@ -3157,7 +3167,7 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     sink.put(detail::encoded(value));
     if (sink.is_too_small) [[unlikely]]
-        return {0, errc::output_too_small};
+        return {0, errc::value_too_large};
     return {sink.size, errc{}};
 }
 
@@ -3182,8 +3192,9 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 
 /// Writes `value`, which has a member of dynamic size, to the start of `destination` as one data item. It
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
-/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that
-/// holds no value. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with the
+/// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no
+/// value and for a `std::chrono::year_month_day` that is no date of the calendar. Every struct is written behind
+/// its tag. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with the
 /// whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or more,
 /// which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
 /// `std::vector` of the same elements is; a `std::span` of elements is written and is not read. `destination` is
@@ -3200,14 +3211,15 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size
     if (sink.has_a_variant_with_no_value) [[unlikely]]
         detail::throw_invalid_argument(detail::variant_holds_no_value);
     if (sink.is_too_small) [[unlikely]]
-        return {0, errc::output_too_small};
+        return {0, errc::value_too_large};
     return {sink.size, errc{}};
 }
 
 /// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
 /// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
-/// for a `std::u8string` whose content is not UTF-8 and for a `std::variant` that holds no value;
-/// `destination` then holds what it held before. It returns the size of `destination` after the item.
+/// for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no value and for a
+/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held before.
+/// Every struct is written behind its tag. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 {

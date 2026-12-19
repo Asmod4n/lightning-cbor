@@ -104,7 +104,7 @@ TEST_CASE("decode refuses an integer that the type cannot hold")
         std::int64_t value = 7;
         auto r = cbor::structs::decode(row.encoded, value);
         CHECK_FALSE(r);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(value == 0);
     }
     CHECK(rows == 2);
@@ -114,7 +114,7 @@ TEST_CASE("decode refuses an integer that the type cannot hold")
     std::int8_t small = 7;
     auto r = cbor::structs::decode(encoded, small);
     CHECK_FALSE(r);
-    CHECK(r.ec == cbor::errc::value_out_of_range);
+    CHECK(r.ec == cbor::errc::result_out_of_range);
 }
 
 // A test compares the bits of a float, never the float, so that -0.0 and a NaN are told apart.
@@ -191,7 +191,7 @@ TEST_CASE("a float takes a double only with no loss")
         float narrow = 7;
         auto r = cbor::structs::decode(encoded, narrow);
         CHECK_FALSE(r);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(std::bit_cast<std::uint32_t>(narrow) == 0);
     }
 }

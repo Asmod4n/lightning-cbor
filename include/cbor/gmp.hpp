@@ -87,13 +87,13 @@ inline bool the_bytes_in_network_byte_order_fill_the_mpz(std::span<const std::by
 struct fills_an_mpz_class {
     mpz_class &destination;
     bool operator()(std::monostate) const noexcept { return false; }
-    bool operator()(positive_bignum number) const noexcept
+    bool operator()(unsigned_bignum number) const noexcept
     {
         return the_bytes_in_network_byte_order_fill_the_mpz(bytes_in_network_byte_order_of(number), destination);
     }
     bool operator()(negative_bignum value) const noexcept
     {
-        const auto number = static_cast<positive_bignum>(~value);
+        const auto number = static_cast<unsigned_bignum>(~value);
         const bool is_filled = the_bytes_in_network_byte_order_fill_the_mpz(bytes_in_network_byte_order_of(number), destination);
         mpz_com(destination.get_mpz_t(), destination.get_mpz_t());
         return is_filled;

@@ -65,7 +65,7 @@ TEST_CASE("the checked mode refuses a wrong type and a number that does not fit,
         holds_an_int8 value{1};
         auto checked = cbor::schema::decode(encoded, value);
         CHECK_FALSE(checked);
-        CHECK(checked.ec == cbor::errc::value_out_of_range);
+        CHECK(checked.ec == cbor::errc::result_out_of_range);
         CHECK(checked.offset == size_of_the_tag_head + 1);
         CHECK(value.value == 0);
         auto trusted = cbor::schema::unverified_decode(encoded, value);
@@ -102,7 +102,7 @@ TEST_CASE("decode reads the item at the start and says where it ends")
     std::array<std::byte, 4> too_small{};
     auto refused = cbor::schema::encode(std::span{too_small}, one_value);
     CHECK_FALSE(refused);
-    CHECK(refused.ec == cbor::errc::output_too_small);
+    CHECK(refused.ec == cbor::errc::value_too_large);
 }
 
 // A NaN keeps its sign and its payload, because the read and the write take its bits.
@@ -322,7 +322,7 @@ TEST_CASE("a view as a member points into the bytes of the input")
     std::array<std::byte, 8> too_small{};
     auto refused = cbor::schema::encode(std::span{too_small}, holds_a_text{"a text"});
     CHECK_FALSE(refused);
-    CHECK(refused.ec == cbor::errc::output_too_small);
+    CHECK(refused.ec == cbor::errc::value_too_large);
 }
 
 // What cbor::schema writes for dynamic members is plain CBOR: the reader of this library for any CBOR finds
@@ -390,7 +390,7 @@ TEST_CASE("decode of a struct of dynamic size reads the first item of several an
     CHECK(unverified == second);
 }
 
-// The declaration of encode into a span says that it gives output_too_small when the item does not fit. The
+// The declaration of encode into a span says that it gives value_too_large when the item does not fit. The
 // destination is a buffer of exactly each smaller size, so the sanitizer sees a write behind its end.
 TEST_CASE("encode of a struct of dynamic size into a span of each size that is too small writes nothing behind it")
 {
@@ -401,7 +401,7 @@ TEST_CASE("encode of a struct of dynamic size into a span of each size that is t
         std::vector<std::byte> destination(size);
         auto refused = cbor::schema::encode(std::span{destination}, value);
         CHECK_FALSE(refused);
-        CHECK(refused.ec == cbor::errc::output_too_small);
+        CHECK(refused.ec == cbor::errc::value_too_large);
     }
     std::vector<std::byte> exact(whole.size());
     auto written = cbor::schema::encode(std::span{exact}, value);

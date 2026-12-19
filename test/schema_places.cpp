@@ -100,7 +100,7 @@ void the_number_that_does_not_fit_is_refused_at_its_place(const Shape<std::uint3
 
     auto refused = cbor::schema::decode(wrong, as_signed);
     CHECK_FALSE(refused);
-    CHECK(refused.ec == cbor::errc::value_out_of_range);
+    CHECK(refused.ec == cbor::errc::result_out_of_range);
     CHECK(refused.offset == place_of_the_number);
     CHECK(as_signed.after == 0);
 
@@ -353,7 +353,7 @@ TEST_CASE("each alternative of a variant comes back, and an index outside is ref
         holds_one<two> value{{}, 9};
         auto r = is_checked ? cbor::schema::decode(of_the_third, value) : cbor::schema::unverified_decode(of_the_third, value);
         CHECK_FALSE(r);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(r.offset == place_of_the_index);
         CHECK(value.after == 0);
     }

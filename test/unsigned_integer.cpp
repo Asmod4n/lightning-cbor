@@ -104,7 +104,7 @@ TEST_CASE("decode gives the kind and the place of an error and empties the value
         std::uint8_t value = 1;
         auto r = cbor::structs::decode(encoded, value);
         CHECK_FALSE(r);
-        CHECK(r.ec == cbor::errc::value_out_of_range);
+        CHECK(r.ec == cbor::errc::result_out_of_range);
         CHECK(value == 0);
     }
     SUBCASE("every other example of Appendix A is not an unsigned integer")
@@ -143,7 +143,7 @@ TEST_CASE("encode writes the same bytes into a span and into a vector")
     std::array<std::byte, sizeof(value)> too_small{};
     auto refused = cbor::structs::encode(std::span{too_small}, value);
     CHECK_FALSE(refused);
-    CHECK(refused.ec == cbor::errc::output_too_small);
+    CHECK(refused.ec == cbor::errc::value_too_large);
     CHECK(refused.offset == 0);
 }
 
@@ -175,7 +175,7 @@ TEST_CASE("encode writes into a std::array, a C array and a std::span of each ex
     std::array<std::byte, sizeof(value)> too_small{};
     const cbor::encode_result refused = cbor::structs::encode(too_small, value);
     CHECK_FALSE(refused);
-    CHECK(refused.ec == cbor::errc::output_too_small);
+    CHECK(refused.ec == cbor::errc::value_too_large);
 }
 
 // The result of an encode into a std::vector says where the item ends, as std::to_chars and std::format_to do.

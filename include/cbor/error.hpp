@@ -13,12 +13,12 @@ enum class errc : std::uint8_t {
     not_well_formed = 1,
     unexpected_end,
     incorrect_type,
-    value_out_of_range,
+    result_out_of_range,
     indefinite_length,
     duplicate_key,
     path_not_found,
     key_not_found,
-    output_too_small,
+    value_too_large,
     invalid_utf8,
 };
 

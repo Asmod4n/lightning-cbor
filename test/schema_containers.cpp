@@ -232,8 +232,8 @@ TEST_CASE("an index of a variant that the type does not have is refused in both 
     auto second = cbor::schema::unverified_decode(encoded, trusted);
     CHECK_FALSE(first);
     CHECK_FALSE(second);
-    CHECK(first.ec == cbor::errc::value_out_of_range);
-    CHECK(second.ec == cbor::errc::value_out_of_range);
+    CHECK(first.ec == cbor::errc::result_out_of_range);
+    CHECK(second.ec == cbor::errc::result_out_of_range);
     // The variant stands after the head of the struct and its two entries, and its index after its own head.
     CHECK(first.offset == size_of_the_tag_head + 1 + 2 * size_of_a_count + 1);
     CHECK(checked == holds_a_variant_of_two{});

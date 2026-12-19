@@ -252,7 +252,7 @@ struct fills_a_bignum;
 
 #if defined(__SIZEOF_INT128__)
 /// A number from 0 that fits 128 bits, as `cbor::bignum` holds it.
-using positive_bignum = detail::unsigned_integer_of_128_bits;
+using unsigned_bignum = detail::unsigned_integer_of_128_bits;
 
 /// A negative number that fits 128 bits, as `cbor::bignum` holds it.
 using negative_bignum = detail::signed_integer_of_128_bits;
@@ -271,7 +271,7 @@ struct bignum_content {
 };
 
 /// A number of any size, as `decode` gives it. A new `cbor::bignum` is empty. `decode` takes a basic integer and
-/// a bignum (RFC 8949, section 3.4.3) and fills `cbor::positive_bignum` for a value from 0 that fits 128 bits,
+/// a bignum (RFC 8949, section 3.4.3) and fills `cbor::unsigned_bignum` for a value from 0 that fits 128 bits,
 /// `cbor::negative_bignum` for a negative value that fits, and `cbor::bignum_content` for every other value.
 /// `value()` gives what it holds as a `std::variant`, to read with `std::holds_alternative`, `std::get_if` and
 /// `std::visit`; `std::monostate` says that it is empty. Only `decode` fills it: a program cannot set it, and
@@ -279,9 +279,10 @@ struct bignum_content {
 class bignum
 {
   public:
-    using alternatives = std::variant<std::monostate, positive_bignum, negative_bignum, bignum_content>;
+    using alternatives = std::variant<std::monostate, unsigned_bignum, negative_bignum, bignum_content>;
     constexpr bignum() noexcept = default;
-    constexpr const alternatives &value() const noexcept { return held; }
+    constexpr const alternatives &value() const & noexcept { return held; }
+    void value() const && = delete;
     constexpr bool operator==(const bignum &) const = default;
 
   private:
@@ -388,6 +389,11 @@ inline constexpr unsigned place_of_the_field_e = 2;
 // The count of bits by which the count of bytes is shifted to give the count of elements: f + ll.
 template <element_of_a_typed_array E>
 inline constexpr unsigned shift_of_a_typed_array = unsigned{std::countr_zero(sizeof(E))};
+
+template <element_of_a_typed_array E> constexpr bool the_bytes_hold_whole_elements(std::uint64_t count_of_bytes) noexcept
+{
+    return count_of_bytes % sizeof(E) == 0;
+}
 
 // The library writes each element wider than one byte in little endian, on every host.
 template <element_of_a_typed_array E> constexpr std::uint8_t tag_of_a_typed_array() noexcept
@@ -1238,11 +1244,11 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
     if (!next || !takes<bignum>(found)) [[unlikely]]
         return {};
     if (found.major == major_type::unsigned_integer) {
-        fills_a_bignum::with(value, positive_bignum{found.argument});
+        fills_a_bignum::with(value, unsigned_bignum{found.argument});
         return next;
     }
     if (found.major == major_type::negative_integer) {
-        fills_a_bignum::with(value, static_cast<negative_bignum>(~positive_bignum{found.argument}));
+        fills_a_bignum::with(value, static_cast<negative_bignum>(~unsigned_bignum{found.argument}));
         return next;
     }
     const bool is_negative = found.argument == tag_of_a_negative_bignum;
@@ -1255,7 +1261,7 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
     front_and_rest<B> content = split_at(start_at(all_that_is_left.front()), of_the_bytes.argument);
     if (!content.rest()) [[unlikely]]
         return {};
-    positive_bignum number = 0;
+    unsigned_bignum number = 0;
     if (the_content_of_the_bignum_gives_the_number(content.front(), all_that_is_left.front(), number)) [[likely]] {
         negative_bignum negative = 0;
         if (!is_negative)
@@ -1672,7 +1678,7 @@ template <byte B, vector_of_numbers T> constexpr cursor<B> read(cursor<B> at, T 
         [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
-    if (!content.rest() || content.front().size() % sizeof(E) != 0) [[unlikely]]
+    if (!content.rest() || !the_bytes_hold_whole_elements<E>(content.front().size())) [[unlikely]]
         return {};
     value.resize(content.front().size() / sizeof(E));
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
@@ -1693,7 +1699,7 @@ constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> 
         [[unlikely]]
         return {};
     front_and_rest<B> content = split_at(std::move(after_the_head), of_the_bytes.argument);
-    if (!content.rest() || content.front().size() % sizeof(E) != 0) [[unlikely]]
+    if (!content.rest() || !the_bytes_hold_whole_elements<E>(content.front().size())) [[unlikely]]
         return {};
     return content;
 }
@@ -2124,11 +2130,11 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
                 the_base_time_is_a_float = true;
                 if (!the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(value)), parts.seconds))
                     [[unlikely]] {
-                    report(errc::value_out_of_range, place_of_the_value);
+                    report(errc::result_out_of_range, place_of_the_value);
                     return {};
                 }
             } else if (!the_head_gives_the_signed_integer(value, parts.seconds)) [[unlikely]] {
-                report(takes<std::int64_t>(value) ? errc::value_out_of_range : errc::incorrect_type, place_of_the_value);
+                report(takes<std::int64_t>(value) ? errc::result_out_of_range : errc::incorrect_type, place_of_the_value);
                 return {};
             }
         } else if (is_a_fraction) {
@@ -2155,7 +2161,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
             if (!at) [[unlikely]]
                 return {};
             if (value.major != major_type::unsigned_integer || value.argument != timescale_of_utc) [[unlikely]] {
-                report(value.major == major_type::unsigned_integer ? errc::value_out_of_range : errc::incorrect_type,
+                report(value.major == major_type::unsigned_integer ? errc::result_out_of_range : errc::incorrect_type,
                        place_of_the_value);
                 return {};
             }
@@ -2234,7 +2240,7 @@ constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::
         return {};
     typename duration_of_the_extended_type<T>::type duration{};
     if (!the_parts_give_the_duration(parts, duration)) [[unlikely]] {
-        report(errc::value_out_of_range, place_of_the_map);
+        report(errc::result_out_of_range, place_of_the_map);
         return {};
     }
     value = T{duration};
@@ -2376,7 +2382,7 @@ template <data_item T, byte B>
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
     if constexpr (integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T>) {
-        const errc when_the_item_is_read = is_the_bignum<T> ? errc::not_well_formed : errc::value_out_of_range;
+        const errc when_the_item_is_read = is_the_bignum<T> ? errc::not_well_formed : errc::result_out_of_range;
         if (found.major != major_type::tag)
             return {place_of_the_head, when_the_item_is_read};
         const std::size_t place_of_the_bytes = encoded.size() - next.remaining();
@@ -2418,7 +2424,7 @@ template <data_item T, byte B>
             return {place_of_the_bytes, errc::incorrect_type};
         if (!split_at(std::move(after_the_head), of_the_bytes.argument).rest())
             return {encoded.size(), errc::unexpected_end};
-        if (of_the_bytes.argument % sizeof(E) != 0)
+        if (!the_bytes_hold_whole_elements<E>(of_the_bytes.argument))
             return {place_of_the_head, errc::incorrect_type};
         if constexpr (is_a_std_array<T>) {
             if (of_the_bytes.argument / sizeof(E) != std::tuple_size_v<T>)
@@ -2492,14 +2498,14 @@ template <data_item T, byte B>
         if (!content.rest())
             return {encoded.size(), errc::unexpected_end};
         if (content.front().size() > rfc3629::most_octets_of_a_character)
-            return {place_of_the_head, errc::value_out_of_range};
+            return {place_of_the_head, errc::result_out_of_range};
         for (std::span<const B> left = content.front(); !left.empty();) {
             const character_and_its_octets first = first_character_of(left);
             if (first.count_of_octets == 0)
                 return {place_of_the_head, errc::invalid_utf8};
             left = left.subspan(first.count_of_octets);
         }
-        return {place_of_the_head, errc::value_out_of_range};
+        return {place_of_the_head, errc::result_out_of_range};
     } else if constexpr (string<T>) {
         if (!split_at(std::move(next), found.argument).rest())
             return {encoded.size(), errc::unexpected_end};
@@ -2509,7 +2515,7 @@ template <data_item T, byte B>
             return {encoded.size(), errc::unexpected_end};
         return {place_of_the_head, errc::not_well_formed};
     } else {
-        return {place_of_the_head, errc::value_out_of_range};
+        return {place_of_the_head, errc::result_out_of_range};
     }
 }
 
@@ -2524,7 +2530,7 @@ template <tagged_standard_type T, byte B>
     head found{};
     std::ignore = read_head(start_at(encoded), found);
     const bool is_a_number = takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
-    return {place_of_the_content, is_a_number ? errc::value_out_of_range : errc::incorrect_type};
+    return {place_of_the_content, is_a_number ? errc::result_out_of_range : errc::incorrect_type};
 }
 
 template <tagged_standard_type T, byte B>
@@ -2543,7 +2549,7 @@ template <tagged_standard_type T, byte B>
             report_of_the_error report;
             if (!read_the_map_of_an_extended_time(std::move(behind_the_tag), parts, encoded, report))
                 return report.found;
-            return {place_of_the_map, errc::value_out_of_range};
+            return {place_of_the_map, errc::result_out_of_range};
         }
     }
     const cursor<B> content = read_the_tag_number(start_at(encoded), tag_of_the_standard_type<T>);

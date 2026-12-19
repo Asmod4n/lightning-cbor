@@ -1,4 +1,4 @@
-// An encode of cbor::schema into a fixed destination gives the error output_too_small as a value, so a call whose
+// An encode of cbor::schema into a fixed destination gives the error value_too_large as a value, so a call whose
 // result nobody takes must not compile. This file holds a struct of fixed size; a struct of dynamic size has a file
 // of its own, so that each form is checked alone. An encode into a std::vector gives every error as an exception,
 // and its result may be left.

@@ -7,7 +7,7 @@
 cbor::bignum use()
 {
 #ifdef WRONG_USE
-    return cbor::bignum{cbor::positive_bignum{5}};
+    return cbor::bignum{cbor::unsigned_bignum{5}};
 #else
     return cbor::bignum{};
 #endif

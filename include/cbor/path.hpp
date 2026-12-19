@@ -555,7 +555,8 @@ template <std::size_t N> struct path_expression {
         if (fault != detail::fault_of_a_path::none)
             throw fault;
     }
-    constexpr std::string_view view() const noexcept { return std::string_view{text, N - 1}; }
+    constexpr std::string_view view() const & noexcept { return std::string_view{text, N - 1}; }
+    void view() const && = delete;
     /// The count of indices that a call gives: one for each pair of braces in the query.
     constexpr std::size_t count_of_arguments() const noexcept
     {
@@ -566,10 +567,11 @@ template <std::size_t N> struct path_expression {
     {
         return static_cast<std::size_t>(std::ranges::count_if(steps().first(k), &detail::segment::takes_an_argument));
     }
-    constexpr std::span<const detail::segment> steps() const noexcept
+    constexpr std::span<const detail::segment> steps() const & noexcept
     {
         return std::span<const detail::segment>{segments}.first(count);
     }
+    void steps() const && = delete;
     /// Whether the query holds a wildcard selector or an array slice selector, and so may name several items.
     constexpr bool selects_several_items() const noexcept
     {
@@ -1033,7 +1035,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result at_path(R &encoded, Ts &...values)
+constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
@@ -1043,7 +1045,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result at_path(R encoded, Ts &...values)
+constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }

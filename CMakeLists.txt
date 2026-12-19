@@ -1,8 +1,10 @@
 cmake_minimum_required(VERSION 3.28)
-project(lightning-cbor LANGUAGES CXX)
+project(lightning-cbor VERSION 0.1.0 LANGUAGES CXX)
 
 add_library(cbor INTERFACE)
-target_include_directories(cbor INTERFACE include)
+add_library(lightning-cbor::cbor ALIAS cbor)
+target_include_directories(cbor INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                                          $<INSTALL_INTERFACE:include>)
 target_compile_features(cbor INTERFACE cxx_std_23)
 target_compile_definitions(cbor INTERFACE _GLIBCXX_ASSERTIONS)
 
@@ -10,7 +12,9 @@ option(WITH_UTF8CHECKS "A std::u8string is checked to be UTF-8 at the read and a
 if(WITH_UTF8CHECKS)
     add_library(cbor_simdutf STATIC third_party/simdutf/src/simdutf.cpp)
     target_include_directories(cbor_simdutf PRIVATE third_party/simdutf/src)
-    target_include_directories(cbor_simdutf SYSTEM PUBLIC third_party/simdutf/include)
+    target_include_directories(cbor_simdutf SYSTEM PUBLIC
+                               $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/simdutf/include>
+                               $<INSTALL_INTERFACE:include>)
     target_compile_features(cbor_simdutf PUBLIC cxx_std_23)
     target_compile_definitions(cbor_simdutf PUBLIC SIMDUTF_FEATURE_UTF8=1 SIMDUTF_FEATURE_UTF16=0 SIMDUTF_FEATURE_UTF32=0
                                                    SIMDUTF_FEATURE_ASCII=0 SIMDUTF_FEATURE_LATIN1=0 SIMDUTF_FEATURE_BASE64=0
@@ -24,6 +28,25 @@ if(WITH_GMP)
     target_compile_definitions(cbor INTERFACE WITH_GMP)
     target_link_libraries(cbor INTERFACE gmpxx gmp)
 endif()
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+set(targets_to_install cbor)
+if(WITH_UTF8CHECKS)
+    list(APPEND targets_to_install cbor_simdutf)
+    install(FILES third_party/simdutf/include/simdutf.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY third_party/simdutf/include/simdutf DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
+install(TARGETS ${targets_to_install} EXPORT lightning-cbor-targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/cbor DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT lightning-cbor-targets NAMESPACE lightning-cbor:: FILE lightning-cbor-config.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
+                                 COMPATIBILITY SameMinorVersion)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
@@ -139,6 +162,7 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(encode_into_a_deque SAYS "no matching function for call to 'encode")
     the_wrong_use_does_not_compile(view_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(value_of_a_temporary_owning SAYS "deleted function" "deleted operator")
+    the_wrong_use_does_not_compile(value_of_a_temporary_bignum SAYS "deleted function" "deleted member function")
     the_wrong_use_does_not_compile(path_that_is_not_a_query SAYS "no matching function for call to 'at_path")
     the_wrong_use_does_not_compile(path_into_a_temporary SAYS "deleted function" "deleted operator")
     the_wrong_use_does_not_compile(wildcard_with_a_value_that_is_no_function
@@ -328,6 +352,10 @@ if(PROJECT_IS_TOP_LEVEL)
     the_wrong_use_does_not_compile(struct_with_a_base_class
                                    SAYS "cbor: a struct with a base class is not read"
                                         "both it and its base class")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        the_wrong_use_does_not_compile(several_paths_with_a_span_of_a_temporary
+                                       SAYS "will be destroyed at the end of the full-expression")
+    endif()
     if(the_compiler_has_lifetime_safety)
         the_wrong_use_does_not_compile(view_that_outlives_its_bytes
                                    SAYS "does not live long enough"

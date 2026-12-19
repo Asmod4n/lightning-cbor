@@ -731,7 +731,7 @@ TEST_CASE("a key that claims more items than the bytes hold is an unexpected end
     }
 }
 
-// The declaration of encode into a span says that it gives output_too_small when the item does not fit. The
+// The declaration of encode into a span says that it gives value_too_large when the item does not fit. The
 // destination here is a buffer of exactly each smaller size, so the sanitizer sees a write behind its end.
 TEST_CASE("encode into a span of each size that is too small writes nothing behind it")
 {
@@ -742,7 +742,7 @@ TEST_CASE("encode into a span of each size that is too small writes nothing behi
         std::vector<std::byte> destination(size);
         auto refused = cbor::structs::encode(std::span{destination}, value);
         CHECK_FALSE(refused);
-        CHECK(refused.ec == cbor::errc::output_too_small);
+        CHECK(refused.ec == cbor::errc::value_too_large);
     }
     std::vector<std::byte> exact(whole.size());
     auto written = cbor::structs::encode(std::span{exact}, value);

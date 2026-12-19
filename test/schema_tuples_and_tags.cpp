@@ -139,7 +139,7 @@ TEST_CASE("a count of days outside of the calendar is refused by the checked mod
         auto first = cbor::schema::decode(encoded, checked);
         auto second = cbor::schema::unverified_decode(encoded, trusted);
         CHECK_FALSE(first);
-        CHECK(first.ec == cbor::errc::value_out_of_range);
+        CHECK(first.ec == cbor::errc::result_out_of_range);
         CHECK(first.offset == place_of_the_days);
         CHECK(second);
         CHECK(trusted.day.ok());
