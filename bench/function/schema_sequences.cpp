@@ -3,13 +3,14 @@
 // -DSEQUENCE=std::list, given to arm b only, names the container of arm b, and arm a has a std::vector. The bytes
 // of both arms are the same. numbers: floats, a typed array of RFC 8746. points: structs of a fixed size.
 // texts: texts of 8 characters behind a table of offsets. Each row handles as many copies of the message as fill
-// COLD_BYTES, each copy in a block of its own. decode checks each head; unverified_decode checks the bounds only;
+// COLD_BYTES, at least one, each copy in a block of its own. decode checks each head; unverified_decode checks the bounds only;
 // encode writes into a std::vector that keeps its memory.
 #include "memory_probe.hpp"
 
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
