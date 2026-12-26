@@ -379,7 +379,7 @@ TEST_CASE("a wildcard and a slice of cbor::schema give each element")
     CHECK(walk<"$.cars[{}].sizes[*]", lot, std::uint16_t>(true, message, 9).ec == errc::path_not_found);
 
     std::string makes;
-    CHECK(at_path<"$.cars[*].make", lot>(message, [&](std::string_view make) { makes.append(make); }));
+    CHECK(at_path<"$.cars[*].make", lot>(std::span{message}, [&](std::string_view make) { makes.append(make); }));
     CHECK(unverified_at_path<"$.cars[*].make", lot>(std::span{message}, [&](std::string_view make) { makes.append(make); }));
     CHECK(makes == "alphabegamma, the long onedalphabegamma, the long oned");
     int calls = 0;

@@ -368,6 +368,15 @@ TEST_CASE("several paths in one call give what each path gives alone")
     values_of<text, maybe>::are_the_values_of_single_paths<"$.title", "$.id.name">(item);
     values_of<text, maybe>::are_the_values_of_single_paths<"$.title", "$.posts.name">(item);
     values_of<maybe, text>::are_the_values_of_single_paths<"$.nothing", "$.title">(item);
+    // The input ends inside a key that is passed, inside an element that is passed and behind a count.
+    const bytes with_a_byte_string = encoded(std::map<bytes, std::uint8_t>{{bytes(6), std::uint8_t{1}}});
+    const bytes hundred = encoded(texts(100, "x"));
+    for (std::size_t count = 1; count < hundred.size(); ++count) {
+        if (count < with_a_byte_string.size())
+            values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.b">(the_first(count, with_a_byte_string));
+        values_of<text, text>::are_the_values_of_single_paths<"$[50]", "$[1]">(the_first(count, hundred));
+        values_of<text, maybe>::are_the_values_of_single_paths<"$[1]", "$[200]">(the_first(count, hundred));
+    }
 
     // The read ends at the end of the last item that a path names.
     const bytes three = encoded(texts{"x", "yy", "zzz"});

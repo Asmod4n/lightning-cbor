@@ -116,6 +116,12 @@ template <class T> constexpr outcome fault_of_structs(const T &value, const T &b
     if (!is_read(cbor::structs::decode(item, read), item.size()))
         return {"structs::decode", item.size()};
     read = before;
+    if (!is_read(cbor::structs::decode(std::span{item}, read), item.size()))
+        return {"structs::decode from a span", item.size()};
+    read = before;
+    if (!is_read(cbor::structs::at_path<"$[1]">(std::span{in_an_array}, read), place_of_the_second_item))
+        return {"structs::at_path into a span", in_an_array.size()};
+    read = before;
     if (!is_read(cbor::structs::at_path<"$[1]">(in_an_array, read), place_of_the_second_item))
         return {"structs::at_path", in_an_array.size()};
     std::uint8_t behind = 0;

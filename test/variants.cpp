@@ -190,6 +190,10 @@ TEST_CASE("each kind of type is an alternative beside others")
     using time_or_set = std::variant<seconds, set>;
     every_way_but_replace(time_or_set{seconds{std::chrono::seconds{1}}}, set{"before"});
     every_way_but_replace(time_or_set{set{"a", "b"}});
+    using fine = std::chrono::sys_time<std::chrono::milliseconds>;
+    using time_or_text = std::variant<std::string, fine, std::chrono::year_month_day>;
+    every_way_but_replace(time_or_text{fine{std::chrono::milliseconds{-1500}}}, "before");
+    every_way_but_replace(time_or_text{std::chrono::year{1980} / 12 / 8}, "before");
 #if defined(__SIZEOF_INT128__)
     __extension__ typedef unsigned __int128 wide;
     using time_or_integer = std::variant<seconds, wide>;
