@@ -1,5 +1,5 @@
-// Two properties of encode that its bytes do not show: a std::vector stays as it was when its allocator throws, and the
-// compiler makes the item of a constant.
+// Two properties of encode that its bytes do not show: a std::vector stays as it was when its allocator
+// throws, and the compiler makes the item of a constant.
 #include "ways.hpp"
 
 #include <chrono>
@@ -13,12 +13,17 @@
 namespace
 {
 
-// Gives memory a counted number of times and then throws. A program with a bound on its memory has such an allocator.
+// Gives memory a counted number of times and then throws. A program with a bound on its memory has such an
+// allocator.
 template <class T> struct allocator_that_stops {
     using value_type = T;
     std::size_t *allocations_left;
     explicit allocator_that_stops(std::size_t &left) noexcept : allocations_left{&left} {}
-    template <class U> allocator_that_stops(const allocator_that_stops<U> &other) noexcept : allocations_left{other.allocations_left} {}
+    template <class U>
+    allocator_that_stops(const allocator_that_stops<U> &other) noexcept
+        : allocations_left{other.allocations_left}
+    {
+    }
     T *allocate(std::size_t count)
     {
         if (*allocations_left == 0)
@@ -44,7 +49,7 @@ struct other {
     constexpr bool operator==(const other &) const = default;
 };
 
-}
+} // namespace
 CBOR_DEFINE_TYPE(report, 2401);
 CBOR_DEFINE_TYPE(inner, 2402);
 CBOR_DEFINE_TYPE(other, 2403);
@@ -56,7 +61,8 @@ template <class Encode> std::size_t allocations_of(Encode encode)
 {
     for (std::size_t allowed = 0;; ++allowed) {
         std::size_t left = 2;
-        std::vector<std::byte, allocator_that_stops<std::byte>> destination{allocator_that_stops<std::byte>{left}};
+        std::vector<std::byte, allocator_that_stops<std::byte>> destination{
+            allocator_that_stops<std::byte>{left}};
         cbor::structs::encode(destination, std::uint8_t{7});
         const auto before = destination;
         left = allowed;
@@ -118,7 +124,7 @@ constexpr std::array<double, 4> four_numbers{1.5, -0.0, 3.14, 1e300};
 static_assert(std::ranges::equal(cbor::structs::encode<all>(), ways::encoded(all)));
 static_assert(std::ranges::equal(cbor::structs::encode<all.nested>(), ways::encoded(all.nested)));
 
-}
+} // namespace
 
 TEST_CASE("encode leaves a std::vector as it was when its allocator throws at any growth")
 {

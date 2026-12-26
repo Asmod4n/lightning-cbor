@@ -1,6 +1,6 @@
-// RFC 8949, Appendix F, lists items that are not well-formed. Each one is an error of cbor::doc_end, and of the read of a
-// type where the head itself is wrong. cbor::doc_end finds the end of a whole item, which is the start of the next item of
-// a CBOR sequence (RFC 8742).
+// RFC 8949, Appendix F, lists items that are not well-formed. Each one is an error of cbor::doc_end, and of
+// the read of a type where the head itself is wrong. cbor::doc_end finds the end of a whole item, which is
+// the start of the next item of a CBOR sequence (RFC 8742).
 #include "appendix_a.hpp"
 #include "ways.hpp"
 
@@ -35,8 +35,8 @@ struct list_of_appendix_f {
     std::vector<bytes> items;
 };
 
-// Appendix F.1 gives each list as a title that ends with a colon, then items in hex with commas between them. The lists
-// before "Subkind 1" have too little data, and the lists from there on are syntax errors.
+// Appendix F.1 gives each list as a title that ends with a colon, then items in hex with commas between them.
+// The lists before "Subkind 1" have too little data, and the lists from there on are syntax errors.
 std::vector<list_of_appendix_f> lists_of_appendix_f()
 {
     std::ifstream text{RFC8949_TEXT};
@@ -57,8 +57,9 @@ std::vector<list_of_appendix_f> lists_of_appendix_f()
         const std::string_view digits = std::string_view{word}.substr(0, digits_of_a_byte);
         unsigned value = 0;
         const char *const end = std::to_address(digits.end());
-        const bool is_a_byte = title.empty() && digits.size() == digits_of_a_byte && word.size() <= digits_of_a_byte + 1 &&
-                               std::from_chars(std::to_address(digits.begin()), end, value, base_of_hex).ptr == end;
+        const bool is_a_byte =
+            title.empty() && digits.size() == digits_of_a_byte && word.size() <= digits_of_a_byte + 1 &&
+            std::from_chars(std::to_address(digits.begin()), end, value, base_of_hex).ptr == end;
         if (is_a_byte)
             item.push_back(static_cast<std::byte>(value));
         if (!item.empty() && (!is_a_byte || word.ends_with(',')))
@@ -99,7 +100,7 @@ bool ends_at(const bytes &whole, errc code, std::size_t place)
 
 static_assert(ways::is_a_success(doc_end(encoded(std::tuple<int, bool>{1, true}))));
 
-}
+} // namespace
 
 TEST_CASE("each item of RFC 8949 Appendix F is refused")
 {
@@ -116,7 +117,8 @@ TEST_CASE("each item of RFC 8949 Appendix F is refused")
                                                                 : errc::unexpected_end));
             if (!list.title.contains("Reserved"))
                 continue;
-            // The head is wrong, so the read of each type refuses it, and so does a read that only passes the item.
+            // The head is wrong, so the read of each type refuses it, and so does a read that only passes the
+            // item.
             ++wrong_heads;
             structs_refuse<std::uint64_t>(item, errc::not_well_formed, 0);
             structs_refuse<std::int32_t>(item, errc::not_well_formed, 0);
@@ -133,7 +135,9 @@ TEST_CASE("each item of RFC 8949 Appendix F is refused")
             CHECK(passed.ec == errc::not_well_formed);
             CHECK(passed.offset == ways::place_of_the_second_item);
             const bytes one_pair = encoded(std::map<std::uint8_t, std::uint8_t>{{1, 1}});
-            structs_refuse<one_number>(ways::joined(std::span{one_pair}.first(1), item, std::span{one_pair}.last(1)), errc::not_well_formed, 1);
+            structs_refuse<one_number>(
+                ways::joined(std::span{one_pair}.first(1), item, std::span{one_pair}.last(1)),
+                errc::not_well_formed, 1);
         }
     }
     // Three reserved values in each of the eight major types, and four simple values in two bytes.
@@ -155,7 +159,8 @@ TEST_CASE("cbor::doc_end gives the size of an item, and the end of the bytes for
     }
     // The items inside have no bytes. An item of 100000 levels needs no stack.
     for (const unsigned major_type : {2U, 3U, 4U, 5U}) {
-        const bytes claim = ways::joined(head(major_type, std::numeric_limits<std::uint64_t>::max()), encoded(1));
+        const bytes claim =
+            ways::joined(head(major_type, std::numeric_limits<std::uint64_t>::max()), encoded(1));
         CHECK(ends_at(claim, errc::unexpected_end, claim.size()));
     }
     const std::size_t depth = 100000;

@@ -1,6 +1,7 @@
-// cbor::schema writes a struct as an array with heads of a fixed width. The members of a fixed size stand first, then an
-// entry of five bytes for each other member with the place where it starts, and then these members. The tables of the other
-// test files send each type through cbor::schema too; this file holds what only a struct of cbor::schema has.
+// cbor::schema writes a struct as an array with heads of a fixed width. The members of a fixed size stand
+// first, then an entry of five bytes for each other member with the place where it starts, and then these
+// members. The tables of the other test files send each type through cbor::schema too; this file holds what
+// only a struct of cbor::schema has.
 #include "ways.hpp"
 
 #include <limits>
@@ -22,13 +23,13 @@ struct nothing {
 };
 // The head of an array has one byte up to 23 members and two bytes from 24.
 struct with_23 {
-    std::uint8_t a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9, j = 10, k = 11, l = 12, m = 13, n = 14, o = 15,
-                 p = 16, q = 17, r = 18, s = 19, t = 20, u = 21, v = 22, w = 23;
+    std::uint8_t a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9, j = 10, k = 11, l = 12,
+                 m = 13, n = 14, o = 15, p = 16, q = 17, r = 18, s = 19, t = 20, u = 21, v = 22, w = 23;
     bool operator==(const with_23 &) const = default;
 };
 struct with_24 {
-    std::uint8_t a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9, j = 10, k = 11, l = 12, m = 13, n = 14, o = 15,
-                 p = 16, q = 17, r = 18, s = 19, t = 20, u = 21, v = 22, w = 23;
+    std::uint8_t a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8, i = 9, j = 10, k = 11, l = 12,
+                 m = 13, n = 14, o = 15, p = 16, q = 17, r = 18, s = 19, t = 20, u = 21, v = 22, w = 23;
     bool x = true;
     bool operator==(const with_24 &) const = default;
 };
@@ -68,7 +69,7 @@ template <class Number> struct text_before_a_number {
     bool operator==(const text_before_a_number &) const = default;
 };
 
-}
+} // namespace
 CBOR_DEFINE_TYPE(nothing, 2201);
 CBOR_DEFINE_TYPE(with_23, 2202);
 CBOR_DEFINE_TYPE(with_24, 2203);
@@ -98,8 +99,8 @@ constexpr std::size_t size_of_an_entry = 5;
 static_assert(ways::holds_at_compile_time(before_a_number<std::int16_t>{1, -2}));
 static_assert(ways::holds_at_compile_time(one_text{"a"}));
 
-// A uint32 and an int32 have the same width, so `large` has the bytes of Signed up to the number that is too large. That
-// number starts one byte before the first byte in which it differs from the small one.
+// A uint32 and an int32 have the same width, so `large` has the bytes of Signed up to the number that is too
+// large. That number starts one byte before the first byte in which it differs from the small one.
 template <class Signed, class Unsigned>
 void a_number_out_of_range_is_refused(const Unsigned &small, const Unsigned &large,
                                       std::source_location row = std::source_location::current())
@@ -109,10 +110,11 @@ void a_number_out_of_range_is_refused(const Unsigned &small, const Unsigned &lar
     const auto first_difference = std::ranges::mismatch(good, wrong).in1 - good.begin();
     decltype(ways::in_a_struct(Signed{})) read{};
     CHECK(cbor::schema::decode(good, read));
-    schema_refuses<Signed>(wrong, errc::result_out_of_range, static_cast<std::size_t>(first_difference) - 1, errc{}, row);
+    schema_refuses<Signed>(wrong, errc::result_out_of_range, static_cast<std::size_t>(first_difference) - 1,
+                           errc{}, row);
 }
 
-}
+} // namespace
 
 TEST_CASE("a struct of each count of members and of members of each size comes back")
 {
@@ -138,8 +140,10 @@ TEST_CASE("a struct of each count of members and of members of each size comes b
 
 TEST_CASE_TEMPLATE("the bytes stand in a vector of each type of byte", B, char, unsigned char, std::byte)
 {
-    using value_type = std::tuple<mixed, std::map<std::string, std::uint16_t>, std::variant<std::string, double>, std::vector<nested>>;
-    const auto value = ways::in_a_struct(value_type{{"a name", 515, {{"a", "bc"}}, {}, {}, 1.5}, {{"a", 7}}, 2.5, {{}, {}}});
+    using value_type = std::tuple<mixed, std::map<std::string, std::uint16_t>,
+                                  std::variant<std::string, double>, std::vector<nested>>;
+    const auto value =
+        ways::in_a_struct(value_type{{"a name", 515, {{"a", "bc"}}, {}, {}, 1.5}, {{"a", 7}}, 2.5, {{}, {}}});
     std::vector<B> of_schema, of_structs;
     cbor::schema::encode(of_schema, value);
     cbor::structs::encode(of_structs, value);
@@ -153,16 +157,19 @@ TEST_CASE_TEMPLATE("the bytes stand in a vector of each type of byte", B, char, 
     CHECK(read.item == value.item);
 }
 
-// The message is CBOR that every reader takes: here the reader of cbor::structs reads it as the arrays that it is.
+// The message is CBOR that every reader takes: here the reader of cbor::structs reads it as the arrays that
+// it is.
 TEST_CASE("the message of cbor::schema is a tagged array with a table of the places")
 {
     using table = std::pair<std::uint32_t, std::uint32_t>;
     using texts = std::pair<std::string, std::string>;
-    using on_the_wire = std::tuple<int, int, std::uint32_t, std::uint32_t, std::pair<table, texts>, std::string>;
+    using on_the_wire =
+        std::tuple<int, int, std::uint32_t, std::uint32_t, std::pair<table, texts>, std::string>;
     const bytes message = schema_message(std::vector<std::string>{"a", "bc"});
     cbor::tagged_item<on_the_wire, 2001> read;
     REQUIRE(cbor::structs::decode(message, read));
-    // A place counts from the first byte of the struct or of the pair that holds the table. A text has a head of five bytes.
+    // A place counts from the first byte of the struct or of the pair that holds the table. A text has a head
+    // of five bytes.
     const std::uint32_t place_of_the_item = 3 + 1 + 2 + 2 + 2 * 5;
     const std::uint32_t place_of_the_first_text = 1 + 5 + 2 * 5 + 5;
     const std::uint32_t size_of_the_texts = 6 + 7;
@@ -179,29 +186,36 @@ TEST_CASE("a number that the type does not hold is refused at its place inside e
     using u = std::uint32_t;
     using i = std::int32_t;
     const u large = 4000000000U;
-    a_number_out_of_range_is_refused<before_a_number<i>>(before_a_number<u>{1, 5}, before_a_number<u>{1, large});
-    a_number_out_of_range_is_refused<text_before_a_number<i>>(text_before_a_number<u>{"a", 5}, text_before_a_number<u>{"a", large});
+    a_number_out_of_range_is_refused<before_a_number<i>>(before_a_number<u>{1, 5},
+                                                         before_a_number<u>{1, large});
+    a_number_out_of_range_is_refused<text_before_a_number<i>>(text_before_a_number<u>{"a", 5},
+                                                              text_before_a_number<u>{"a", large});
     a_number_out_of_range_is_refused<text_before_a_number<before_a_number<i>>>(
-        text_before_a_number<before_a_number<u>>{"a", {1, 5}}, text_before_a_number<before_a_number<u>>{"a", {1, large}});
-    a_number_out_of_range_is_refused<std::vector<before_a_number<i>>>(std::vector<before_a_number<u>>{{1, 5}, {2, 5}},
-                                                                      std::vector<before_a_number<u>>{{1, 5}, {2, large}});
+        text_before_a_number<before_a_number<u>>{"a", {1, 5}},
+        text_before_a_number<before_a_number<u>>{"a", {1, large}});
+    a_number_out_of_range_is_refused<std::vector<before_a_number<i>>>(
+        std::vector<before_a_number<u>>{{1, 5}, {2, 5}}, std::vector<before_a_number<u>>{{1, 5}, {2, large}});
     a_number_out_of_range_is_refused<std::vector<text_before_a_number<i>>>(
-        std::vector<text_before_a_number<u>>{{"a", 5}, {"bc", 5}}, std::vector<text_before_a_number<u>>{{"a", 5}, {"bc", large}});
+        std::vector<text_before_a_number<u>>{{"a", 5}, {"bc", 5}},
+        std::vector<text_before_a_number<u>>{{"a", 5}, {"bc", large}});
     a_number_out_of_range_is_refused<std::array<text_before_a_number<i>, 2>>(
         std::array<text_before_a_number<u>, 2>{{{"a", 5}, {"bc", 5}}},
         std::array<text_before_a_number<u>, 2>{{{"a", 5}, {"bc", large}}});
     a_number_out_of_range_is_refused<std::optional<i>>(std::optional<u>{5}, std::optional<u>{large});
     a_number_out_of_range_is_refused<std::optional<text_before_a_number<i>>>(
-        std::optional<text_before_a_number<u>>{{"a", 5}}, std::optional<text_before_a_number<u>>{{"a", large}});
+        std::optional<text_before_a_number<u>>{{"a", 5}},
+        std::optional<text_before_a_number<u>>{{"a", large}});
     a_number_out_of_range_is_refused<std::variant<std::string, i>>(std::variant<std::string, u>{u{5}},
                                                                    std::variant<std::string, u>{large});
-    a_number_out_of_range_is_refused<std::map<std::string, i>>(std::map<std::string, u>{{"a", 5}, {"b", 5}},
-                                                               std::map<std::string, u>{{"a", 5}, {"b", large}});
-    a_number_out_of_range_is_refused<std::map<std::uint16_t, i>>(std::map<std::uint16_t, u>{{1, 5}, {2, 5}},
-                                                                 std::map<std::uint16_t, u>{{1, 5}, {2, large}});
-    a_number_out_of_range_is_refused<cbor::tagged_item<i, 40000>>(cbor::tagged_item<u, 40000>{5}, cbor::tagged_item<u, 40000>{large});
-    a_number_out_of_range_is_refused<std::tuple<std::string, i, std::string>>(std::tuple<std::string, u, std::string>{"a", 5, "b"},
-                                                                              std::tuple<std::string, u, std::string>{"a", large, "b"});
+    a_number_out_of_range_is_refused<std::map<std::string, i>>(
+        std::map<std::string, u>{{"a", 5}, {"b", 5}}, std::map<std::string, u>{{"a", 5}, {"b", large}});
+    a_number_out_of_range_is_refused<std::map<std::uint16_t, i>>(
+        std::map<std::uint16_t, u>{{1, 5}, {2, 5}}, std::map<std::uint16_t, u>{{1, 5}, {2, large}});
+    a_number_out_of_range_is_refused<cbor::tagged_item<i, 40000>>(cbor::tagged_item<u, 40000>{5},
+                                                                  cbor::tagged_item<u, 40000>{large});
+    a_number_out_of_range_is_refused<std::tuple<std::string, i, std::string>>(
+        std::tuple<std::string, u, std::string>{"a", 5, "b"},
+        std::tuple<std::string, u, std::string>{"a", large, "b"});
 }
 
 TEST_CASE("a struct with another head, another count or a wrong table is refused")
@@ -213,27 +227,31 @@ TEST_CASE("a struct with another head, another count or a wrong table is refused
     const bytes message = schema_message(two_texts{"xx", "y"});
     const bytes shorter = schema_message(two_texts{"x", "y"});
     schema_refuses<two_texts>(changed(message, place, of_true), errc::incorrect_type, place);
-    schema_refuses<two_texts>(schema_message(one_text{"a text of some length"}), errc::incorrect_type, place_of_the_array,
-                              errc::incorrect_type);
-    schema_refuses<two_texts>(changed(message, place_of_the_second_entry, of_true), errc::incorrect_type, place_of_the_second_entry);
+    schema_refuses<two_texts>(schema_message(one_text{"a text of some length"}), errc::incorrect_type,
+                              place_of_the_array, errc::incorrect_type);
+    schema_refuses<two_texts>(changed(message, place_of_the_second_entry, of_true), errc::incorrect_type,
+                              place_of_the_second_entry);
     // An entry that names a place before the end of the first text. The unverified read refuses it too.
     const auto wrong_entry = std::span{shorter}.subspan(place_of_the_second_entry, size_of_an_entry);
-    schema_refuses<two_texts>(changed(message, place_of_the_second_entry, bytes(wrong_entry.begin(), wrong_entry.end())),
-                              errc::incorrect_type, place_of_the_second_entry, errc::incorrect_type);
+    schema_refuses<two_texts>(
+        changed(message, place_of_the_second_entry, bytes(wrong_entry.begin(), wrong_entry.end())),
+        errc::incorrect_type, place_of_the_second_entry, errc::incorrect_type);
     // A path to the one member follows the wrong entry and stays inside the bytes.
     using root = decltype(ways::in_a_struct(two_texts{}));
-    const bytes wrong = changed(message, place_of_the_second_entry, bytes(wrong_entry.begin(), wrong_entry.end()));
+    const bytes wrong =
+        changed(message, place_of_the_second_entry, bytes(wrong_entry.begin(), wrong_entry.end()));
     std::string text = "before";
     CHECK(cbor::schema::at_path<"$.item.second", root>(wrong, text).ec == errc::incorrect_type);
     CHECK(text.empty());
     CHECK(cbor::schema::unverified_at_path<"$.item.second", root>(wrong, text).ec == errc::unexpected_end);
     CHECK(text.empty());
 
-    schema_refuses<std::pair<int, int>>(schema_message(std::tuple<int, int, int>{1, 2, 3}), errc::incorrect_type,
-                                        ways::place_in_the_struct<int>);
+    schema_refuses<std::pair<int, int>>(schema_message(std::tuple<int, int, int>{1, 2, 3}),
+                                        errc::incorrect_type, ways::place_in_the_struct<int>);
 }
 
-// 65537 views of one text of 65536 bytes are more than 2^32 bytes on the wire and take one megabyte of memory.
+// 65537 views of one text of 65536 bytes are more than 2^32 bytes on the wire and take one megabyte of
+// memory.
 TEST_CASE("encode throws for an item of more bytes than a uint32 counts, and leaves the vector as it was")
 {
     const std::string one(65536, 'x');

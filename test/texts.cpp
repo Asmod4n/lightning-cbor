@@ -1,5 +1,5 @@
-// Texts, byte strings and characters. A row is a value and its bytes, or an item and the error of the type that cannot
-// hold it.
+// Texts, byte strings and characters. A row is a value and its bytes, or an item and the error of the type
+// that cannot hold it.
 #include "ways.hpp"
 
 #include <limits>
@@ -48,10 +48,11 @@ template <std::size_t N> void a_byte_string_of(std::size_t size_of_the_head)
     CHECK(every_way_but_replace(text, "before").size() == item.size());
     CHECK(every_way_but_replace(std::string_view{text}) == encoded(text));
     // A small item stands on each side of the long one, so the encoder must keep their order.
-    CHECK(encoded(std::tuple<std::uint8_t, std::string, std::uint8_t>{1, text, 3}) == ways::between_two_numbers(encoded(text)));
+    CHECK(encoded(std::tuple<std::uint8_t, std::string, std::uint8_t>{1, text, 3}) ==
+          ways::between_two_numbers(encoded(text)));
 }
 
-}
+} // namespace
 
 // RFC 8949, section 3: the length takes 0, 1, 2 or 4 bytes behind the initial byte.
 TEST_CASE("a text and a byte string of each size of the head")
@@ -76,7 +77,8 @@ TEST_CASE("a text and a byte string that the type does not take")
     structs_refuse<fixed>(encoded(std::array<std::byte, 3>{}), errc::incorrect_type, 0, four);
     structs_refuse<fixed>(encoded(std::string{"abcd"}), errc::incorrect_type, 0, four);
     // A length that claims more bytes than the input holds.
-    structs_refuse<std::string>(ways::the_first(150, encoded(std::string(300, 'x'))), errc::unexpected_end, 150, "before");
+    structs_refuse<std::string>(ways::the_first(150, encoded(std::string(300, 'x'))), errc::unexpected_end,
+                                150, "before");
 
     const std::size_t place = ways::place_in_the_struct<std::string>;
     schema_refuses<std::string>(schema_message(bytes(2)), errc::incorrect_type, place);
@@ -106,7 +108,8 @@ template <class B> void bytes_of_this_type_are_taken()
     CHECK(view == a_long_text);
     CHECK(copy == a_long_text);
     // A view points into the input, and a copy does not.
-    CHECK(static_cast<const void *>(view.data()) == static_cast<const void *>(&*(item.end() - std::ssize(view))));
+    CHECK(static_cast<const void *>(view.data()) ==
+          static_cast<const void *>(&*(item.end() - std::ssize(view))));
     CHECK(static_cast<const void *>(copy.data()) != static_cast<const void *>(view.data()));
 
     std::vector<B> message;
@@ -114,7 +117,8 @@ template <class B> void bytes_of_this_type_are_taken()
     using root = decltype(ways::in_a_struct(copy));
     using root_of_a_view = decltype(ways::in_a_struct(view));
     const std::span<const B> as_a_span{message};
-    const void *const place_of_the_text = &message[ways::place_in_the_struct<std::string> + 1 + sizeof(std::uint32_t)];
+    const void *const place_of_the_text =
+        &message[ways::place_in_the_struct<std::string> + 1 + sizeof(std::uint32_t)];
     const auto is_in_the_message = [&](const cbor::decode_result &r, std::string_view text) {
         CHECK(r);
         CHECK(text == a_long_text);
@@ -131,7 +135,7 @@ template <class B> void bytes_of_this_type_are_taken()
     is_in_the_message(cbor::schema::unverified_at_path<"$.item", root>(as_a_span, view), view);
 }
 
-}
+} // namespace
 
 TEST_CASE("the input and the output are bytes of each type, and a view points into the input")
 {
@@ -173,7 +177,8 @@ constexpr bool is_a_character(char32_t character)
     return character <= 0x10ffff && (character < 0xd800 || character > 0xdfff);
 }
 
-// Every value of the type from `first` to `last` is a text of one character that comes back, or its encode throws.
+// Every value of the type from `first` to `last` is a text of one character that comes back, or its encode
+// throws.
 template <class T> std::size_t wrong_values(char32_t first, char32_t last, std::size_t most_octets)
 {
     std::size_t wrong = 0;
@@ -193,7 +198,7 @@ template <class T> std::size_t wrong_values(char32_t first, char32_t last, std::
     return wrong;
 }
 
-}
+} // namespace
 
 TEST_CASE("each value of a character type is a text of one character, or no character")
 {
@@ -205,7 +210,8 @@ TEST_CASE("each value of a character type is a text of one character, or no char
     CHECK(every_way_of_structs(u'€') == encoded(std::string{"€"}));
     CHECK(every_way_of_structs(U'\U0010ffff') == encoded(std::string{"\U0010ffff"}));
     // A list of characters is a list of texts.
-    CHECK(every_way_of_structs(std::vector<char8_t>{u8'a', u8'b'}) == encoded(std::vector<std::string>{"a", "b"}));
+    CHECK(every_way_of_structs(std::vector<char8_t>{u8'a', u8'b'}) ==
+          encoded(std::vector<std::string>{"a", "b"}));
     every_way_of_structs(std::map<char32_t, std::optional<char32_t>>{{U'a', U'é'}, {U'é', std::nullopt}});
 
     for (const std::string text : {"", "ab", "abcde"})
@@ -214,11 +220,13 @@ TEST_CASE("each value of a character type is a text of one character, or no char
     structs_refuse<char16_t>(encoded(U'\U0001F600'), errc::result_out_of_range, 0, u'x');
 }
 
-// The classes of ill-formed UTF-8 of table 3-7 of the Unicode standard: an octet with no first octet, an overlong form,
-// a surrogate, a character above U+10FFFF, a sequence that ends too soon and one with an ASCII octet inside.
+// The classes of ill-formed UTF-8 of table 3-7 of the Unicode standard: an octet with no first octet, an
+// overlong form, a surrogate, a character above U+10FFFF, a sequence that ends too soon and one with an ASCII
+// octet inside.
 TEST_CASE("a text that is not UTF-8 is refused at its head")
 {
-    const std::string wrong_texts[]{"\x80", "\xc0\xaf", "\xe0\x80\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82", "\xc3\x61"};
+    const std::string wrong_texts[]{
+        "\x80", "\xc0\xaf", "\xe0\x80\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82", "\xc3\x61"};
     for (const std::string &wrong : wrong_texts) {
         CAPTURE(wrong.size());
         structs_refuse<char32_t>(encoded(wrong), errc::invalid_utf8, 0, U'x');
@@ -240,7 +248,8 @@ TEST_CASE("a text that is not UTF-8 is refused at its head")
         CHECK_THROWS_AS(cbor::schema::encode(destination, ways::in_a_struct(value)), std::invalid_argument);
         CHECK(destination == encoded(std::uint8_t{1}));
         CHECK_THROWS_AS(std::ignore = cbor::structs::encode(fixed, value), std::invalid_argument);
-        CHECK_THROWS_AS(std::ignore = cbor::schema::encode(fixed, ways::in_a_struct(value)), std::invalid_argument);
+        CHECK_THROWS_AS(std::ignore = cbor::schema::encode(fixed, ways::in_a_struct(value)),
+                        std::invalid_argument);
 #endif
     }
 #if defined(WITH_UTF8CHECKS)

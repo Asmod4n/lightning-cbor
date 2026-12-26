@@ -1,5 +1,5 @@
-// RFC 8949, Appendix A, is the official list of examples. Each value goes through every way, and the bytes that the
-// library writes are the bytes of the RFC. Each example is used, or it is refused.
+// RFC 8949, Appendix A, is the official list of examples. Each value goes through every way, and the bytes
+// that the library writes are the bytes of the RFC. Each example is used, or it is refused.
 #include "appendix_a.hpp"
 #include "ways.hpp"
 
@@ -24,7 +24,8 @@ using ways::structs_read;
 using ways::structs_refuse;
 
 struct five_texts {
-    // The members stand in the reverse of the order of their keys, and the write gives the order of section 4.2.1.
+    // The members stand in the reverse of the order of their keys, and the write gives the order of
+    // section 4.2.1.
     std::string e, d, c, b, a;
     bool operator==(const five_texts &) const = default;
 };
@@ -41,7 +42,8 @@ struct one_text {
 class appendix
 {
   public:
-    // The shortest encoding of the examples with this diagnostic notation. The RFC gives an infinity in three widths.
+    // The shortest encoding of the examples with this diagnostic notation. The RFC gives an infinity in three
+    // widths.
     const bytes &operator[](std::string_view diagnostic)
     {
         const example *shortest = nullptr;
@@ -64,16 +66,17 @@ template <class... Ts> void each_type_writes(std::int64_t number, const bytes &e
     (one(static_cast<Ts>(number)), ...);
 }
 
-}
+} // namespace
 
 TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, with the bytes of the RFC")
 {
     appendix rfc;
     for (const std::int64_t number : {0, 1, 10, 23, 24, 25, 100})
-        each_type_writes<std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t, std::int8_t, std::int16_t, std::int32_t,
-                         std::int64_t>(number, rfc[std::to_string(number)]);
+        each_type_writes<std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t, std::int8_t, std::int16_t,
+                         std::int32_t, std::int64_t>(number, rfc[std::to_string(number)]);
     for (const std::int64_t number : {-1, -10, -100})
-        each_type_writes<std::int8_t, std::int16_t, std::int32_t, std::int64_t>(number, rfc[std::to_string(number)]);
+        each_type_writes<std::int8_t, std::int16_t, std::int32_t, std::int64_t>(number,
+                                                                                rfc[std::to_string(number)]);
     each_type_writes<std::uint16_t, std::int16_t>(1000, rfc["1000"]);
     each_type_writes<std::int16_t, std::int64_t>(-1000, rfc["-1000"]);
     each_type_writes<std::uint32_t, std::int32_t>(1000000, rfc["1000000"]);
@@ -93,9 +96,11 @@ TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, wit
     rfc["18446744073709551616"], rfc["-18446744073709551617"];
 #endif
 
-    for (const std::string_view number : {"0.0", "-0.0", "1.0", "1.5", "65504.0", "100000.0", "3.4028234663852886e+38",
-                                          "5.960464477539063e-8", "0.00006103515625", "-4.0", "Infinity", "-Infinity", "NaN"}) {
-        const double value = number == "NaN" ? std::numeric_limits<double>::quiet_NaN() : std::stod(std::string{number});
+    for (const std::string_view number :
+         {"0.0", "-0.0", "1.0", "1.5", "65504.0", "100000.0", "3.4028234663852886e+38",
+          "5.960464477539063e-8", "0.00006103515625", "-4.0", "Infinity", "-Infinity", "NaN"}) {
+        const double value =
+            number == "NaN" ? std::numeric_limits<double>::quiet_NaN() : std::stod(std::string{number});
         CAPTURE(number);
         CHECK(every_way(value) == rfc[number]);
         CHECK(every_way(static_cast<float>(value)) == rfc[number]);
@@ -119,18 +124,22 @@ TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, wit
 
     const std::chrono::sys_seconds time{std::chrono::seconds{1363896240}};
     CHECK(every_way(time) == rfc["1(1363896240)"]);
-    structs_refuse<std::chrono::sys_seconds>(rfc["1(1363896240.5)"], cbor::errc::result_out_of_range, 1, time);
-    structs_refuse<std::chrono::sys_seconds>(rfc["0(\"2013-03-21T20:04:00Z\")"], cbor::errc::incorrect_type, 0, time);
+    structs_refuse<std::chrono::sys_seconds>(rfc["1(1363896240.5)"], cbor::errc::result_out_of_range, 1,
+                                             time);
+    structs_refuse<std::chrono::sys_seconds>(rfc["0(\"2013-03-21T20:04:00Z\")"], cbor::errc::incorrect_type,
+                                             0, time);
     // The library keeps the tags 23, 24 and 32 for no type, so a user reads them as a cbor::tagged_item.
     const bytes one_to_four{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
     CHECK(every_way_but_replace(cbor::tagged_item<bytes, 23>{one_to_four}) == rfc["23(h'01020304')"]);
-    CHECK(every_way_but_replace(cbor::tagged_item<std::string, 32>{"http://www.example.com"}) == rfc["32(\"http://www.example.com\")"]);
+    CHECK(every_way_but_replace(cbor::tagged_item<std::string, 32>{"http://www.example.com"}) ==
+          rfc["32(\"http://www.example.com\")"]);
     CHECK(rfc["24(h'6449455446')"].size() == 8);
 
     CHECK(every_way_but_replace(bytes{}, one_to_four) == rfc["h''"]);
     CHECK(every_way_but_replace(one_to_four) == rfc["h'01020304'"]);
     CHECK(every_way(std::array<std::byte, 0>{}) == rfc["h''"]);
-    CHECK(every_way(std::array{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}}) == rfc["h'01020304'"]);
+    CHECK(every_way(std::array{std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}}) ==
+          rfc["h'01020304'"]);
     CHECK(every_way_but_replace(std::span<const std::byte>{one_to_four}) == rfc["h'01020304'"]);
     CHECK(every_way_but_replace(std::string{}, std::string{"before"}) == rfc["\"\""]);
     CHECK(every_way_but_replace(std::string{"a"}) == rfc["\"a\""]);
@@ -149,19 +158,23 @@ TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, wit
     std::vector<std::uint8_t> one_to_25;
     for (std::uint8_t i = 1; i <= 25; ++i)
         one_to_25.push_back(i);
-    structs_read(rfc["[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]"], one_to_25);
+    structs_read(
+        rfc["[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]"],
+        one_to_25);
     CHECK(every_way_but_replace(std::map<std::string, std::string>{}, {{"before", ""}}) == rfc["{}"]);
     CHECK(every_way_but_replace(std::map<std::uint8_t, std::uint8_t>{{1, 2}, {3, 4}}) == rfc["{1: 2, 3: 4}"]);
     CHECK(every_way_of_structs(a_number_and_a_list{1, {2, 3}}) == rfc["{\"a\": 1, \"b\": [2, 3]}"]);
-    CHECK(every_way_of_structs(std::tuple<std::string, one_text>{"a", {"c"}}) == rfc["[\"a\", {\"b\": \"c\"}]"]);
+    CHECK(every_way_of_structs(std::tuple<std::string, one_text>{"a", {"c"}}) ==
+          rfc["[\"a\", {\"b\": \"c\"}]"]);
     CHECK(every_way_of_structs(five_texts{"E", "D", "C", "B", "A"}) ==
           rfc["{\"a\": \"A\", \"b\": \"B\", \"c\": \"C\", \"d\": \"D\", \"e\": \"E\"}"]);
     // A key that no member has is passed, and an item of another type has its place inside the map.
-    structs_read(rfc["{\"a\": \"A\", \"b\": \"B\", \"c\": \"C\", \"d\": \"D\", \"e\": \"E\"}"], one_text{"B"});
+    structs_read(rfc["{\"a\": \"A\", \"b\": \"B\", \"c\": \"C\", \"d\": \"D\", \"e\": \"E\"}"],
+                 one_text{"B"});
     structs_refuse<one_text>(rfc["{\"a\": 1, \"b\": [2, 3]}"], cbor::errc::incorrect_type, 6);
 
-    // The examples that are left state no length at their head or inside. The library reads none of them, and the
-    // error stands at the head that states no length.
+    // The examples that are left state no length at their head or inside. The library reads none of them, and
+    // the error stands at the head that states no length.
     std::size_t refused = 0;
     for (std::size_t i = 0; i < rfc.examples.size(); ++i) {
         if (rfc.is_used[i])
@@ -182,7 +195,8 @@ TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, wit
             return decode(row.encoded, value);
         }();
         CHECK(r.ec == cbor::errc::indefinite_length);
-        const bool stands_inside = !row.diagnostic.starts_with("(_") && !row.diagnostic.starts_with("[_") && !row.diagnostic.starts_with("{_");
+        const bool stands_inside = !row.diagnostic.starts_with("(_") && !row.diagnostic.starts_with("[_") &&
+                                   !row.diagnostic.starts_with("{_");
         CHECK((r.offset != 0) == stands_inside);
     }
     CHECK(refused == 11);
@@ -191,9 +205,10 @@ TEST_CASE("each example of RFC 8949 Appendix A comes back through every way, wit
 namespace
 {
 
-// Which type takes which kind of item: each type reads the items of its own kinds and refuses every other one at its
-// head. A type that took one kind more would give a value that the peer did not send.
-template <class T> void only_the_kinds(std::string_view kinds, const std::vector<std::pair<char, bytes>> &items)
+// Which type takes which kind of item: each type reads the items of its own kinds and refuses every other one
+// at its head. A type that took one kind more would give a value that the peer did not send.
+template <class T>
+void only_the_kinds(std::string_view kinds, const std::vector<std::pair<char, bytes>> &items)
 {
     for (const auto &[kind, item] : items) {
         CAPTURE(kind);
@@ -208,16 +223,23 @@ template <class T> void only_the_kinds(std::string_view kinds, const std::vector
     }
 }
 
-}
+} // namespace
 
 TEST_CASE("each type refuses an item of every other kind at the head of the item")
 {
     const std::vector<std::pair<char, bytes>> items{
-        {'u', encoded(std::uint8_t{16})}, {'n', encoded(std::int8_t{-5})},      {'b', encoded(bytes{std::byte{1}})},
-        {'t', encoded(std::string{"a"})}, {'a', encoded(std::tuple<std::string, std::string, bool>{"a", "b", true})},
-        {'m', encoded(std::map<bool, bool>{{true, true}})}, {'g', encoded(cbor::tagged_item<bool, 1705>{true})},
-        {'0', encoded(nullptr)},          {'?', encoded(true)},                 {'x', encoded(cbor::undefined)},
-        {'s', encoded(cbor::simple_value{std::uint8_t{16}})}, {'l', encoded(cbor::simple_value{std::uint8_t{200}})},
+        {'u', encoded(std::uint8_t{16})},
+        {'n', encoded(std::int8_t{-5})},
+        {'b', encoded(bytes{std::byte{1}})},
+        {'t', encoded(std::string{"a"})},
+        {'a', encoded(std::tuple<std::string, std::string, bool>{"a", "b", true})},
+        {'m', encoded(std::map<bool, bool>{{true, true}})},
+        {'g', encoded(cbor::tagged_item<bool, 1705>{true})},
+        {'0', encoded(nullptr)},
+        {'?', encoded(true)},
+        {'x', encoded(cbor::undefined)},
+        {'s', encoded(cbor::simple_value{std::uint8_t{16}})},
+        {'l', encoded(cbor::simple_value{std::uint8_t{200}})},
         {'f', encoded(1.5)}};
     only_the_kinds<std::uint8_t>("u", items);
     only_the_kinds<std::int16_t>("un", items);

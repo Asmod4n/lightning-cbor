@@ -1,6 +1,6 @@
 // A struct of cbor::structs is a map with the names of its members as keys, or an array of its members where
-// CBOR_DEFINE_TYPE_ELEMENTS describes it. In cbor::schema both are the same array. A description gives a tag to a struct,
-// to an enumeration and to a member (RFC 8949, section 3.4).
+// CBOR_DEFINE_TYPE_ELEMENTS describes it. In cbor::schema both are the same array. A description gives a tag
+// to a struct, to an enumeration and to a member (RFC 8949, section 3.4).
 #include "ways.hpp"
 
 #include <limits>
@@ -78,7 +78,8 @@ struct canvas {
     bool operator==(const canvas &) const = default;
 };
 
-// Each member of `message` has an entry with a tag. `message_by_hand` writes the same tags as a cbor::tagged_item.
+// Each member of `message` has an entry with a tag. `message_by_hand` writes the same tags as a
+// cbor::tagged_item.
 struct part {
     std::string text;
     bool operator==(const part &) const = default;
@@ -107,7 +108,8 @@ struct small {
     bool operator==(const small &) const = default;
 };
 
-// COSE_Sign1 of RFC 9052, section 4.2, comes with tag 18 or with no tag. The Sig_structure of section 4.4 has no tag.
+// COSE_Sign1 of RFC 9052, section 4.2, comes with tag 18 or with no tag. The Sig_structure of section 4.4 has
+// no tag.
 struct cose_sign1 {
     ways::bytes protected_header;
     std::map<std::int64_t, ways::bytes> unprotected_header;
@@ -133,7 +135,7 @@ struct signed_message {
     bool operator==(const signed_message &) const = default;
 };
 
-}
+} // namespace
 CBOR_DEFINE_TYPE(point, 1703);
 CBOR_DEFINE_TYPE(any_point, cbor::optional_tag{3701});
 CBOR_DEFINE_TYPE(shape, 70000);
@@ -142,13 +144,14 @@ CBOR_DEFINE_TYPE(level, 70001);
 CBOR_DEFINE_TYPE(shade, cbor::optional_tag{3702});
 CBOR_DEFINE_TYPE(canvas, 3503);
 CBOR_DEFINE_TYPE(part, 3730);
-CBOR_DEFINE_TYPE_MEMBERS(message, 3735, (id, 3732), (inner, 3733), (note, cbor::optional_tag{3734}), (bare, cbor::untagged),
-                         (hue, cbor::untagged), plain);
+CBOR_DEFINE_TYPE_MEMBERS(message, 3735, (id, 3732), (inner, 3733), (note, cbor::optional_tag{3734}),
+                         (bare, cbor::untagged), (hue, cbor::untagged), plain);
 template <class Id, class Note> struct cbor::describe_members<message_by_hand<Id, Note>> {
     static constexpr std::uint64_t tag{3735};
 };
-CBOR_DEFINE_TYPE_MEMBERS(small,cbor::untagged, (empty, cbor::untagged), (zero, 3737));
-CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1, cbor::optional_tag{18}, protected_header, unprotected_header, payload, signature);
+CBOR_DEFINE_TYPE_MEMBERS(small, cbor::untagged, (empty, cbor::untagged), (zero, 3737));
+CBOR_DEFINE_TYPE_ELEMENTS(cose_sign1, cbor::optional_tag{18}, protected_header, unprotected_header, payload,
+                          signature);
 CBOR_DEFINE_TYPE_ELEMENTS(sig_structure, cbor::untagged, context, body_protected, external_aad, payload);
 CBOR_DEFINE_TYPE_ELEMENTS(in_another_order, 3720, second, first);
 CBOR_DEFINE_TYPE_ELEMENTS(signed_message, cbor::untagged, (payload, 3736), (header, cbor::untagged));
@@ -175,7 +178,8 @@ constexpr std::size_t size_of_a_tag = 3;
 static_assert(holds_at_compile_time(in_another_order{7, "seven"}));
 static_assert(holds_at_compile_time(any_point{1, -2}));
 
-// The head of a map of so many pairs: one byte up to 23 pairs, and five bytes from 65536 (RFC 8949, section 3).
+// The head of a map of so many pairs: one byte up to 23 pairs, and five bytes from 65536 (RFC 8949, section
+// 3).
 bytes head_of_a_map(std::size_t pairs)
 {
     std::map<std::size_t, bool> value;
@@ -184,7 +188,7 @@ bytes head_of_a_map(std::size_t pairs)
     return ways::the_first(pairs < 24 ? 1 : 5, encoded(value));
 }
 
-}
+} // namespace
 
 TEST_CASE("a struct is the map of its members and comes back")
 {
@@ -192,7 +196,8 @@ TEST_CASE("a struct is the map of its members and comes back")
     every_way_of_structs(with_a_note);
     every_way_of_structs(car{"a car", {1600, "petrol", true}, std::nullopt, {}}, with_a_note);
     using numbers = std::numeric_limits<std::int64_t>;
-    every_way_of_structs(every_scalar{std::numeric_limits<std::uint64_t>::max(), -128, numbers::min(), true, nullptr, 1.5F, 1.1});
+    every_way_of_structs(every_scalar{std::numeric_limits<std::uint64_t>::max(), -128, numbers::min(), true,
+                                      nullptr, 1.5F, 1.1});
     every_way_of_structs(every_scalar{});
     CHECK(every_way_of_structs(plain_point{3, -4}) == encoded(map_of_numbers{{"x", 3}, {"y", -4}}));
 }
@@ -204,9 +209,11 @@ TEST_CASE("a struct passes a key that no member has, and refuses a missing and a
     const bytes two = encoded(map_of_texts{{"b", "B"}, {"c", "C"}});
     const std::size_t size_of_a_pair = 4;
     const bytes first_pair(two.begin() + 1, two.begin() + 1 + size_of_a_pair);
-    structs_refuse<only_b>(ways::changed(two, 1 + size_of_a_pair, first_pair), errc::duplicate_key, 1 + size_of_a_pair, {"before"});
+    structs_refuse<only_b>(ways::changed(two, 1 + size_of_a_pair, first_pair), errc::duplicate_key,
+                           1 + size_of_a_pair, {"before"});
     // The error of a member stands at its item, behind the head, the key "a", its number and the key "b".
-    structs_refuse<only_b>(encoded(std::map<std::string, std::uint8_t>{{"a", 1}, {"b", 2}}), errc::incorrect_type, 1 + 2 + 1 + 2);
+    structs_refuse<only_b>(encoded(std::map<std::string, std::uint8_t>{{"a", 1}, {"b", 2}}),
+                           errc::incorrect_type, 1 + 2 + 1 + 2);
     structs_refuse<only_b>(encoded(std::vector<std::string>{"b", "B"}), errc::incorrect_type, 0);
 }
 
@@ -231,12 +238,14 @@ TEST_CASE("a struct passes a pair of any type, and each cut inside such a pair i
 
     // A key and a map that claim 70000 items, and the message ends behind their head.
     const bytes head_of_an_array = ways::the_first(5, encoded(std::vector<std::string>(70000)));
-    structs_refuse<only_b>(joined(head_of_a_map(1), head_of_a_map(70000)), errc::unexpected_end, 6, {"before"});
+    structs_refuse<only_b>(joined(head_of_a_map(1), head_of_a_map(70000)), errc::unexpected_end, 6,
+                           {"before"});
     structs_refuse<only_b>(joined(head_of_a_map(1), head_of_an_array), errc::unexpected_end, 6, {"before"});
     structs_refuse<only_b>(head_of_a_map(70000), errc::unexpected_end, 5, {"before"});
 }
 
-// RFC 8949, section 3.3: null is the simple value 22. As a member of a struct an empty std::optional has no key.
+// RFC 8949, section 3.3: null is the simple value 22. As a member of a struct an empty std::optional has no
+// key.
 TEST_CASE("an empty optional is null, and as a member of a struct it has no key")
 {
     using number = std::optional<std::uint16_t>;
@@ -244,21 +253,25 @@ TEST_CASE("an empty optional is null, and as a member of a struct it has no key"
     CHECK(every_way_but_replace(number{7}) == encoded(7));
     CHECK(every_way_but_replace(std::optional<std::string>{"text"}) == encoded(std::string{"text"}));
     every_way_but_replace(std::optional<std::string>{}, "before");
-    every_way_but_replace(std::tuple<bool, std::optional<double>, std::optional<std::string>>{true, std::nullopt, "x"});
+    every_way_but_replace(
+        std::tuple<bool, std::optional<double>, std::optional<std::string>>{true, std::nullopt, "x"});
     every_way_but_replace(std::map<std::string, std::optional<std::int32_t>>{{"a", 1}, {"b", std::nullopt}});
     every_way_but_replace(std::optional<std::array<std::uint32_t, 3>>{{7, 8, 9}});
     every_way_but_replace(std::optional<std::vector<std::uint16_t>>{{1, 2}});
     every_way_but_replace(tagged_item<number, 3000>{std::nullopt}, {number{7}});
     structs_refuse<number>(encoded(std::string{"text"}), errc::incorrect_type, 0, 7);
-    structs_refuse<std::optional<only_b>>(encoded(std::map<std::string, std::uint8_t>{{"b", 7}}), errc::incorrect_type, 3);
+    structs_refuse<std::optional<only_b>>(encoded(std::map<std::string, std::uint8_t>{{"b", 7}}),
+                                          errc::incorrect_type, 3);
     const std::size_t place = ways::place_in_the_struct<number>;
-    schema_refuses<number>(ways::changed(schema_message(number{7}), place, encoded(true)), errc::incorrect_type, place);
+    schema_refuses<number>(ways::changed(schema_message(number{7}), place, encoded(true)),
+                           errc::incorrect_type, place);
 
     // Other libraries write an empty member as a key with null.
     const engine motor{1600, "petrol", true};
     const car without{"a car", motor, std::nullopt, {}};
     const bytes of_three = encoded(without);
-    const bytes with_null = joined(head_of_a_map(4), encoded(std::string{"note"}), encoded(nullptr), std::span{of_three}.subspan(1));
+    const bytes with_null = joined(head_of_a_map(4), encoded(std::string{"note"}), encoded(nullptr),
+                                   std::span{of_three}.subspan(1));
     structs_read(with_null, without);
 }
 
@@ -272,7 +285,8 @@ TEST_CASE("a struct with a tag is the tag and then its map, and refuses another 
     structs_refuse<point>(with_another_tag, errc::incorrect_type, 0, {9, 9});
     structs_refuse<point>(plain, errc::incorrect_type, 0, {9, 9});
     structs_refuse<plain_point>(tagged, errc::incorrect_type, 0, {9, 9});
-    structs_refuse<point>(joined(ways::the_first(size_of_a_tag, tagged), encoded(1)), errc::incorrect_type, size_of_a_tag, {9, 9});
+    structs_refuse<point>(joined(ways::the_first(size_of_a_tag, tagged), encoded(1)), errc::incorrect_type,
+                          size_of_a_tag, {9, 9});
     schema_refuses<point>(schema_message(any_point{3, -4}), errc::incorrect_type, 6);
 
     // An optional tag is written, and the item is read with it and with no tag.
@@ -283,7 +297,8 @@ TEST_CASE("a struct with a tag is the tag and then its map, and refuses another 
     const shape value{{1, -2}, {{3, 4}, {5, 6}}, {{"a", {7, 8}}, {"b", {9, 10}}}, point{11, 12}};
     every_way_but_replace(value);
     every_way_but_replace(shape{}, value);
-    structs_refuse<std::vector<point>>(encoded(std::vector<any_point>{{1, 2}}), errc::incorrect_type, 1, {{3, 4}});
+    structs_refuse<std::vector<point>>(encoded(std::vector<any_point>{{1, 2}}), errc::incorrect_type, 1,
+                                       {{3, 4}});
 }
 
 TEST_CASE("an enumeration with a tag is the tag and then the number of its underlying type")
@@ -296,9 +311,11 @@ TEST_CASE("an enumeration with a tag is the tag and then the number of its under
     every_way_of_structs(canvas{}, value);
     structs_refuse<colour>(encoded(std::uint8_t{2}), errc::incorrect_type, 0, colour::red);
     structs_refuse<colour>(encoded(tagged_item<std::uint8_t, 3504>{2}), errc::incorrect_type, 0, colour::red);
-    structs_refuse<colour>(encoded(tagged_item<std::string, 3501>{"red"}), errc::incorrect_type, size_of_a_tag, colour::red);
-    structs_refuse<colour>(encoded(tagged_item<std::uint16_t, 3501>{256}), errc::result_out_of_range, size_of_a_tag, colour::red);
-    CHECK(every_way_of_structs(shade::dark) ==encoded(tagged_item<std::uint8_t, 3702>{200}));
+    structs_refuse<colour>(encoded(tagged_item<std::string, 3501>{"red"}), errc::incorrect_type,
+                           size_of_a_tag, colour::red);
+    structs_refuse<colour>(encoded(tagged_item<std::uint16_t, 3501>{256}), errc::result_out_of_range,
+                           size_of_a_tag, colour::red);
+    CHECK(every_way_of_structs(shade::dark) == encoded(tagged_item<std::uint8_t, 3702>{200}));
     structs_read(encoded(std::uint8_t{200}), shade::dark);
     structs_refuse<shade>(encoded(tagged_item<std::uint8_t, 3704>{2}), errc::incorrect_type, 0, shade::dark);
 }
@@ -314,61 +331,79 @@ TEST_CASE("a tagged item is its tag and its content, also around another tagged 
     every_way_but_replace(tagged_item<std::vector<std::uint16_t>, 40000>{{1, 2}});
     structs_refuse<tagged_item<std::uint16_t, 40001>>(written, errc::incorrect_type, 0, {7});
     structs_refuse<std::uint16_t>(written, errc::incorrect_type, 0, 7);
-    structs_refuse<tagged_item<std::string, 40001>>(encoded(nested{{"inside"}}), errc::incorrect_type, size_of_a_tag);
+    structs_refuse<tagged_item<std::string, 40001>>(encoded(nested{{"inside"}}), errc::incorrect_type,
+                                                    size_of_a_tag);
     CHECK(every_way_but_replace(code{"a code"}) == encoded(tagged_item<std::string, 3703>{"a code"}));
     structs_read(encoded(std::string{"a code"}), code{"a code"});
     structs_refuse<code>(encoded(tagged_item<std::string, 3704>{"x"}), errc::incorrect_type, 0, {"before"});
     using text = tagged_item<std::string, 40000>;
-    schema_refuses<text>(schema_message(tagged_item<std::string, 40001>{"a text"}), errc::incorrect_type, ways::place_in_the_struct<text>);
+    schema_refuses<text>(schema_message(tagged_item<std::string, 40001>{"a text"}), errc::incorrect_type,
+                         ways::place_in_the_struct<text>);
 }
 
 TEST_CASE("a tuple and a pair are the array of their items")
 {
-    using numbers_and_text = std::tuple<std::uint8_t, std::pair<std::string, std::tuple<bool, std::int16_t>>, std::string>;
-    static_assert(holds_at_compile_time(std::tuple<std::uint8_t, std::pair<bool, std::int16_t>>{200, {true, -2}}));
+    using numbers_and_text =
+        std::tuple<std::uint8_t, std::pair<std::string, std::tuple<bool, std::int16_t>>, std::string>;
+    static_assert(
+        holds_at_compile_time(std::tuple<std::uint8_t, std::pair<bool, std::int16_t>>{200, {true, -2}}));
     const numbers_and_text value{7, {"inside", {false, -300}}, "after"};
     const bytes written = every_way_but_replace(value);
     CHECK(every_way(std::tuple<>{}) == encoded(std::vector<std::string>{}));
-    CHECK(every_way_but_replace(std::pair<std::string, std::string>{"a", "bc"}) == encoded(std::vector<std::string>{"a", "bc"}));
+    CHECK(every_way_but_replace(std::pair<std::string, std::string>{"a", "bc"}) ==
+          encoded(std::vector<std::string>{"a", "bc"}));
     every_way(std::pair<std::uint16_t, double>{640, 1.5});
     every_way_but_replace(std::vector<std::pair<std::int32_t, std::string>>{{1, "one"}, {-2, "two"}});
-    every_way_but_replace(std::map<std::string, std::tuple<std::uint8_t, bool>>{{"x", {1, true}}, {"y", {2, false}}});
-    structs_refuse<std::tuple<std::string>>(encoded(std::vector<std::string>{"a", "bc"}), errc::incorrect_type, 0, {"before"});
-    structs_refuse<std::tuple<std::string, std::string, std::string>>(encoded(std::vector<std::string>{"a", "bc"}), errc::incorrect_type, 0);
+    every_way_but_replace(
+        std::map<std::string, std::tuple<std::uint8_t, bool>>{{"x", {1, true}}, {"y", {2, false}}});
+    structs_refuse<std::tuple<std::string>>(encoded(std::vector<std::string>{"a", "bc"}),
+                                            errc::incorrect_type, 0, {"before"});
+    structs_refuse<std::tuple<std::string, std::string, std::string>>(
+        encoded(std::vector<std::string>{"a", "bc"}), errc::incorrect_type, 0);
     // The bool stands behind the heads of the arrays, the number 7 and the text "inside".
-    structs_refuse<std::tuple<std::uint8_t, std::pair<std::string, std::tuple<std::string, std::int16_t>>, std::string>>(
+    structs_refuse<
+        std::tuple<std::uint8_t, std::pair<std::string, std::tuple<std::string, std::int16_t>>, std::string>>(
         written, errc::incorrect_type, 1 + 1 + 1 + 7 + 1);
-    structs_refuse<std::tuple<std::uint8_t, std::pair<std::string, std::tuple<bool, std::int16_t>>, std::uint8_t>>(
+    structs_refuse<
+        std::tuple<std::uint8_t, std::pair<std::string, std::tuple<bool, std::int16_t>>, std::uint8_t>>(
         written, errc::incorrect_type, written.size() - encoded(std::string{"after"}).size());
 }
 
 TEST_CASE("a struct with elements is the array of its members in the listed order")
 {
     using as_a_tuple = std::tuple<bytes, std::map<std::int64_t, bytes>, std::optional<bytes>, bytes>;
-    const cose_sign1 attached{bytes(3, std::byte{1}), {{4, bytes(8, std::byte{0x31})}}, bytes(100, std::byte{0x55}), bytes(64)};
+    const cose_sign1 attached{
+        bytes(3, std::byte{1}), {{4, bytes(8, std::byte{0x31})}}, bytes(100, std::byte{0x55}), bytes(64)};
     cose_sign1 detached = attached;
     detached.payload.reset();
     for (const cose_sign1 &value : {attached, detached}) {
-        const as_a_tuple same{value.protected_header, value.unprotected_header, value.payload, value.signature};
+        const as_a_tuple same{value.protected_header, value.unprotected_header, value.payload,
+                              value.signature};
         CHECK(every_way_but_replace(value, attached) == encoded(tagged_item<as_a_tuple, 18>{same}));
         structs_read(encoded(same), value);
     }
     const sig_structure to_be_signed{"Signature1", {std::byte{0xa0}}, {}, {std::byte{1}}};
     CHECK(every_way_of_structs(to_be_signed, {"before", {}, {}, {}}) ==
-          encoded(std::tuple<std::string, bytes, bytes, bytes>{"Signature1", {std::byte{0xa0}}, {}, {std::byte{1}}}));
+          encoded(std::tuple<std::string, bytes, bytes, bytes>{
+              "Signature1", {std::byte{0xa0}}, {}, {std::byte{1}}}));
 
     CHECK(every_way_but_replace(in_another_order{7, "seven"}) ==
           encoded(tagged_item<std::tuple<std::string, std::uint32_t>, 3720>{{"seven", 7}}));
-    structs_refuse<in_another_order>(encoded(tagged_item<std::tuple<std::string>, 3720>{{"seven"}}), errc::incorrect_type, size_of_a_tag);
-    structs_refuse<in_another_order>(encoded(tagged_item<std::tuple<std::string, int, bool>, 3720>{{"seven", 7, true}}),
+    structs_refuse<in_another_order>(encoded(tagged_item<std::tuple<std::string>, 3720>{{"seven"}}),
                                      errc::incorrect_type, size_of_a_tag);
-    structs_refuse<in_another_order>(encoded(tagged_item<map_of_numbers, 3720>{{{"first", 7}}}), errc::incorrect_type, size_of_a_tag);
+    structs_refuse<in_another_order>(
+        encoded(tagged_item<std::tuple<std::string, int, bool>, 3720>{{"seven", 7, true}}),
+        errc::incorrect_type, size_of_a_tag);
+    structs_refuse<in_another_order>(encoded(tagged_item<map_of_numbers, 3720>{{{"first", 7}}}),
+                                     errc::incorrect_type, size_of_a_tag);
 
     // An empty element is null with no tag.
     const map_of_texts header{{"text", "h"}};
     using tagged_payload = tagged_item<bytes, 3736>;
-    CHECK(every_way_of_structs(signed_message{std::nullopt, {"h"}}, {bytes(1), {}}) == encoded(std::tuple{nullptr, header}));
-    CHECK(every_way_of_structs(signed_message{bytes(3), {"h"}}) == encoded(std::tuple{tagged_payload{bytes(3)}, header}));
+    CHECK(every_way_of_structs(signed_message{std::nullopt, {"h"}}, {bytes(1), {}}) ==
+          encoded(std::tuple{nullptr, header}));
+    CHECK(every_way_of_structs(signed_message{bytes(3), {"h"}}) ==
+          encoded(std::tuple{tagged_payload{bytes(3)}, header}));
 }
 
 TEST_CASE("an entry gives a member its tag, outside the tag of its type, or takes the tag of its type away")
@@ -386,8 +421,10 @@ TEST_CASE("an entry gives a member its tag, outside the tag of its type, or take
     same_without.note.reset();
     CHECK(every_way_of_structs(without, value) == encoded(same_without));
     structs_read(encoded(by_hand(number{7}, std::string{"note"})), value);
-    // The tag of `id` must come. Its item stands behind the tag, the head and the key "id", which is the shortest key.
-    structs_refuse<message>(encoded(by_hand(std::uint32_t{7}, note{"note"})), errc::incorrect_type, size_of_a_tag + 1 + 3);
+    // The tag of `id` must come. Its item stands behind the tag, the head and the key "id", which is the
+    // shortest key.
+    structs_refuse<message>(encoded(by_hand(std::uint32_t{7}, note{"note"})), errc::incorrect_type,
+                            size_of_a_tag + 1 + 3);
     // Structs of the least size pass the check of a count.
     every_way_of_structs(std::vector<small>(1000));
 }
@@ -405,7 +442,8 @@ TEST_CASE("items one after another are read one by one, and a value can own its 
     const std::size_t end_of_the_first = both.size();
     cbor::structs::encode(both, second);
     CHECK(reads(first, cbor::structs::decode(both, read), end_of_the_first));
-    CHECK(reads(second, cbor::structs::decode(std::span{both}.subspan(end_of_the_first), read), both.size() - end_of_the_first));
+    CHECK(reads(second, cbor::structs::decode(std::span{both}.subspan(end_of_the_first), read),
+                both.size() - end_of_the_first));
 
     bytes messages = ways::encoded_by_schema(first);
     const std::size_t end = messages.size();
@@ -444,7 +482,10 @@ class person
     {
     }
     int cached() const { return cache; }
-    bool operator==(const person &other) const { return id == other.id && name == other.name && town == other.town; }
+    bool operator==(const person &other) const
+    {
+        return id == other.id && name == other.name && town == other.town;
+    }
 };
 struct person_as_an_aggregate {
     std::uint32_t id;
@@ -484,7 +525,7 @@ template <class T> struct crate {
     bool operator==(const crate &) const = default;
 };
 
-}
+} // namespace described
 CBOR_DEFINE_TYPE_MEMBERS(described::person, 2001, town, name, id);
 CBOR_DEFINE_TYPE(described::person_as_an_aggregate, 2001);
 CBOR_DEFINE_TYPE_MEMBERS(described::reading, 2001, second, first);
@@ -503,11 +544,13 @@ TEST_CASE("a described class is written and read as the aggregate with the membe
 {
     using namespace described;
     using map_of_one = std::map<std::string, std::uint8_t>;
-    CHECK(every_way_but_replace(person{7, "Ada", 1}) == encoded(person_as_an_aggregate{7, "Ada", std::nullopt}));
+    CHECK(every_way_but_replace(person{7, "Ada", 1}) ==
+          encoded(person_as_an_aggregate{7, "Ada", std::nullopt}));
     CHECK(every_way(with_a_base{{}, 4}) == encoded(tagged_item<map_of_one, 2001>{{{"own", 4}}}));
     CHECK(encoded(partly_hidden{4, 9}) == encoded(with_a_base{{}, 4}));
     CHECK(every_way(crate<std::uint8_t>{3}) == encoded(tagged_item<map_of_one, 2001>{{{"inside", 3}}}));
-    CHECK(every_way_but_replace(crate<std::string>{"s"}) == encoded(tagged_item<map_of_texts, 2001>{{{"another name", "s"}}}));
+    CHECK(every_way_but_replace(crate<std::string>{"s"}) ==
+          encoded(tagged_item<map_of_texts, 2001>{{{"another name", "s"}}}));
     CHECK(every_way(reading{1, 2}) == encoded(reading_as_an_aggregate{2, 1}));
     CHECK(ways::encoded_by_schema(reading{1, 2}) == ways::encoded_by_schema(reading_as_an_aggregate{2, 1}));
     every_way_but_replace(std::vector<person>{{1, "a", 0}, {2, "b", 0}});

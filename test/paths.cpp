@@ -1,5 +1,5 @@
-// A path of cbor::structs::at_path is a query of RFC 9535. It takes one item, several items with one path for each, or
-// every item that a wildcard or a slice selects.
+// A path of cbor::structs::at_path is a query of RFC 9535. It takes one item, several items with one path for
+// each, or every item that a wildcard or a slice selects.
 #include "ways.hpp"
 
 #include <limits>
@@ -21,8 +21,8 @@ using texts = std::vector<std::string>;
 using map_of_texts = std::map<std::string, std::string>;
 using map_of_numbers = std::map<std::int32_t, std::string>;
 
-// The path gives the value at its place: alone, in a std::optional, and beside a path to an item that is not there. A cut gives the whole
-// value, or it is the end of the bytes and the value is empty.
+// The path gives the value at its place: alone, in a std::optional, and beside a path to an item that is not
+// there. A cut gives the whole value, or it is the end of the bytes and the value is empty.
 template <cbor::path_expression path, class T, class... Index>
 constexpr bool gives(const bytes &item, const T &value, std::size_t place, Index... index)
 {
@@ -30,7 +30,8 @@ constexpr bool gives(const bytes &item, const T &value, std::size_t place, Index
     const auto r = at_path<path>(item, read, index...);
     std::optional<T> maybe;
     const auto in_an_optional = at_path<path>(item, maybe, index...);
-    if (!r || r.offset != place || read != value || !in_an_optional || in_an_optional.offset != place || maybe != value)
+    if (!r || r.offset != place || read != value || !in_an_optional || in_an_optional.offset != place ||
+        maybe != value)
         return false;
     if constexpr (sizeof...(index) == 0) {
         read = T{};
@@ -43,13 +44,15 @@ constexpr bool gives(const bytes &item, const T &value, std::size_t place, Index
     for (std::size_t count = 0; count <= item.size(); ++count) {
         read = value;
         const auto of_the_cut = at_path<path>(the_first(count, item), read, index...);
-        if (count >= end ? !of_the_cut || read != value : of_the_cut || of_the_cut.ec != errc::unexpected_end || read != T{})
+        if (count >= end ? !of_the_cut || read != value
+                         : of_the_cut || of_the_cut.ec != errc::unexpected_end || read != T{})
             return false;
     }
     return true;
 }
 
-// The path gives the error at its place, and the value is empty. A std::optional takes an item that is not there.
+// The path gives the error at its place, and the value is empty. A std::optional takes an item that is not
+// there.
 template <cbor::path_expression path, class T, class... Index>
 bool fails(const bytes &item, const T &before, errc code, std::size_t place, Index... index)
 {
@@ -63,7 +66,8 @@ bool fails(const bytes &item, const T &before, errc code, std::size_t place, Ind
         read = before;
         std::optional<int> absent = 1;
         const auto beside_another = at_path<path, "$.absent">(item, read, absent);
-        is_refused = is_refused && beside_another.ec == code && beside_another.offset == place && read == T{} && !absent;
+        is_refused = is_refused && beside_another.ec == code && beside_another.offset == place &&
+                     read == T{} && !absent;
     }
     return is_refused;
 }
@@ -75,7 +79,8 @@ template <cbor::path_expression path> constexpr cbor::decode_result walk(const b
     return at_path<path>(item, [&got](const std::string &text) { got.push_back(text); });
 }
 // At every cut the calls before the end of the bytes gave the first of the texts.
-template <cbor::path_expression path> constexpr bool selects(const bytes &item, const texts &expected, std::size_t place = 0)
+template <cbor::path_expression path>
+constexpr bool selects(const bytes &item, const texts &expected, std::size_t place = 0)
 {
     texts got;
     const auto r = walk<path>(item, got);
@@ -83,7 +88,8 @@ template <cbor::path_expression path> constexpr bool selects(const bytes &item, 
         return false;
     for (std::size_t count = 1; count < item.size(); ++count) {
         const auto of_the_cut = walk<path>(the_first(count, item), got);
-        if (of_the_cut ? got != expected : of_the_cut.ec != errc::unexpected_end || !std::ranges::starts_with(expected, got))
+        if (of_the_cut ? got != expected
+                       : of_the_cut.ec != errc::unexpected_end || !std::ranges::starts_with(expected, got))
             return false;
     }
     return true;
@@ -97,12 +103,14 @@ struct numbers_by_name {
     std::tuple<int, int> a;
 };
 
-}
+} // namespace
 
 TEST_CASE("a path gives the item that it names")
 {
-    // The examples of RFC 8949, Appendix A, that nest arrays and maps. Each head and each number here has one byte.
-    const bytes arrays = encoded(std::tuple<int, std::pair<int, int>, std::pair<int, int>>{1, {2, 3}, {4, 5}});
+    // The examples of RFC 8949, Appendix A, that nest arrays and maps. Each head and each number here has one
+    // byte.
+    const bytes arrays =
+        encoded(std::tuple<int, std::pair<int, int>, std::pair<int, int>>{1, {2, 3}, {4, 5}});
     CHECK(gives<"$[0]">(arrays, 1, 1));
     CHECK(gives<"$[2][0]">(arrays, 4, 6));
     CHECK(gives<"$[-1][-1]">(arrays, 5, 7));
@@ -116,7 +124,8 @@ TEST_CASE("a path gives the item that it names")
     CHECK(gives<"$[ 1 ][\"d\"]">(maps, std::string{"e"}, 10));
 
     // An integer in brackets is a key of a map too, and a text of the same digits is another key.
-    const bytes integers = encoded(map_of_numbers{{0, "zero"}, {1, "one"}, {-1, "minus one"}, {-70000, "far"}});
+    const bytes integers =
+        encoded(map_of_numbers{{0, "zero"}, {1, "one"}, {-1, "minus one"}, {-70000, "far"}});
     CHECK(gives<"$[-70000]">(integers, std::string{"far"}, 1 + 5));
     CHECK(gives<"$[-1]">(integers, std::string{"minus one"}, 10 + 1));
     CHECK(gives<"$[0]">(integers, std::string{"zero"}, 21 + 1));
@@ -132,10 +141,11 @@ TEST_CASE("a path gives the item that it names")
     const bytes behind_tags = encoded(tagged{{{{"a", "b"}, {"c", "d"}}}});
     CHECK(gives<"$.c">(behind_tags, std::string{"d"}, behind_tags.size() - 2));
     using nested = std::vector<std::vector<std::map<std::string, std::vector<std::uint16_t>>>>;
-    const bytes behind_a_deep_item =
-        encoded(std::tuple<nested, tagged, std::string>{{{{{"a", {1, 2}}, {"b", {}}}, {}}, {{{"c", {65535}}}}}, {}, "last"});
+    const bytes behind_a_deep_item = encoded(std::tuple<nested, tagged, std::string>{
+        {{{{"a", {1, 2}}, {"b", {}}}, {}}, {{{"c", {65535}}}}}, {}, "last"});
     CHECK(gives<"$[2]">(behind_a_deep_item, std::string{"last"}, behind_a_deep_item.size() - 5));
-    const bytes with_an_array_as_key = encoded(std::map<std::tuple<int, int>, std::string>{{{1, 2}, "under an array"}});
+    const bytes with_an_array_as_key =
+        encoded(std::map<std::tuple<int, int>, std::string>{{{1, 2}, "under an array"}});
     CHECK(fails<"$.a">(with_an_array_as_key, std::string{"before"}, errc::path_not_found, 0));
     CHECK(fails<"$[1]">(with_an_array_as_key, std::string{"before"}, errc::path_not_found, 0));
 
@@ -156,15 +166,17 @@ TEST_CASE("a pair of braces takes its index from an argument of the call")
     CHECK(gives<"$[0][{}]">(rows, std::string{"c"}, 6, std::size_t{2}));
     CHECK(gives<"$[{}][{}]">(rows, std::string{"e"}, 12, -1, -1));
     CHECK(gives<"$[{}][{}]">(rows, std::string{"d"}, 10, -1, -2));
-    for (const std::int64_t outside : {std::int64_t{3}, std::int64_t{-4}, std::numeric_limits<std::int64_t>::min()})
+    for (const std::int64_t outside :
+         {std::int64_t{3}, std::int64_t{-4}, std::numeric_limits<std::int64_t>::min()})
         CHECK(fails<"$[0][{}]">(rows, std::string{"before"}, errc::path_not_found, 1, outside));
-    CHECK(fails<"$[{}]">(rows, texts{"before"}, errc::path_not_found, 0, std::numeric_limits<std::uint64_t>::max()));
+    CHECK(fails<"$[{}]">(rows, texts{"before"}, errc::path_not_found, 0,
+                         std::numeric_limits<std::uint64_t>::max()));
 }
 
 TEST_CASE("a wildcard and a slice select the elements that RFC 9535 states")
 {
-    // Section 2.3.4.3, Table 9, and the rules of section 2.3.4.2: a negative bound counts from the end, a bound outside of
-    // the array is its nearest bound, and a step of 0 selects nothing.
+    // Section 2.3.4.3, Table 9, and the rules of section 2.3.4.2: a negative bound counts from the end, a
+    // bound outside of the array is its nearest bound, and a step of 0 selects nothing.
     const bytes letters = encoded(texts{"a", "b", "c", "d", "e", "f", "g"});
     CHECK(selects<"$[1:3]">(letters, {"b", "c"}));
     CHECK(selects<"$[5:]">(letters, {"f", "g"}));
@@ -181,7 +193,8 @@ TEST_CASE("a wildcard and a slice select the elements that RFC 9535 states")
     CHECK(selects<"$[9:]">(letters, {}));
     CHECK(selects<"$[*]">(encoded(texts{}), {}));
 
-    // Section 2.3.2.3, Table 6: $.a[*] gives 5 and 3. This library selects no members of a map, so $[*] is an error.
+    // Section 2.3.2.3, Table 6: $.a[*] gives 5 and 3. This library selects no members of a map, so $[*] is an
+    // error.
     const bytes table_6 = encoded(numbers_by_name{{{"j", 1}, {"k", 2}}, {5, 3}});
     std::vector<int> numbers;
     const auto add = [&](int number) { numbers.push_back(number); };
@@ -212,16 +225,20 @@ TEST_CASE("a walk nests selectors and passes an element that does not hold the i
     CHECK(walk<"$[9][*]">(rows, got).ec == errc::path_not_found);
 
     using map_of_maps = std::map<std::string, map_of_texts>;
-    CHECK(selects<"$[*].b">(encoded(std::vector<map_of_texts>{{{"a", "1"}, {"b", "first"}}, {{"a", "2"}}, {{"b", "third"}, {"c", "3"}}}),
+    CHECK(selects<"$[*].b">(encoded(std::vector<map_of_texts>{
+                                {{"a", "1"}, {"b", "first"}}, {{"a", "2"}}, {{"b", "third"}, {"c", "3"}}}),
                             {"first", "third"}));
-    CHECK(selects<"$[*].b.c">(encoded(std::vector<map_of_maps>{{{"a", {{"c", "x"}}}, {"b", {{"c", "first"}, {"d", "y"}}}},
-                                                               {{"b", {{"d", "no c"}}}, {"z", {{"c", "another map"}}}},
-                                                               {{"b", {{"c", "third"}}}}}),
-                              {"first", "third"}));
+    CHECK(selects<"$[*].b.c">(
+        encoded(std::vector<map_of_maps>{{{"a", {{"c", "x"}}}, {"b", {{"c", "first"}, {"d", "y"}}}},
+                                         {{"b", {{"d", "no c"}}}, {"z", {{"c", "another map"}}}},
+                                         {{"b", {{"c", "third"}}}}}),
+        {"first", "third"}));
     using nested = std::vector<std::vector<texts>>;
-    CHECK(selects<"$[1:2]">(encoded(std::tuple<nested, std::string, nested>{{{{"x", "y"}, {}}, {{"z"}}}, "the item", {{{"behind"}}}}),
+    CHECK(selects<"$[1:2]">(encoded(std::tuple<nested, std::string, nested>{
+                                {{{"x", "y"}, {}}, {{"z"}}}, "the item", {{{"behind"}}}}),
                             {"the item"}));
-    CHECK(selects<"$[*]">(encoded(cbor::tagged_item<cbor::tagged_item<texts, 70000>, 1234>{{{"a", "b"}}}), {"a", "b"}));
+    CHECK(selects<"$[*]">(encoded(cbor::tagged_item<cbor::tagged_item<texts, 70000>, 1234>{{{"a", "b"}}}),
+                          {"a", "b"}));
     // A map with one key two times: the name takes the first one, and the walk passes the second one.
     bytes twice = encoded(std::vector<map_of_texts>{{{"a", "x"}, {"b", "y"}}, {{"a", "z"}}});
     twice = ways::changed(twice, 2 + 4, encoded(std::string{"a"}));
@@ -230,7 +247,8 @@ TEST_CASE("a walk nests selectors and passes an element that does not hold the i
 
 TEST_CASE("an error and an exception end a walk after the calls before them")
 {
-    const bytes mixed = encoded(std::tuple<texts, texts, std::vector<texts>, texts>{{"a"}, {"b"}, {{"no text"}}, {"d"}});
+    const bytes mixed =
+        encoded(std::tuple<texts, texts, std::vector<texts>, texts>{{"a"}, {"b"}, {{"no text"}}, {"d"}});
     texts got;
     const auto r = walk<"$[*][0]">(mixed, got);
     CHECK(r.ec == errc::incorrect_type);
@@ -303,12 +321,14 @@ template <class Check> void for_every_changed_bit_and_every_cut(const bytes &who
     }
 }
 
-// Several paths in one call give what one call for each path gives. The first error ends the reads and empties each value.
+// Several paths in one call give what one call for each path gives. The first error ends the reads and
+// empties each value.
 template <class... T> struct values_of {
     template <cbor::path_expression... paths> static void are_the_values_of_single_paths(const bytes &item)
     {
         std::tuple<T...> several, single;
-        const auto of_several = std::apply([&](T &...value) { return at_path<paths...>(item, value...); }, several);
+        const auto of_several =
+            std::apply([&](T &...value) { return at_path<paths...>(item, value...); }, several);
         const auto of_single = std::apply(
             [&](T &...value) {
                 std::optional<cbor::decode_result> first, error;
@@ -336,12 +356,11 @@ using fields_of_a_post = std::tuple<std::string, std::string, std::optional<std:
 cbor::decode_result walk_the_posts(const bytes &item, std::vector<fields_of_a_post> &calls)
 {
     return at_path<"$.posts[*]", "$.text", "$.user.name", "$.lang", "$.likes">(
-        item, [&](const std::string &text, std::string_view name, const std::optional<std::string> &lang, std::uint32_t likes) {
-            calls.emplace_back(text, name, lang, likes);
-        });
+        item, [&](const std::string &text, std::string_view name, const std::optional<std::string> &lang,
+                  std::uint32_t likes) { calls.emplace_back(text, name, lang, likes); });
 }
 
-}
+} // namespace
 
 TEST_CASE("several paths in one call give what each path gives alone")
 {
@@ -350,17 +369,19 @@ TEST_CASE("several paths in one call give what each path gives alone")
     std::int32_t count = 0;
     std::uint64_t id = 0;
     std::optional<std::string> nothing = "before", lang;
-    CHECK(at_path<"$.title", "$.id", "$.posts[0].user.counts.b", "$['posts'][-1]['user']['name']", "$.nothing", "$.posts[0].lang">(
-        item, title, id, count, name, nothing, lang));
+    CHECK(at_path<"$.title", "$.id", "$.posts[0].user.counts.b", "$['posts'][-1]['user']['name']",
+                  "$.nothing", "$.posts[0].lang">(item, title, id, count, name, nothing, lang));
     CHECK(std::tuple{title, id, count, name, nothing, lang} ==
-          std::tuple{std::string{"a title"}, 505874924095815700ULL, 70000, std::string{"Cy"}, std::optional<std::string>{},
-                     std::optional<std::string>{"en"}});
+          std::tuple{std::string{"a title"}, 505874924095815700ULL, 70000, std::string{"Cy"},
+                     std::optional<std::string>{}, std::optional<std::string>{"en"}});
     using text = std::string;
     using maybe = std::optional<std::string>;
     const auto check = [](const bytes &changed) {
         values_of<text, text, std::uint32_t, text, std::int32_t, text, text, maybe, maybe, std::uint64_t>::
-            are_the_values_of_single_paths<"$.title", "$.posts[1].text", "$.posts[1].likes", "$.posts[-1].text", "$.posts[0].user.counts.b",
-                                           "$.by_number[1]", "$.by_number[-3]", "$.posts[1].lang", "$.posts[9].text", "$.id">(changed);
+            are_the_values_of_single_paths<"$.title", "$.posts[1].text", "$.posts[1].likes",
+                                           "$.posts[-1].text", "$.posts[0].user.counts.b", "$.by_number[1]",
+                                           "$.by_number[-3]", "$.posts[1].lang", "$.posts[9].text", "$.id">(
+                changed);
     };
     check(item);
     for_every_changed_bit_and_every_cut(item, check);
@@ -369,15 +390,17 @@ TEST_CASE("several paths in one call give what each path gives alone")
     values_of<text, maybe>::are_the_values_of_single_paths<"$.title", "$.posts.name">(item);
     values_of<maybe, text>::are_the_values_of_single_paths<"$.nothing", "$.title">(item);
     // One changed bit makes the two keys equal. The path takes the first of them.
-    for_every_changed_bit_and_every_cut(encoded(map_of_texts{{"a", "x"}, {"c", "y"}}), [](const bytes &changed) {
-        values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.c">(changed);
-    });
+    for_every_changed_bit_and_every_cut(
+        encoded(map_of_texts{{"a", "x"}, {"c", "y"}}), [](const bytes &changed) {
+            values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.c">(changed);
+        });
     // The input ends inside a key that is passed, inside an element that is passed and behind a count.
     const bytes with_a_byte_string = encoded(std::map<bytes, std::uint8_t>{{bytes(6), std::uint8_t{1}}});
     const bytes hundred = encoded(texts(100, "x"));
     for (std::size_t size = 1; size < hundred.size(); ++size) {
         if (size < with_a_byte_string.size())
-            values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.b">(the_first(size, with_a_byte_string));
+            values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.b">(
+                the_first(size, with_a_byte_string));
         values_of<text, text>::are_the_values_of_single_paths<"$[50]", "$[1]">(the_first(size, hundred));
         values_of<text, maybe>::are_the_values_of_single_paths<"$[1]", "$[200]">(the_first(size, hundred));
     }
@@ -388,7 +411,8 @@ TEST_CASE("several paths in one call give what each path gives alone")
     CHECK(gives<"$[2]">(three, text{"zzz"}, 6));
     static_assert([] {
         text a, b;
-        return ways::is_a_success(at_path<"$[1]", "$[0]">(encoded(texts{"x", "y"}), a, b)) && a == "y" && b == "x";
+        return ways::is_a_success(at_path<"$[1]", "$[0]">(encoded(texts{"x", "y"}), a, b)) && a == "y" &&
+               b == "x";
     }());
 }
 
@@ -400,8 +424,8 @@ TEST_CASE("a call with many paths and a call with views")
     std::array<std::uint32_t, 16> read{};
     const bytes letters = encoded(written);
     const auto reads = [&]<std::size_t... I>(std::index_sequence<I...>) {
-        return at_path<"$.a", "$.b", "$.c", "$.d", "$.e", "$.f", "$.g", "$.h", "$.i", "$.j", "$.k", "$.l", "$.m", "$.n", "$.o", "$.p">(
-            letters, read[I]...);
+        return at_path<"$.a", "$.b", "$.c", "$.d", "$.e", "$.f", "$.g", "$.h", "$.i", "$.j", "$.k", "$.l",
+                       "$.m", "$.n", "$.o", "$.p">(letters, read[I]...);
     };
     REQUIRE(reads(std::make_index_sequence<16>{}));
     for (std::uint32_t i = 0; i < 16; ++i)
@@ -424,11 +448,12 @@ TEST_CASE("a call with many paths and a call with views")
     CHECK(points_into_the_item(title));
     CHECK(points_into_the_item(*text));
     std::string all;
-    REQUIRE(at_path<"$.posts[*]", "$.text", "$.user.name">(view, [&](std::string_view of_the_post, std::string_view name) {
-        CHECK(points_into_the_item(of_the_post));
-        CHECK(points_into_the_item(name));
-        all.append(of_the_post).append(name);
-    }));
+    REQUIRE(at_path<"$.posts[*]", "$.text", "$.user.name">(
+        view, [&](std::string_view of_the_post, std::string_view name) {
+            CHECK(points_into_the_item(of_the_post));
+            CHECK(points_into_the_item(name));
+            all.append(of_the_post).append(name);
+        }));
     CHECK(all == "firstAnnsecondBobthirdCy");
     REQUIRE(at_path<"$.posts[*].text">(view, [&](std::string_view of_the_post) {
         CHECK(points_into_the_item(of_the_post));
@@ -437,7 +462,8 @@ TEST_CASE("a call with many paths and a call with views")
     CHECK(all == "firstAnnsecondBobthirdCyfirstsecondthird");
 }
 
-// The first path selects the items, and the function gets the items that the further paths name inside each of them.
+// The first path selects the items, and the function gets the items that the further paths name inside each
+// of them.
 TEST_CASE("a walk with several paths gives the fields of each selected item")
 {
     const bytes item = a_feed();
@@ -446,29 +472,35 @@ TEST_CASE("a walk with several paths gives the fields of each selected item")
     const auto whole = walk_the_posts(item, calls);
     CHECK(whole);
     CHECK(whole.offset == walk<"$.posts[*].text">(item, got).offset);
-    CHECK(calls == std::vector<fields_of_a_post>{{"first", "Ann", "en", 10}, {"second", "Bob", std::nullopt, 20}, {"third", "Cy", "ja", 30}});
+    CHECK(calls == std::vector<fields_of_a_post>{{"first", "Ann", "en", 10},
+                                                 {"second", "Bob", std::nullopt, 20},
+                                                 {"third", "Cy", "ja", 30}});
 
     got.clear();
-    const bytes two_feeds = encoded(std::tuple<int, feed>{1, {"", {{"a", {}, {}, 1}, {"b", {}, {}, 2}, {"c", {}, {}, 3}}, {}, 0}});
+    const bytes two_feeds = encoded(
+        std::tuple<int, feed>{1, {"", {{"a", {}, {}, 1}, {"b", {}, {}, 2}, {"c", {}, {}, 3}}, {}, 0}});
     CHECK(at_path<"$[{}].posts[1:]", "$.text", "$.likes">(
-        two_feeds, [&](const std::string &text, std::uint32_t likes) { got.push_back(text + std::to_string(likes)); }, 1));
+        two_feeds,
+        [&](const std::string &text, std::uint32_t likes) { got.push_back(text + std::to_string(likes)); },
+        1));
     CHECK(got == texts{"b2", "c3"});
 
     // The second post has no language, and a number is no text.
     got.clear();
-    const auto missing =
-        at_path<"$.posts[*]", "$.text", "$.lang">(item, [&](const std::string &text, const std::string &) { got.push_back(text); });
+    const auto missing = at_path<"$.posts[*]", "$.text", "$.lang">(
+        item, [&](const std::string &text, const std::string &) { got.push_back(text); });
     std::string alone;
     CHECK(missing.ec == errc::path_not_found);
     CHECK(missing.offset == at_path<"$.posts[1].lang">(item, alone).offset);
     CHECK(got == texts{"first"});
-    const auto of_another_type =
-        at_path<"$.posts[*]", "$.text", "$.likes">(item, [&](const std::string &text, const std::string &) { got.push_back(text); });
+    const auto of_another_type = at_path<"$.posts[*]", "$.text", "$.likes">(
+        item, [&](const std::string &text, const std::string &) { got.push_back(text); });
     CHECK(of_another_type.ec == errc::incorrect_type);
     CHECK(of_another_type.offset == at_path<"$.posts[0].likes">(item, alone).offset);
     CHECK(got.size() == 1);
 
-    // The declaration says that the function gets the fields of an item that is whole, so each path alone gives them too.
+    // The declaration says that the function gets the fields of an item that is whole, so each path alone
+    // gives them too.
     for_every_changed_bit_and_every_cut(item, [](const bytes &changed) {
         std::vector<fields_of_a_post> of_the_changed;
         if (changed.size() < 100)

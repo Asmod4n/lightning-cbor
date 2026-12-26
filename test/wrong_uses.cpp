@@ -1,5 +1,6 @@
-// A call that the library does not declare for its arguments is no valid expression. Each wrong form stands here beside the
-// form that is allowed. A use that a static_assert refuses stops the compiler, so it has a file in test/does_not_compile.
+// A call that the library does not declare for its arguments is no valid expression. Each wrong form stands
+// here beside the form that is allowed. A use that a static_assert refuses stops the compiler, so it has a
+// file in test/does_not_compile.
 #include "ways.hpp"
 
 #include <chrono>
@@ -43,7 +44,7 @@ template <class T> struct with {
     T member;
 };
 
-}
+} // namespace
 CBOR_DEFINE_TYPE(engine, 2501);
 CBOR_DEFINE_TYPE(named, 2502);
 CBOR_DEFINE_TYPE(row, 2503);
@@ -60,12 +61,14 @@ concept structs_takes = requires(bytes &item, T &value) {
     cbor::structs::decode(item, value);
 };
 template <class T>
-concept structs_takes_a_half = requires(bytes &item, const T &value) { cbor::structs::encode(item, value); } ||
-                               requires(const bytes &item, T &value) { cbor::structs::decode(item, value); };
+concept structs_takes_a_half = requires(bytes &item, const T &value) {
+    cbor::structs::encode(item, value);
+} || requires(const bytes &item, T &value) { cbor::structs::decode(item, value); };
 template <class T>
-concept schema_takes_a_half = requires(bytes &item, const with<T> &value) { cbor::schema::encode(item, value); } ||
-                              requires(const bytes &item, with<T> &value) { cbor::schema::decode(item, value); } ||
-                              requires(const bytes &item, with<T> &value) { cbor::schema::unverified_decode(item, value); };
+concept schema_takes_a_half =
+    requires(bytes &item, const with<T> &value) { cbor::schema::encode(item, value); } ||
+    requires(const bytes &item, with<T> &value) { cbor::schema::decode(item, value); } ||
+    requires(const bytes &item, with<T> &value) { cbor::schema::unverified_decode(item, value); };
 template <class T> constexpr bool is_refused = !structs_takes_a_half<T> && !schema_takes_a_half<T>;
 
 using no_item = const std::uint32_t *;
@@ -75,21 +78,28 @@ using narrow_duration = std::chrono::duration<std::int32_t, std::milli>;
 using ignored = std::remove_cvref_t<decltype(std::ignore)>;
 
 static_assert(structs_takes<std::uint8_t> && structs_takes<char32_t> && structs_takes<over_a_byte>);
-static_assert(is_refused<std::byte> && is_refused<char> && is_refused<over_a_character> && is_refused<with_no_fixed_type>);
+static_assert(is_refused<std::byte> && is_refused<char> && is_refused<over_a_character> &&
+              is_refused<with_no_fixed_type>);
 static_assert(structs_takes<std::vector<std::uint32_t>> && is_refused<std::vector<no_item>>);
 static_assert(structs_takes<std::array<std::uint32_t, 2>> && is_refused<std::array<no_item, 2>>);
-static_assert(structs_takes<std::set<std::uint32_t>> && is_refused<std::set<no_item>> && is_refused<std::set<double>>);
+static_assert(structs_takes<std::set<std::uint32_t>> && is_refused<std::set<no_item>> &&
+              is_refused<std::set<double>>);
 static_assert(!structs_takes_a_half<std::set<bool>>);
-static_assert(structs_takes<std::map<std::uint64_t, std::uint32_t>> && is_refused<std::map<std::string, no_item>>);
+static_assert(structs_takes<std::map<std::uint64_t, std::uint32_t>> &&
+              is_refused<std::map<std::string, no_item>>);
 static_assert(is_refused<std::map<double, std::uint32_t>>);
 static_assert(structs_takes<std::tuple<bool, std::uint32_t>> && is_refused<std::tuple<bool, no_item>>);
-static_assert(is_refused<std::tuple<const std::uint32_t, bool>> && is_refused<std::tuple<const std::uint32_t &, bool>>);
+static_assert(is_refused<std::tuple<const std::uint32_t, bool>> &&
+              is_refused<std::tuple<const std::uint32_t &, bool>>);
 static_assert(!structs_takes_a_half<std::tuple<std::uint32_t, ignored>>);
 static_assert(structs_takes<std::optional<std::uint8_t>> && is_refused<std::optional<no_item>>);
-static_assert(is_refused<std::optional<std::nullptr_t>> && is_refused<std::optional<std::optional<std::uint8_t>>>);
-static_assert(structs_takes<std::deque<std::uint8_t>> && is_refused<std::deque<bool>> && is_refused<std::vector<bool>>);
+static_assert(is_refused<std::optional<std::nullptr_t>> &&
+              is_refused<std::optional<std::optional<std::uint8_t>>>);
+static_assert(structs_takes<std::deque<std::uint8_t>> && is_refused<std::deque<bool>> &&
+              is_refused<std::vector<bool>>);
 static_assert(structs_takes<std::chrono::milliseconds> && is_refused<narrow_duration>);
-static_assert(structs_takes<std::chrono::sys_time<std::chrono::milliseconds>> && is_refused<minutes> && is_refused<steady>);
+static_assert(structs_takes<std::chrono::sys_time<std::chrono::milliseconds>> && is_refused<minutes> &&
+              is_refused<steady>);
 static_assert(is_refused<std::span<const std::byte, 4>>);
 #if defined(__SIZEOF_INT128__)
 __extension__ typedef unsigned __int128 unsigned_128;
@@ -103,36 +113,48 @@ static_assert(makes_a_bignum<> && !makes_a_bignum<cbor::unsigned_bignum>);
 static_assert(schema_takes_a_half<std::uint32_t> && !schema_takes_a_half<char32_t>);
 static_assert(schema_takes_a_half<std::nullptr_t> && !schema_takes_a_half<cbor::undefined_t>);
 static_assert(!schema_takes_a_half<std::tuple<std::uint8_t, cbor::undefined_t>>);
-static_assert(!schema_takes_a_half<std::vector<cbor::undefined_t>> && !schema_takes_a_half<std::optional<cbor::undefined_t>>);
-static_assert(!schema_takes_a_half<std::variant<cbor::undefined_t, std::uint8_t>> && !schema_takes_a_half<cbor::simple_value>);
+static_assert(!schema_takes_a_half<std::vector<cbor::undefined_t>> &&
+              !schema_takes_a_half<std::optional<cbor::undefined_t>>);
+static_assert(!schema_takes_a_half<std::variant<cbor::undefined_t, std::uint8_t>> &&
+              !schema_takes_a_half<cbor::simple_value>);
 static_assert(schema_takes_a_half<std::vector<std::byte>> && !schema_takes_a_half<std::list<std::byte>>);
 template <class T>
 concept schema_writes = requires(bytes &item, const with<T> &value) { cbor::schema::encode(item, value); };
 static_assert(schema_writes<std::span<const double>> && !schema_writes<std::span<double>>);
 
 template <class Destination>
-concept is_a_destination = requires(Destination &&to) { cbor::structs::encode(std::forward<Destination>(to), std::uint32_t{1}); };
-static_assert(is_a_destination<std::array<std::byte, 9> &> && is_a_destination<std::array<char, 9> &> && is_a_destination<bytes &>);
-static_assert(!is_a_destination<const std::array<std::byte, 9> &> && !is_a_destination<std::array<std::byte, 9>>);
-static_assert(!is_a_destination<bytes> && !is_a_destination<std::string &> && !is_a_destination<std::deque<std::byte> &>);
+concept is_a_destination =
+    requires(Destination &&to) { cbor::structs::encode(std::forward<Destination>(to), std::uint32_t{1}); };
+static_assert(is_a_destination<std::array<std::byte, 9> &> && is_a_destination<std::array<char, 9> &> &&
+              is_a_destination<bytes &>);
+static_assert(!is_a_destination<const std::array<std::byte, 9> &> &&
+              !is_a_destination<std::array<std::byte, 9>>);
+static_assert(!is_a_destination<bytes> && !is_a_destination<std::string &> &&
+              !is_a_destination<std::deque<std::byte> &>);
 
-// A view points into the bytes, so no way of reading takes the bytes as a temporary where the value holds one.
+// A view points into the bytes, so no way of reading takes the bytes as a temporary where the value holds
+// one.
 template <class V, class Bytes>
-concept structs_reads = requires(Bytes &&item, V &value) { cbor::structs::decode(std::forward<Bytes>(item), value); };
+concept structs_reads =
+    requires(Bytes &&item, V &value) { cbor::structs::decode(std::forward<Bytes>(item), value); };
 template <class V, class Bytes>
-concept a_path_reads = requires(Bytes &&item, V &value) { cbor::structs::at_path<"$[0]">(std::forward<Bytes>(item), value); };
+concept a_path_reads =
+    requires(Bytes &&item, V &value) { cbor::structs::at_path<"$[0]">(std::forward<Bytes>(item), value); };
 template <class V, class Bytes>
 concept several_paths_read = requires(Bytes &&item, bool &first, V &value) {
     cbor::structs::at_path<"$.id", "$.text">(std::forward<Bytes>(item), first, value);
 };
 template <class V, class Bytes>
-concept a_walk_reads = requires(Bytes &&item, void (*each)(V)) { cbor::structs::at_path<"$[*]">(std::forward<Bytes>(item), each); };
+concept a_walk_reads = requires(Bytes &&item, void (*each)(V)) {
+    cbor::structs::at_path<"$[*]">(std::forward<Bytes>(item), each);
+};
 template <class V, class Bytes>
 concept fields_read = requires(Bytes &&item, void (*each)(V, bool)) {
     cbor::structs::at_path<"$[*]", "$.a", "$.b">(std::forward<Bytes>(item), each);
 };
 template <class V, class Bytes>
-concept schema_reads = requires(Bytes &&item, with<V> &value) { cbor::schema::decode(std::forward<Bytes>(item), value); };
+concept schema_reads =
+    requires(Bytes &&item, with<V> &value) { cbor::schema::decode(std::forward<Bytes>(item), value); };
 template <class V, class Bytes>
 concept schema_reads_unverified = requires(Bytes &&item, with<V> &value) {
     cbor::schema::unverified_decode(std::forward<Bytes>(item), value);
@@ -149,20 +171,26 @@ template <class V, class Bytes>
 concept a_walk_of_schema_reads = requires(Bytes &&item, void (*each)(V)) {
     cbor::schema::at_path<"$.names[*]", row>(std::forward<Bytes>(item), each);
 };
-template <class V, class Bytes> constexpr int ways_of_structs = structs_reads<V, Bytes> + a_path_reads<V, Bytes> + several_paths_read<V, Bytes>;
 template <class V, class Bytes>
-constexpr int ways_of_schema = schema_reads<V, Bytes> + schema_reads_unverified<V, Bytes> + a_path_of_schema_reads<V, Bytes> +
-                               an_unverified_path_reads<V, Bytes>;
-template <class Bytes> constexpr int walks = a_walk_reads<std::string_view, Bytes> + fields_read<std::string_view, Bytes> +
-                                             a_walk_of_schema_reads<std::string_view, Bytes>;
+constexpr int ways_of_structs =
+    structs_reads<V, Bytes> + a_path_reads<V, Bytes> + several_paths_read<V, Bytes>;
+template <class V, class Bytes>
+constexpr int ways_of_schema = schema_reads<V, Bytes> + schema_reads_unverified<V, Bytes> +
+                               a_path_of_schema_reads<V, Bytes> + an_unverified_path_reads<V, Bytes>;
+template <class Bytes>
+constexpr int walks = a_walk_reads<std::string_view, Bytes> + fields_read<std::string_view, Bytes> +
+                      a_walk_of_schema_reads<std::string_view, Bytes>;
 template <class V> constexpr bool only_from_bytes_that_live_on()
 {
-    return ways_of_structs<V, const bytes &> == 3 && ways_of_schema<V, const bytes &> == 4 && ways_of_structs<V, bytes> == 0 &&
-           ways_of_schema<V, bytes> == 0 && ways_of_structs<V, const bytes> == 0 && ways_of_schema<V, const bytes> == 0 &&
-           ways_of_structs<V, std::span<const std::byte>> == 3 && ways_of_schema<V, std::span<const std::byte>> == 4;
+    return ways_of_structs<V, const bytes &> == 3 && ways_of_schema<V, const bytes &> == 4 &&
+           ways_of_structs<V, bytes> == 0 && ways_of_schema<V, bytes> == 0 &&
+           ways_of_structs<V, const bytes> == 0 && ways_of_schema<V, const bytes> == 0 &&
+           ways_of_structs<V, std::span<const std::byte>> == 3 &&
+           ways_of_schema<V, std::span<const std::byte>> == 4;
 }
 static_assert(ways_of_structs<std::string, bytes> == 3 && ways_of_schema<std::string, bytes> == 4);
-static_assert(only_from_bytes_that_live_on<std::string_view>() && only_from_bytes_that_live_on<std::span<const std::byte>>());
+static_assert(only_from_bytes_that_live_on<std::string_view>() &&
+              only_from_bytes_that_live_on<std::span<const std::byte>>());
 static_assert(only_from_bytes_that_live_on<named>() && only_from_bytes_that_live_on<std::vector<named>>());
 static_assert(only_from_bytes_that_live_on<std::optional<std::string_view>>());
 static_assert(only_from_bytes_that_live_on<std::variant<std::uint8_t, std::string_view>>());
@@ -206,12 +234,15 @@ concept is_a_walk = requires(const bytes &item, Function &each) {
 };
 using takes_a_number = void (*)(std::uint32_t);
 static_assert(is_a_path<"$"> && is_a_path<"$.a.b[0]['c']"> && is_a_path<"$[9007199254740991]">);
-static_assert(!is_a_path<".a"> && !is_a_path<"$a"> && !is_a_path<"$.a."> && !is_a_path<"$..a"> && !is_a_path<"$[?@.a]">);
-static_assert(!is_a_path<"$[0,1]"> && !is_a_path<"$["> && !is_a_path<"$[1"> && !is_a_path<"$['a"> && !is_a_path<"$['a\\'b']">);
+static_assert(!is_a_path<".a"> && !is_a_path<"$a"> && !is_a_path<"$.a."> && !is_a_path<"$..a"> &&
+              !is_a_path<"$[?@.a]">);
+static_assert(!is_a_path<"$[0,1]"> && !is_a_path<"$["> && !is_a_path<"$[1"> && !is_a_path<"$['a"> &&
+              !is_a_path<"$['a\\'b']">);
 static_assert(!is_a_path<"$[9007199254740992]"> && !is_a_path<"$[01]"> && !is_a_path<"$[{0}]", int>);
 static_assert(is_a_walk<"$[1:5:2]", takes_a_number> && !is_a_walk<"$[5:1:-2]", takes_a_number>);
 // A path with a selector takes a function whose parameter has one type, and each other path takes a value.
-static_assert(is_a_walk<"$.a[*].b", takes_a_number> && !is_a_walk<"$.a[0].b", takes_a_number> && !is_a_path<"$.a[*].b">);
+static_assert(is_a_walk<"$.a[*].b", takes_a_number> && !is_a_walk<"$.a[0].b", takes_a_number> &&
+              !is_a_path<"$.a[*].b">);
 constexpr auto generic = [](auto) {};
 static_assert(!is_a_walk<"$[*]", decltype(generic)>);
 // There is one index for each pair of braces, and it is an integer.
@@ -220,46 +251,60 @@ static_assert(!is_a_path<"$[{}]"> && !is_a_path<"$[{}]", int, int> && !is_a_path
 static_assert(!is_a_path<"$[{}]", bool> && !is_a_path<"$[{}]", char> && !is_a_path<"$[{}]", double>);
 
 template <class... Values>
-concept two_paths_take = requires(const bytes &item, Values &...values) { cbor::structs::at_path<"$.a", "$.b">(item, values...); };
+concept two_paths_take =
+    requires(const bytes &item, Values &...values) { cbor::structs::at_path<"$.a", "$.b">(item, values...); };
 static_assert(two_paths_take<int, std::string> && !two_paths_take<int>);
 template <class Function>
-concept two_fields_go_into = requires(const bytes &item, Function &each) { cbor::structs::at_path<"$[*]", "$.a", "$.b">(item, each); };
+concept two_fields_go_into =
+    requires(const bytes &item, Function &each) { cbor::structs::at_path<"$[*]", "$.a", "$.b">(item, each); };
 static_assert(two_fields_go_into<void (*)(const std::string &, int)> && !two_fields_go_into<void (*)(int)>);
-static_assert(!two_fields_go_into<void (*)(std::string &, int)> && !two_fields_go_into<decltype([](const auto &, auto) {})>);
+static_assert(!two_fields_go_into<void (*)(std::string &, int)> &&
+              !two_fields_go_into<decltype([](const auto &, auto) {})>);
 
 template <text path, class V>
 concept schema_path_reads = requires(const bytes &item, V &value) {
     cbor::schema::at_path<cbor::path_expression{path.characters}, row>(item, value);
 };
-static_assert(schema_path_reads<"$.numbers[*]", takes_a_number> && !schema_path_reads<"$.numbers[*]", std::uint32_t>);
-static_assert(!schema_path_reads<"$.numbers[*]", void (*)(const std::string &)> && !schema_path_reads<"$.motor[*]", takes_a_number>);
+static_assert(schema_path_reads<"$.numbers[*]", takes_a_number> &&
+              !schema_path_reads<"$.numbers[*]", std::uint32_t>);
+static_assert(!schema_path_reads<"$.numbers[*]", void (*)(const std::string &)> &&
+              !schema_path_reads<"$.motor[*]", takes_a_number>);
 
 // Only a member of a fixed size at a fixed place is replaced, by a value of its own type.
 template <text path, class V, class Bytes = bytes &>
 concept replaces = requires(Bytes &&item, const V &value) {
-    cbor::schema::replace_at_path<cbor::path_expression{path.characters}, row>(std::forward<Bytes>(item), value);
+    cbor::schema::replace_at_path<cbor::path_expression{path.characters}, row>(std::forward<Bytes>(item),
+                                                                               value);
 };
 static_assert(replaces<"$.two[0].cc", std::uint32_t> && !replaces<"$.two[0].cc", int>);
-static_assert(!replaces<"$.two[0].cc", std::uint32_t, const bytes &> && !replaces<"$.names", std::vector<std::string>>);
+static_assert(!replaces<"$.two[0].cc", std::uint32_t, const bytes &> &&
+              !replaces<"$.names", std::vector<std::string>>);
 static_assert(!replaces<"$.engines[0].cc", std::uint32_t> && !replaces<"$.chain[0].cc", std::uint32_t>);
 static_assert(replaces<"$.three", std::array<std::uint16_t, 3>> && !replaces<"$.three[1]", std::uint16_t>);
 static_assert(replaces<"$.key", std::array<std::byte, 8>> && !replaces<"$.key", std::array<std::byte, 9>>);
 static_assert(replaces<"$.lap", std::chrono::milliseconds> && !replaces<"$.lap", std::chrono::nanoseconds>);
 
-// A tag of the user is a number that no type of the standard library has and that the registry does not forbid.
+// A tag of the user is a number that no type of the standard library has and that the registry does not
+// forbid.
 template <auto tag>
 concept takes_the_tag = requires { typename cbor::tagged_item<std::uint32_t, tag>; };
 template <auto... tags> constexpr bool all_are_taken = (takes_the_tag<tags> && ...);
 template <auto... tags> constexpr bool none_is_taken = (!takes_the_tag<tags> && ...);
 static_assert(all_are_taken<63, 88, 1703, 3700, std::uint64_t{3700}, 65536, cbor::optional_tag{3700}>);
-static_assert(none_is_taken<-3, true, cbor::untagged, 0, 1, 2, 3, 24, 28, 29, 64, 76, 87, 100, 258, 1001, 1002, 1004, 21334, 55799,
-                            65535, 4294967295U, 18446744073709551615U, cbor::optional_tag{1}>);
-static_assert(std::same_as<cbor::tagged_item<std::string, 3600>, cbor::tagged_item<std::string, std::int16_t{3600}>>);
+static_assert(
+    none_is_taken<-3, true, cbor::untagged, 0, 1, 2, 3, 24, 28, 29, 64, 76, 87, 100, 258, 1001, 1002, 1004,
+                  21334, 55799, 65535, 4294967295U, 18446744073709551615U, cbor::optional_tag{1}>);
+static_assert(
+    std::same_as<cbor::tagged_item<std::string, 3600>, cbor::tagged_item<std::string, std::int16_t{3600}>>);
 
 template <std::uint8_t number>
-concept is_a_simple_value = requires { typename std::integral_constant<std::uint8_t, cbor::simple_value{number}.number()>; };
-static_assert(is_a_simple_value<0> && is_a_simple_value<19> && is_a_simple_value<32> && is_a_simple_value<255>);
-static_assert(!is_a_simple_value<20> && !is_a_simple_value<23> && !is_a_simple_value<24> && !is_a_simple_value<31>);
-static_assert(std::is_constructible_v<cbor::simple_value, std::uint8_t> && !std::is_constructible_v<cbor::simple_value, int>);
+concept is_a_simple_value =
+    requires { typename std::integral_constant<std::uint8_t, cbor::simple_value{number}.number()>; };
+static_assert(is_a_simple_value<0> && is_a_simple_value<19> && is_a_simple_value<32> &&
+              is_a_simple_value<255>);
+static_assert(!is_a_simple_value<20> && !is_a_simple_value<23> && !is_a_simple_value<24> &&
+              !is_a_simple_value<31>);
+static_assert(std::is_constructible_v<cbor::simple_value, std::uint8_t> &&
+              !std::is_constructible_v<cbor::simple_value, int>);
 
-}
+} // namespace

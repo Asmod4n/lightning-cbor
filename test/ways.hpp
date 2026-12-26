@@ -1,5 +1,5 @@
-// One input goes through every way of the public API that takes its type. A table of a test file calls one of these
-// functions for each row. The message of a failure names the row and the way.
+// One input goes through every way of the public API that takes its type. A table of a test file calls one of
+// these functions for each row. The message of a failure names the row and the way.
 #ifndef TEST_WAYS_HPP
 #define TEST_WAYS_HPP
 
@@ -72,8 +72,8 @@ constexpr bytes the_first(std::size_t count, const bytes &whole)
     return bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(count));
 }
 
-// The item in the middle of an array of three, so that a path passes a number to reach it and passes the item to
-// reach the last number.
+// The item in the middle of an array of three, so that a path passes a number to reach it and passes the item
+// to reach the last number.
 inline constexpr std::size_t place_of_the_second_item = 2;
 constexpr bytes between_two_numbers(const bytes &item)
 {
@@ -152,8 +152,8 @@ template <class T> constexpr outcome fault_of_structs(const T &value, const T &b
     return {};
 }
 
-// cbor::schema takes a struct with a tag. These two hold the item of a row. In the second one the item has a size
-// that depends on its value, and an item of such a size stands behind it.
+// cbor::schema takes a struct with a tag. These two hold the item of a row. In the second one the item has a
+// size that depends on its value, and an item of such a size stands behind it.
 template <class T> struct holds {
     std::uint8_t before;
     T item;
@@ -166,7 +166,7 @@ template <class T> struct holds_before_a_text {
     std::uint8_t after;
 };
 
-}
+} // namespace ways
 template <class T> struct cbor::describe_members<ways::holds<T>> {
     static constexpr std::uint64_t tag{2001};
 };
@@ -183,7 +183,8 @@ concept schema_takes = requires(bytes &item, holds<T> &value) {
 };
 
 template <class T>
-concept schema_replaces = requires(bytes &item, const T &value) { cbor::schema::replace_at_path<"$.item", holds<T>>(item, value); };
+concept schema_replaces =
+    requires(bytes &item, const T &value) { cbor::schema::replace_at_path<"$.item", holds<T>>(item, value); };
 
 template <class T> constexpr auto in_a_struct(const T &value)
 {
@@ -193,10 +194,11 @@ template <class T> constexpr auto in_a_struct(const T &value)
         return holds_before_a_text<T>{1, value, "text", 3};
 }
 
-// The place of the item in the struct: the head of tag 2001 has three bytes, the head of the array has one and the
-// number before the item has two. The number behind the item and a table of two offsets of five bytes each stand
-// before an item whose size depends on its value.
-template <class T> inline constexpr std::size_t place_in_the_struct = 3 + 1 + 2 + (schema_replaces<T> ? 0 : 2 + 2 * 5);
+// The place of the item in the struct: the head of tag 2001 has three bytes, the head of the array has one
+// and the number before the item has two. The number behind the item and a table of two offsets of five bytes
+// each stand before an item whose size depends on its value.
+template <class T>
+inline constexpr std::size_t place_in_the_struct = 3 + 1 + 2 + (schema_replaces<T> ? 0 : 2 + 2 * 5);
 
 template <class T> constexpr outcome fault_of_schema(const T &value, const T &before)
 {
@@ -215,7 +217,8 @@ template <class T> constexpr outcome fault_of_schema(const T &value, const T &be
 
     root whole = in_a_struct(before);
     const auto the_whole_is_read = [&](const cbor::decode_result &r) {
-        bool is_equal = r && r.offset == item.size() && whole.before == 1 && whole.after == 3 && are_equal(whole.item, value);
+        bool is_equal = r && r.offset == item.size() && whole.before == 1 && whole.after == 3 &&
+                        are_equal(whole.item, value);
         if constexpr (!schema_replaces<T>)
             is_equal = is_equal && whole.text == "text";
         return is_equal;
@@ -245,7 +248,8 @@ template <class T> constexpr outcome fault_of_schema(const T &value, const T &be
         if (!is_a_size_to_try(count, item.size()))
             continue;
         const auto is_the_end = [&](const cbor::decode_result &r) {
-            return !r && r.ec == errc::unexpected_end && whole.before == 0 && whole.after == 0 && are_equal(whole.item, T{});
+            return !r && r.ec == errc::unexpected_end && whole.before == 0 && whole.after == 0 &&
+                   are_equal(whole.item, T{});
         };
         const bytes cut = the_first(count, item);
         whole = holder;
@@ -278,12 +282,13 @@ inline void no_way_failed(const outcome &found, const std::source_location &row)
     CHECK(way == "");
 }
 
-// The three functions of a table. Each one gives the bytes of cbor::structs, and the caller compares them with the
-// bytes of a specification where there are some. `before` is what the destination holds at first.
+// The three functions of a table. Each one gives the bytes of cbor::structs, and the caller compares them
+// with the bytes of a specification where there are some. `before` is what the destination holds at first.
 //
 // A type that has every way: its size in cbor::schema is fixed.
 template <class T>
-bytes every_way(const T &value, const std::type_identity_t<T> &before = {}, std::source_location row = std::source_location::current())
+bytes every_way(const T &value, const std::type_identity_t<T> &before = {},
+                std::source_location row = std::source_location::current())
 {
     static_assert(schema_replaces<T>);
     no_way_failed(fault_of_structs(value, before), row);
@@ -323,7 +328,8 @@ template <class T> constexpr bool holds_at_compile_time(const T &value)
 
 // Bytes that no value of T has. Each way of reading gives the code and the place, and empties the value.
 template <class T>
-void structs_refuse(const bytes &item, errc code, std::size_t place, const std::type_identity_t<T> &before = {},
+void structs_refuse(const bytes &item, errc code, std::size_t place,
+                    const std::type_identity_t<T> &before = {},
                     std::source_location row = std::source_location::current())
 {
     INFO("the row at line ", row.line(), " in ", std::string{row.function_name()});
@@ -348,12 +354,15 @@ template <class T> constexpr bytes schema_message(const T &value)
     return encoded_by_schema(in_a_struct(value));
 }
 
-// The item of cbor::schema alone: each head has the width of its type, so it is longer than the item of cbor::structs.
+// The item of cbor::schema alone: each head has the width of its type, so it is longer than the item of
+// cbor::structs.
 template <class T> constexpr bytes schema_item(const T &value)
 {
     const bytes message = schema_message(value);
-    const std::size_t behind = schema_replaces<T> ? 2 : 1 + sizeof(std::uint32_t) + std::string_view{"text"}.size();
-    return bytes(message.begin() + place_in_the_struct<T>, message.end() - static_cast<std::ptrdiff_t>(behind));
+    const std::size_t behind =
+        schema_replaces<T> ? 2 : 1 + sizeof(std::uint32_t) + std::string_view{"text"}.size();
+    return bytes(message.begin() + place_in_the_struct<T>,
+                 message.end() - static_cast<std::ptrdiff_t>(behind));
 }
 
 // The bytes of `part` in the place of as many bytes of `whole`.
@@ -363,8 +372,9 @@ constexpr bytes changed(bytes whole, std::size_t place, const bytes &part)
     return whole;
 }
 
-// A message that no value of T has. The two checked reads give the code and the place, and empty the value. The two
-// unverified reads give `of_unverified`; errc{} says that they take the message, as their declarations say.
+// A message that no value of T has. The two checked reads give the code and the place, and empty the value.
+// The two unverified reads give `of_unverified`; errc{} says that they take the message, as their
+// declarations say.
 template <class T>
 void schema_refuses(const bytes &message, errc code, std::size_t place, errc of_unverified = errc{},
                     std::source_location row = std::source_location::current())
@@ -387,7 +397,9 @@ void schema_refuses(const bytes &message, errc code, std::size_t place, errc of_
 }
 
 // Bytes that a peer writes in another way than this library, and that still give the value.
-template <class T> void structs_read(const bytes &item, const T &value, std::source_location row = std::source_location::current())
+template <class T>
+void structs_read(const bytes &item, const T &value,
+                  std::source_location row = std::source_location::current())
 {
     INFO("the row at line ", row.line(), " in ", std::string{row.function_name()});
     T read{};
@@ -402,6 +414,6 @@ template <class T> void structs_read(const bytes &item, const T &value, std::sou
     CHECK(are_equal(by_path, value));
 }
 
-}
+} // namespace ways
 
 #endif

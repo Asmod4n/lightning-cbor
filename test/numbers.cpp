@@ -1,5 +1,5 @@
-// Integers, floating-point numbers, simple values, enumerations and bignums. A row is a value and the size or the
-// bytes that RFC 8949 gives for it, or an item and the error of the type that cannot hold it.
+// Integers, floating-point numbers, simple values, enumerations and bignums. A row is a value and the size or
+// the bytes that RFC 8949 gives for it, or an item and the error of the type that cannot hold it.
 #include "ways.hpp"
 
 #include <bit>
@@ -29,15 +29,21 @@ using ways::structs_refuse;
 template <class T> constexpr T least = std::numeric_limits<T>::lowest();
 template <class T> constexpr T greatest = std::numeric_limits<T>::max();
 
-// The compiler runs every way for the bounds of each type, so none has an overflow or a read outside of the bytes.
-template <class... Ts> constexpr bool the_bounds_hold_at_compile_time =
-    ((holds_at_compile_time(least<Ts>) && holds_at_compile_time(Ts{0}) && holds_at_compile_time(greatest<Ts>)) && ...);
+// The compiler runs every way for the bounds of each type, so none has an overflow or a read outside of the
+// bytes.
+template <class... Ts>
+constexpr bool the_bounds_hold_at_compile_time =
+    ((holds_at_compile_time(least<Ts>) && holds_at_compile_time(Ts{0}) &&
+      holds_at_compile_time(greatest<Ts>)) &&
+     ...);
 static_assert(the_bounds_hold_at_compile_time<std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t>);
 static_assert(the_bounds_hold_at_compile_time<std::int8_t, std::int16_t, std::int32_t, std::int64_t>);
 static_assert(the_bounds_hold_at_compile_time<float, double>);
-static_assert(holds_at_compile_time(true) && holds_at_compile_time(nullptr) && holds_at_compile_time(cbor::undefined));
+static_assert(holds_at_compile_time(true) && holds_at_compile_time(nullptr) &&
+              holds_at_compile_time(cbor::undefined));
 
-// The number goes into each type that holds it, with the size that its argument has. Each other type refuses it.
+// The number goes into each type that holds it, with the size that its argument has. Each other type refuses
+// it.
 template <class T, class N> void one_type(N number, std::size_t size)
 {
     if (std::in_range<T>(number)) {
@@ -52,21 +58,36 @@ template <class T, class N> void one_type(N number, std::size_t size)
 }
 template <class N> void each_type(N number, std::size_t size)
 {
-    one_type<std::uint8_t>(number, size), one_type<std::uint16_t>(number, size), one_type<std::uint32_t>(number, size);
-    one_type<std::uint64_t>(number, size), one_type<std::int8_t>(number, size), one_type<std::int16_t>(number, size);
+    one_type<std::uint8_t>(number, size), one_type<std::uint16_t>(number, size),
+        one_type<std::uint32_t>(number, size);
+    one_type<std::uint64_t>(number, size), one_type<std::int8_t>(number, size),
+        one_type<std::int16_t>(number, size);
     one_type<std::int32_t>(number, size), one_type<std::int64_t>(number, size);
 }
 
-}
+} // namespace
 
-// RFC 8949, section 3: the argument of a head takes 0, 1, 2, 4 or 8 bytes behind the initial byte. The rows stand on
-// the two sides of each border of an argument and of each C++ type.
+// RFC 8949, section 3: the argument of a head takes 0, 1, 2, 4 or 8 bytes behind the initial byte. The rows
+// stand on the two sides of each border of an argument and of each C++ type.
 TEST_CASE("an integer has the shortest argument, and a type that does not hold it refuses it")
 {
-    const std::pair<std::uint64_t, std::size_t> rows[]{
-        {0, 1},          {23, 1},         {24, 2},         {127, 2},        {128, 2},       {255, 2},
-        {256, 3},        {32767, 3},      {32768, 3},      {65535, 3},      {65536, 5},     {2147483647, 5},
-        {2147483648, 5}, {4294967295, 5}, {4294967296, 9}, {greatest<std::int64_t>, 9},     {greatest<std::uint64_t>, 9}};
+    const std::pair<std::uint64_t, std::size_t> rows[]{{0, 1},
+                                                       {23, 1},
+                                                       {24, 2},
+                                                       {127, 2},
+                                                       {128, 2},
+                                                       {255, 2},
+                                                       {256, 3},
+                                                       {32767, 3},
+                                                       {32768, 3},
+                                                       {65535, 3},
+                                                       {65536, 5},
+                                                       {2147483647, 5},
+                                                       {2147483648, 5},
+                                                       {4294967295, 5},
+                                                       {4294967296, 9},
+                                                       {greatest<std::int64_t>, 9},
+                                                       {greatest<std::uint64_t>, 9}};
     for (const auto &[number, size] : rows) {
         CAPTURE(number);
         each_type(number, size);
@@ -76,7 +97,8 @@ TEST_CASE("an integer has the shortest argument, and a type that does not hold i
     }
 }
 
-// cbor::schema reads a number in the width of its type. Its message is the message of another type of that width.
+// cbor::schema reads a number in the width of its type. Its message is the message of another type of that
+// width.
 TEST_CASE("cbor::schema refuses a number of another type and one that the type does not hold")
 {
     const std::size_t place = ways::place_in_the_struct<std::uint8_t>;
@@ -91,8 +113,9 @@ TEST_CASE("cbor::schema refuses a number of another type and one that the type d
     schema_refuses<std::nullptr_t>(schema_message(true), errc::incorrect_type, place);
 }
 
-// RFC 8949, section 4.1: a floating-point number has the shortest encoding that preserves its value. The number of
-// each pattern of half precision comes from the C library (Appendix D), not from the library under test.
+// RFC 8949, section 4.1: a floating-point number has the shortest encoding that preserves its value. The
+// number of each pattern of half precision comes from the C library (Appendix D), not from the library under
+// test.
 TEST_CASE("every number of half precision is written in three bytes and read from them")
 {
     const unsigned exponents = 32;
@@ -104,7 +127,8 @@ TEST_CASE("every number of half precision is written in three bytes and read fro
         for (unsigned significand = 0; significand < significands; ++significand) {
             const unsigned one_before = exponent == 0 ? 0 : significands;
             const int shift = exponent == 0 ? 0 : static_cast<int>(exponent) - 1;
-            const double number = std::ldexp(static_cast<double>(one_before + significand), exponent_of_a_subnormal + shift);
+            const double number =
+                std::ldexp(static_cast<double>(one_before + significand), exponent_of_a_subnormal + shift);
             for (const double value : {number, -number}) {
                 const bytes item = encoded(value);
                 double read = 0;
@@ -112,7 +136,8 @@ TEST_CASE("every number of half precision is written in three bytes and read fro
                 const bool comes_back = ways::is_a_success(cbor::structs::decode(item, read)) &&
                                         ways::is_a_success(cbor::structs::decode(item, narrow));
                 wrong += !comes_back || item.size() != size_of_a_half || !ways::are_equal(read, value) ||
-                         !ways::are_equal(narrow, static_cast<float>(value)) || encoded(static_cast<float>(value)) != item;
+                         !ways::are_equal(narrow, static_cast<float>(value)) ||
+                         encoded(static_cast<float>(value)) != item;
             }
         }
     CHECK(wrong == 0);
@@ -132,22 +157,45 @@ TEST_CASE("a floating-point number has the shortest width that holds it, and a f
     const std::size_t single = 5;
     const std::size_t twice = 9;
     const std::pair<double, std::size_t> rows[]{
-        // 65504 is the greatest half, and 65520 is the first number that rounds to infinity in half precision.
-        {65504.0, half}, {65520.0, single}, {-0.0, half}, {0.1, twice}, {double{0.1F}, single},
+        // 65504 is the greatest half, and 65520 is the first number that rounds to infinity in half
+        // precision.
+        {65504.0, half},
+        {65520.0, single},
+        {-0.0, half},
+        {0.1, twice},
+        {double{0.1F}, single},
         // 2^-24 is the least half and 2^-14 the least one that is not subnormal. 2^-149 is the least float.
-        {std::ldexp(1.0, -24), half}, {std::ldexp(1.0, -25), single}, {std::ldexp(3.0, -25), single},
-        {std::ldexp(1.0, -14), half}, {std::ldexp(1.0, -14) + std::ldexp(1.0, -25), single},
-        {std::ldexp(1.0, -126), single}, {std::ldexp(1.0, -127), single}, {std::ldexp(1.0, -149), single},
-        {std::ldexp(1.0, -150), twice}, {std::ldexp(3.0, -150), twice}, {std::ldexp(1.0, -1074), twice},
-        {1.0 + std::ldexp(1.0, -10), half}, {1.0 + std::ldexp(1.0, -11), single}, {1.0 + std::ldexp(1.0, -23), single},
-        {1.0 + std::ldexp(1.0, -24), twice}, {greatest_float, single}, {-greatest_float, single},
-        {std::nextafter(greatest_float, infinity), twice}, {std::nextafter(-greatest_float, -infinity), twice},
-        {infinity, half}, {-infinity, half}, {greatest<double>, twice},
+        {std::ldexp(1.0, -24), half},
+        {std::ldexp(1.0, -25), single},
+        {std::ldexp(3.0, -25), single},
+        {std::ldexp(1.0, -14), half},
+        {std::ldexp(1.0, -14) + std::ldexp(1.0, -25), single},
+        {std::ldexp(1.0, -126), single},
+        {std::ldexp(1.0, -127), single},
+        {std::ldexp(1.0, -149), single},
+        {std::ldexp(1.0, -150), twice},
+        {std::ldexp(3.0, -150), twice},
+        {std::ldexp(1.0, -1074), twice},
+        {1.0 + std::ldexp(1.0, -10), half},
+        {1.0 + std::ldexp(1.0, -11), single},
+        {1.0 + std::ldexp(1.0, -23), single},
+        {1.0 + std::ldexp(1.0, -24), twice},
+        {greatest_float, single},
+        {-greatest_float, single},
+        {std::nextafter(greatest_float, infinity), twice},
+        {std::nextafter(-greatest_float, -infinity), twice},
+        {infinity, half},
+        {-infinity, half},
+        {greatest<double>, twice},
         // A NaN keeps its sign and its payload, so it is short only where the bits that go are zero.
-        {std::bit_cast<double>(quiet_nan), half}, {std::bit_cast<double>(quiet_nan | sign), half},
-        {std::bit_cast<double>(quiet_nan | bit_of_a_half), half}, {std::bit_cast<double>(quiet_nan | bit_of_a_half >> 1), single},
-        {std::bit_cast<double>(quiet_nan | bit_of_a_single), single}, {std::bit_cast<double>(quiet_nan | bit_of_a_single >> 1), twice},
-        {std::bit_cast<double>(quiet_nan | 1), twice}, {std::bit_cast<double>(signalling_nan | sign), half}};
+        {std::bit_cast<double>(quiet_nan), half},
+        {std::bit_cast<double>(quiet_nan | sign), half},
+        {std::bit_cast<double>(quiet_nan | bit_of_a_half), half},
+        {std::bit_cast<double>(quiet_nan | bit_of_a_half >> 1), single},
+        {std::bit_cast<double>(quiet_nan | bit_of_a_single), single},
+        {std::bit_cast<double>(quiet_nan | bit_of_a_single >> 1), twice},
+        {std::bit_cast<double>(quiet_nan | 1), twice},
+        {std::bit_cast<double>(signalling_nan | sign), half}};
     for (const auto &[number, size] : rows) {
         CAPTURE(number);
         CHECK(every_way(number, 7).size() == size);
@@ -183,7 +231,7 @@ bytes item_of_major_type_7(unsigned number)
     return {static_cast<std::byte>(initial | one_byte_follows), static_cast<std::byte>(number)};
 }
 
-}
+} // namespace
 
 TEST_CASE("cbor::simple_value takes the unassigned numbers of RFC 8949 Table 4 and no other one")
 {
@@ -198,7 +246,8 @@ TEST_CASE("cbor::simple_value takes the unassigned numbers of RFC 8949 Table 4 a
         } else {
             CHECK_THROWS_AS(cbor::simple_value{as_a_byte}, std::invalid_argument);
             // The numbers from 24 to 31 in two bytes are not well-formed (section 3.3).
-            structs_refuse<cbor::simple_value>(item, number < 24 ? errc::incorrect_type : errc::not_well_formed, 0);
+            structs_refuse<cbor::simple_value>(item,
+                                               number < 24 ? errc::incorrect_type : errc::not_well_formed, 0);
         }
     }
 }
@@ -210,9 +259,10 @@ enum class small : std::uint8_t { zero, last = 255 };
 enum class wide : std::int64_t { least = std::numeric_limits<std::int64_t>::min(), minus = -1 };
 enum unscoped : std::int16_t { low = -300 };
 
-}
+} // namespace
 
-// The declarations say that an enumeration is the item of its underlying type and takes every value of that type.
+// The declarations say that an enumeration is the item of its underlying type and takes every value of that
+// type.
 TEST_CASE("an enumeration is the number of its underlying type")
 {
     CHECK(every_way(small::last) == encoded(std::uint8_t{255}));
@@ -238,12 +288,13 @@ constexpr signed_128 least_signed = static_cast<signed_128>(two_to_the_127);
 static_assert(holds_at_compile_time(greatest_unsigned) && holds_at_compile_time(two_to_the_64 - 1));
 static_assert(holds_at_compile_time(least_signed) && holds_at_compile_time(~least_signed));
 
-// RFC 8949, section 3.4.3: tag 2 or 3 and a byte string that holds the number in network byte order. The initial
-// byte of the tag comes from a bignum that the library wrote.
+// RFC 8949, section 3.4.3: tag 2 or 3 and a byte string that holds the number in network byte order. The
+// initial byte of the tag comes from a bignum that the library wrote.
 bytes bignum_item(bool is_negative, const bytes &content)
 {
-    return ways::joined(ways::the_first(1, encoded(is_negative ? least_signed : static_cast<signed_128>(two_to_the_64))),
-                        encoded(content));
+    return ways::joined(
+        ways::the_first(1, encoded(is_negative ? least_signed : static_cast<signed_128>(two_to_the_64))),
+        encoded(content));
 }
 
 // The value of the bignum, or the reason why there is none, for one item and for each cut of it.
@@ -270,7 +321,7 @@ struct ledger {
     bool operator==(const ledger &) const = default;
 };
 
-}
+} // namespace
 
 TEST_CASE("an integer of 128 bits is a basic integer where it fits 64 bits, and a bignum above")
 {
@@ -302,11 +353,13 @@ TEST_CASE("an integer of 128 bits is a basic integer where it fits 64 bits, and 
     structs_refuse<unsigned_128>(bignum_item(true, all_ones), errc::incorrect_type, 0, 7);
     structs_refuse<unsigned_128>(encoded(std::int8_t{-5}), errc::incorrect_type, 0, 7);
     // The content of the tag must be a byte string.
-    const bytes text_behind_the_tag = ways::joined(ways::the_first(1, encoded(two_to_the_64)), encoded(std::string{"12"}));
+    const bytes text_behind_the_tag =
+        ways::joined(ways::the_first(1, encoded(two_to_the_64)), encoded(std::string{"12"}));
     structs_refuse<unsigned_128>(text_behind_the_tag, errc::incorrect_type, 1, 7);
 }
 
-TEST_CASE("a cbor::bignum holds an integer of 128 bits where the number fits, and the bytes and the sign above")
+TEST_CASE(
+    "a cbor::bignum holds an integer of 128 bits where the number fits, and the bytes and the sign above")
 {
     using cbor::negative_bignum, cbor::unsigned_bignum;
     a_bignum_reads(encoded(std::uint8_t{5}), unsigned_bignum{5});
@@ -316,7 +369,8 @@ TEST_CASE("a cbor::bignum holds an integer of 128 bits where the number fits, an
     a_bignum_reads(encoded(two_to_the_127), unsigned_bignum{two_to_the_127});
     a_bignum_reads(bignum_item(false, {}), unsigned_bignum{0});
     const bytes all_ones(16, std::byte{255});
-    a_bignum_reads(bignum_item(false, ways::joined(bytes{std::byte{0}}, all_ones)), unsigned_bignum{greatest_unsigned});
+    a_bignum_reads(bignum_item(false, ways::joined(bytes{std::byte{0}}, all_ones)),
+                   unsigned_bignum{greatest_unsigned});
 
     // The declaration says that a number that fits neither type gives its bytes and its sign.
     const auto its_bytes = [](const cbor::bignum &number) {
