@@ -417,6 +417,8 @@ TEST_CASE("a call with many paths and a call with views")
     std::string_view title;
     std::optional<std::string_view> text;
     REQUIRE(at_path<"$.title", "$.posts[1].text">(view, title, text));
+    CHECK(points_into_the_item(title));
+    REQUIRE(at_path<"$.title", "$.posts[1].text">(item, title, text));
     CHECK(title == "a title");
     CHECK(text == "second");
     CHECK(points_into_the_item(title));
