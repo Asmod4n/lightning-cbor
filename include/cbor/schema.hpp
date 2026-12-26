@@ -122,56 +122,10 @@ constexpr std::array<std::byte, N + M> concatenation_of(const std::array<std::by
 template <std::array Bytes> struct heads_on_the_wire {};
 struct days_of_a_date {};
 
-struct seconds_and_fraction {
-    std::int64_t seconds = 0;
-    std::int64_t fraction = 0;
-    constexpr auto operator<=>(const seconds_and_fraction &) const noexcept = default;
-};
-
-template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t units_of_a_second_of =
-    static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
-
-template <duration_of_rfc9581 D>
-inline constexpr std::int64_t greatest_fraction_of_a_second_of = D{std::chrono::seconds{1}}.count() - 1;
-
-template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_fraction_of(D since) noexcept
-{
-    constexpr std::chrono::seconds one_second{1};
-    D fraction = since % one_second;
-    if (fraction < D::zero())
-        fraction += one_second;
-    return {std::chrono::floor<std::chrono::seconds>(since).count(), fraction.count()};
-}
-
-template <duration_of_rfc9581 D>
-inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
-template <duration_of_rfc9581 D>
-inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
-
-template <duration_of_rfc9581 D>
-constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
-{
-    constexpr std::chrono::seconds one_second{1};
-    const D fraction{static_cast<typename D::rep>(parts.fraction)};
-    return parts.seconds >= 0 ? D{std::chrono::seconds{parts.seconds}} + fraction
-                              : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
-}
-
-template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
-    static_cast<std::uint64_t>(
-        std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
-                                  return ten_to_the(digits) < units_of_a_second_of<D>;
-                              }))) -
-    1;
-
 template <class D> struct seconds_and_fraction_of_rfc9581 {};
 template <duration_of_rfc9581 D>
-inline constexpr bool has_a_fraction_on_the_wire = !std::same_as<D, std::chrono::seconds>;
-template <duration_of_rfc9581 D>
 inline constexpr auto heads_before_the_seconds_of_rfc9581 =
-    concatenation_of(head_on_the_wire < major_type::map, has_a_fraction_on_the_wire<D> ? 2 : 1 >,
+    concatenation_of(head_on_the_wire<major_type::map, count_of_pairs_of_rfc9581<D>>,
                      head_on_the_wire<major_type::unsigned_integer, key_of_the_base_time>);
 template <duration_of_rfc9581 D>
 inline constexpr auto key_of_the_fraction_of_rfc9581 =
@@ -913,7 +867,7 @@ constexpr void store(std::span<std::byte, N> out, const T &value)
             if constexpr (has_a_fixed_size<type_of_member<I, T>>)
                 store<type_of_member<I, T>, At + offset_of_the_member<T, I>()>(out, member<I>(value));
         };
-        [&]<std::size_t... I>(std::index_sequence<I...>) {
+        [&]<std::size_t... I> CBOR_ALWAYS_INLINE(std::index_sequence<I...>) {
             (store_the_member(std::in_place_index<I>), ...);
         }(std::make_index_sequence<count_of_members<T>>{});
     }
@@ -1137,7 +1091,7 @@ CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(vector_of_signed_by
                                                              std::span<const std::byte, Size> memory) noexcept
 {
     using V = vector_of_signed_bytes<L>;
-    const auto take = [&]<std::size_t Window>(std::in_place_index_t<Window>) __attribute__((always_inline)) {
+    const auto take = [&]<std::size_t Window> CBOR_ALWAYS_INLINE(std::in_place_index_t<Window>) {
         if constexpr (the_piece_takes_a_byte_of_the_window<E, L, Piece, Window, Table>) {
             V window = vector_of_the_bytes<L>(memory.template subspan<Window * L, L>());
             if constexpr (Table == &tables_of_a_byte_shuffle::sign_from_which_byte_of_memory)
@@ -1150,7 +1104,7 @@ CBOR_ALWAYS_INLINE inline void take_the_bytes_of_the_windows(vector_of_signed_by
             });
         }
     };
-    [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
+    [&]<std::size_t... Window> CBOR_ALWAYS_INLINE(std::index_sequence<Window...>) {
         (take(std::in_place_index<Window>), ...);
     }(std::make_index_sequence<Size / L>{});
 }
@@ -1162,7 +1116,7 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(
 {
     using V = vector_of_signed_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
-    const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
+    const auto put = [&]<std::size_t Piece> CBOR_ALWAYS_INLINE(std::in_place_index_t<Piece>) {
         V piece = vector_of_a_table<L, Piece * L>(tables.frame);
         take_the_bytes_of_the_windows<E, L, Piece, &tables_of_a_byte_shuffle::from_which_byte_of_memory>(
             piece, memory);
@@ -1175,7 +1129,7 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_of_one_element(
         }
         copy_a_vector_to_the_bytes<L>(out.template subspan<Piece * L, L>(), piece);
     };
-    [&]<std::size_t... Piece>(std::index_sequence<Piece...>) __attribute__((always_inline)) {
+    [&]<std::size_t... Piece> CBOR_ALWAYS_INLINE(std::index_sequence<Piece...>) {
         (put(std::in_place_index<Piece>), ...);
     }(std::make_index_sequence<bytes_that_a_byte_shuffle_stores<E, L> / L>{});
 }
@@ -1220,13 +1174,12 @@ the_wire_has_the_layout_of(std::span<const std::byte, bytes_that_a_byte_shuffle_
     using V = vector_of_signed_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
     V differing(std::int8_t{0});
-    const auto compare =
-        [&]<std::size_t Window>(std::in_place_index_t<Window>) __attribute__((always_inline)) {
-            const V window = vector_of_the_bytes<L>(wire.template subspan<Window * L, L>());
-            differing |= (window & vector_of_a_table<L, Window * L>(tables.bits_that_every_value_has)) ^
-                         vector_of_a_table<L, Window * L>(tables.value_of_those_bits);
-        };
-    [&]<std::size_t... Window>(std::index_sequence<Window...>) __attribute__((always_inline)) {
+    const auto compare = [&]<std::size_t Window> CBOR_ALWAYS_INLINE(std::in_place_index_t<Window>) {
+        const V window = vector_of_the_bytes<L>(wire.template subspan<Window * L, L>());
+        differing |= (window & vector_of_a_table<L, Window * L>(tables.bits_that_every_value_has)) ^
+                     vector_of_a_table<L, Window * L>(tables.value_of_those_bits);
+    };
+    [&]<std::size_t... Window> CBOR_ALWAYS_INLINE(std::index_sequence<Window...>) {
         (compare(std::in_place_index<Window>), ...);
     }(std::make_index_sequence<bytes_that_a_byte_shuffle_stores<E, L> / L>{});
     return std::simd::none_of(differing != V(std::int8_t{0}));
@@ -1240,7 +1193,7 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(
     using V = vector_of_signed_bytes<L>;
     using U = vector_of_unsigned_bytes<L>;
     constexpr const tables_of_a_byte_shuffle &tables = tables_of_the_byte_shuffle_of<E>;
-    const auto put = [&]<std::size_t Piece>(std::in_place_index_t<Piece>) __attribute__((always_inline)) {
+    const auto put = [&]<std::size_t Piece> CBOR_ALWAYS_INLINE(std::in_place_index_t<Piece>) {
         V piece(std::int8_t{0});
         take_the_bytes_of_the_windows<E, L, Piece, &tables_of_a_byte_shuffle::from_which_byte_of_the_wire>(
             piece, wire);
@@ -1256,7 +1209,7 @@ CBOR_ALWAYS_INLINE inline void shuffle_the_bytes_into_one_element(
         }
         copy_a_vector_to_the_bytes<L>(memory.template subspan<Piece * L, L>(), piece);
     };
-    [&]<std::size_t... Piece>(std::index_sequence<Piece...>) __attribute__((always_inline)) {
+    [&]<std::size_t... Piece> CBOR_ALWAYS_INLINE(std::index_sequence<Piece...>) {
         (put(std::in_place_index<Piece>), ...);
     }(std::make_index_sequence<bytes_that_a_byte_shuffle_loads<E, L> / L>{});
 }

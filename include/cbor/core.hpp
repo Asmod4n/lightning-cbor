@@ -12,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -2024,6 +2025,55 @@ constexpr std::uint64_t ten_to_the(unsigned digits) noexcept
     return power;
 }
 
+struct seconds_and_fraction {
+    std::int64_t seconds = 0;
+    std::int64_t fraction = 0;
+    constexpr auto operator<=>(const seconds_and_fraction &) const noexcept = default;
+};
+
+template <duration_of_rfc9581 D>
+inline constexpr std::uint64_t units_of_a_second_of =
+    static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
+
+template <duration_of_rfc9581 D>
+inline constexpr std::int64_t greatest_fraction_of_a_second_of = D{std::chrono::seconds{1}}.count() - 1;
+
+template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_fraction_of(D since) noexcept
+{
+    constexpr std::chrono::seconds one_second{1};
+    D fraction = since % one_second;
+    if (fraction < D::zero())
+        fraction += one_second;
+    return {std::chrono::floor<std::chrono::seconds>(since).count(), fraction.count()};
+}
+
+template <duration_of_rfc9581 D>
+inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
+template <duration_of_rfc9581 D>
+inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
+
+template <duration_of_rfc9581 D>
+constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
+{
+    constexpr std::chrono::seconds one_second{1};
+    const D fraction{static_cast<typename D::rep>(parts.fraction)};
+    return parts.seconds >= 0 ? D{std::chrono::seconds{parts.seconds}} + fraction
+                              : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
+}
+
+template <duration_of_rfc9581 D>
+inline constexpr bool has_a_fraction_on_the_wire = !std::same_as<D, std::chrono::seconds>;
+template <duration_of_rfc9581 D>
+inline constexpr std::uint64_t count_of_pairs_of_rfc9581 = has_a_fraction_on_the_wire<D> ? 2 : 1;
+
+template <duration_of_rfc9581 D>
+inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
+    static_cast<std::uint64_t>(
+        std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
+                                  return ten_to_the(digits) < units_of_a_second_of<D>;
+                              }))) -
+    1;
+
 struct parts_of_an_extended_time {
     std::int64_t seconds = 0;
     std::uint64_t fraction = 0;
@@ -2130,17 +2180,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
 template <duration_of_rfc9581 D>
 constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &parts, D &value) noexcept
 {
-    using rep = typename D::rep;
-    constexpr std::chrono::seconds one_second{1};
-    constexpr auto units_of_a_second = static_cast<std::uint64_t>(D{one_second}.count());
-    constexpr std::int64_t least_seconds = std::chrono::floor<std::chrono::seconds>(D::min()).count();
-    constexpr std::int64_t greatest_seconds =
-        std::chrono::duration_cast<std::chrono::seconds>(D::max()).count();
-    constexpr D least_rest = D::min() % one_second;
-    constexpr std::int64_t least_fraction =
-        (least_rest < D::zero() ? least_rest + D{one_second} : least_rest).count();
-    constexpr std::int64_t greatest_fraction = (D::max() % one_second).count();
-
+    constexpr std::uint64_t units_of_a_second = units_of_a_second_of<D>;
     const std::uint64_t units_of_the_key = ten_to_the(parts.digits_of_the_fraction);
     const std::uint64_t carried_seconds = parts.fraction / units_of_the_key;
     const std::uint64_t rest = parts.fraction % units_of_the_key;
@@ -2158,13 +2198,10 @@ constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &part
     } else {
         units = rest * (units_of_a_second / units_of_the_key);
     }
-    const std::pair<std::int64_t, std::int64_t> found{seconds, static_cast<std::int64_t>(units)};
-    if (found < std::pair{least_seconds, least_fraction} ||
-        found > std::pair{greatest_seconds, greatest_fraction}) [[unlikely]]
+    const seconds_and_fraction found{seconds, static_cast<std::int64_t>(units)};
+    if (found < least_seconds_and_fraction_of<D> || found > greatest_seconds_and_fraction_of<D>) [[unlikely]]
         return false;
-    const D fraction{static_cast<rep>(units)};
-    value = seconds >= 0 ? D{std::chrono::seconds{seconds}} + fraction
-                         : D{std::chrono::seconds{seconds + 1}} + (fraction - D{one_second});
+    value = duration_of_seconds_and_fraction_in_range<D>(found);
     return true;
 }
 
@@ -3024,32 +3061,22 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
 template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
 {
     using D = typename duration_of_the_extended_type<T>::type;
-    constexpr std::chrono::seconds one_second{1};
-    constexpr auto units_of_a_second = static_cast<std::uint64_t>(D{one_second}.count());
     D since{};
     if constexpr (is_an_extended_time<T>)
         since = value.time_since_epoch();
     else
         since = value;
-    const bool has_a_fraction = units_of_a_second != 1;
+    const seconds_and_fraction parts = seconds_and_fraction_of(since);
     sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
-    sink.put_head(head_as_two_words(major_type::map, has_a_fraction ? 2U : 1U));
+    sink.put_head(head_as_two_words(major_type::map, count_of_pairs_of_rfc9581<D>));
     sink.put_head(head_as_two_words(major_type::unsigned_integer, key_of_the_base_time));
-    const std::int64_t seconds = std::chrono::floor<std::chrono::seconds>(since).count();
-    sink.put_head(head_as_two_words(seconds < 0 ? major_type::negative_integer : major_type::unsigned_integer,
-                                    static_cast<std::uint64_t>(seconds < 0 ? ~seconds : seconds)));
-    if constexpr (!std::same_as<D, std::chrono::seconds>) {
-        D fraction = since % one_second;
-        if (fraction < D::zero())
-            fraction += one_second;
-        constexpr unsigned digits = static_cast<unsigned>(std::ranges::distance(
-            std::views::iota(0U) |
-            std::views::take_while([](unsigned d) { return ten_to_the(d) < units_of_a_second; })));
-        sink.put_head(head_as_two_words(major_type::negative_integer, digits - 1));
+    append(sink, parts.seconds);
+    if constexpr (has_a_fraction_on_the_wire<D>) {
         sink.put_head(
-            head_as_two_words(major_type::unsigned_integer,
-                              std::clamp<std::uint64_t>(static_cast<std::uint64_t>(fraction.count()), 0,
-                                                        units_of_a_second - 1)));
+            head_as_two_words(major_type::negative_integer, argument_of_the_key_of_the_fraction_of<D>));
+        sink.put_head(head_as_two_words(major_type::unsigned_integer,
+                                        std::clamp<std::uint64_t>(static_cast<std::uint64_t>(parts.fraction),
+                                                                  0, units_of_a_second_of<D> - 1)));
     }
 }
 
