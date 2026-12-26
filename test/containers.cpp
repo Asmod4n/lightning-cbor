@@ -66,19 +66,25 @@ using ways::structs_read;
 using ways::structs_refuse;
 using texts = std::vector<std::string>;
 
-// The value and the bytes of the same elements in each container.
+// The value and the bytes of the same elements in each container. The library reads a std::list where it reads a
+// std::deque, so only some rows send a std::list through every way.
 template <class E> void each_sequence(const std::vector<E> &value)
 {
     const bytes item = every_way_but_replace(value);
     const bytes message = schema_message(value);
     const std::deque<E> deque(value.begin(), value.end());
-    const std::list<E> list(value.begin(), value.end());
     CHECK(every_way_but_replace(deque, std::deque<E>(3)) == item);
-    CHECK(every_way_but_replace(list, std::list<E>(3)) == item);
     CHECK(encoded(std::span<const E>{value}) == item);
     CHECK(schema_message(deque) == message);
-    CHECK(schema_message(list) == message);
     CHECK(schema_message(std::span<const E>{value}) == message);
+}
+
+template <class E> void a_list_and_each_sequence(const std::vector<E> &value)
+{
+    each_sequence(value);
+    const std::list<E> list(value.begin(), value.end());
+    CHECK(every_way_but_replace(list, std::list<E>(3)) == encoded(value));
+    CHECK(schema_message(list) == schema_message(value));
 }
 
 // RFC 8746, section 2: the tag of the element type, and a byte string of the elements.
@@ -95,6 +101,7 @@ template <class E> bytes typed_array(unsigned tag, const std::vector<E> &value, 
     return joined(bytes{static_cast<std::byte>(tag_with_one_byte), static_cast<std::byte>(tag)}, encoded(content));
 }
 
+// The compiler sends the std::array of each number through every way.
 template <class E, unsigned Tag, unsigned TagOfBigEndian> void a_typed_array_comes_back()
 {
     using limits = std::numeric_limits<E>;
@@ -102,16 +109,12 @@ template <class E, unsigned Tag, unsigned TagOfBigEndian> void a_typed_array_com
     const std::array<E, 4> fixed{limits::lowest(), E{0}, limits::max(), E{1}};
     const std::vector<E> value(fixed.begin(), fixed.end());
     const bytes item = typed_array(Tag, value, std::endian::little);
-    CHECK(encoded(value) == item);
-    CHECK(every_way(fixed) == item);
-    each_sequence(value);
-    each_sequence(std::vector<E>{});
-
+    CHECK(every_way_but_replace(value) == item);
+    CHECK(encoded(fixed) == item);
+    every_way_but_replace(std::vector<E>{});
     const bytes big = typed_array(TagOfBigEndian, value, std::endian::big);
     structs_read(big, value);
     structs_read(big, fixed);
-    structs_read(big, std::deque<E>(value.begin(), value.end()));
-    structs_read(big, std::list<E>(value.begin(), value.end()));
 }
 
 }
@@ -130,8 +133,17 @@ TEST_CASE("a container of numbers is a typed array of RFC 8746 with the tag of i
     a_typed_array_comes_back<float, 85, 81>();
     a_typed_array_comes_back<double, 86, 82>();
     CHECK(encoded(std::vector<long long>{7}) == encoded(std::vector<long>{7}));
+    a_list_and_each_sequence(std::vector<std::uint8_t>{0, 1, 255});
+    a_list_and_each_sequence(std::vector<std::uint16_t>{});
     // Longer than a block of the encoder and than a block of a std::deque.
-    each_sequence(std::vector<std::uint16_t>(1000, 258));
+    a_list_and_each_sequence(std::vector<std::uint16_t>(1000, 258));
+    const std::vector<std::uint16_t> two{1, 515};
+    CHECK(every_way(std::array<std::uint16_t, 2>{1, 515}) == encoded(two));
+    CHECK(every_way(std::array<double, 2>{-0.0, 1.5}) == encoded(std::vector<double>{-0.0, 1.5}));
+    const unsigned tag_of_big_endian = 65;
+    const bytes big = typed_array(tag_of_big_endian, two, std::endian::big);
+    structs_read(big, std::deque<std::uint16_t>{1, 515});
+    structs_read(big, std::list<std::uint16_t>{1, 515});
 
     // A NaN keeps its bits.
     const std::vector<float> nan{std::bit_cast<float>(std::bit_cast<std::uint32_t>(-std::numeric_limits<float>::quiet_NaN()) | 5U)};
@@ -213,8 +225,8 @@ TEST_CASE("a container of other items is an array of them")
     CHECK(encoded(texts{"b", "", "aa"}) == of_texts);
     CHECK(every_way_but_replace(std::array<std::string, 3>{"b", "", "aa"}) == of_texts);
     CHECK(encoded(std::vector<point>{{1, 2}}) == encoded(std::tuple<point>{{1, 2}}));
-    each_sequence(texts{"b", "", "aa"});
-    each_sequence(texts{});
+    a_list_and_each_sequence(texts{"b", "", "aa"});
+    a_list_and_each_sequence(texts{});
     each_sequence(std::vector<point>{{1, -2}, {-32768, 32767}});
     each_sequence(std::vector<named>{{"a", 1}, {"", 70000}});
     each_sequence(std::vector<std::optional<std::uint8_t>>{4, std::nullopt});

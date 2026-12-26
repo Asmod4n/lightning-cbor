@@ -16,7 +16,7 @@ root=${CBOR_BUILD_ROOT:-/home/user/lightning-cbor-build}/test
 image=${TEST_IMAGE:-compiler}
 stamp=$(python3 "$repo/.claude/hooks/key_of_the_tested_files.py")
 if [ $# -eq 0 ]; then
-	mapfile -t changed < <( (git -C "$repo" diff --name-only origin/dev -- test; git -C "$repo" ls-files -o --exclude-standard -- test) |
+	mapfile -t changed < <( (git -C "$repo" diff --name-only --diff-filter=d origin/dev -- test; git -C "$repo" ls-files -o --exclude-standard -- test) |
 		grep -E '\.cpp$' | grep -vx 'test/main.cpp' | sort -u)
 	set -- ${changed[@]+"${changed[@]}"}
 fi
