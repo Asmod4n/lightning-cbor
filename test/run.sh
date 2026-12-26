@@ -1,7 +1,8 @@
 #!/bin/bash
 # usage: test/run.sh [<test file>]...
 # Builds the named test files with ASan and UBSan at -O0 in podman and runs them, and nothing else. A test file is
-# test/<name>.cpp, test/does_not_compile/<name>.cpp, test/interop.cpp or test/u8string_with_no_utf8_check.cpp.
+# test/<specification>/<section>.cpp, test/library/<name>.cpp, test/does_not_compile/<name>.cpp, test/interop.cpp or
+# test/u8string_with_no_utf8_check.cpp.
 # With no argument it takes the test files that differ from origin/dev, in the commits and in the working tree.
 # TEST_BUILDS names the pairs of a compiler and a standard, "g++-16 26" when it is not set. CBOR_BUILD_ROOT names
 # the directory of the builds. TEST_IMAGE names the image. INTEROP_TEST=OFF leaves out the test against

@@ -1,36 +1,7 @@
-// Points in time, durations and dates: tag 1 of RFC 8949, tag 100 of RFC 8943 and the tags 1001 and 1002 of
-// RFC 9581. A row is a value and its bytes, or an item that a peer sends and what the type makes of it.
-#include "ways.hpp"
-
-#include <chrono>
-#include <cmath>
-#include <limits>
-#include <map>
-#include <optional>
-#include <stdexcept>
-#include <string>
-#include <variant>
+#include "times.hpp"
 
 namespace
 {
-
-using namespace std::chrono;
-using cbor::errc;
-using ways::bytes;
-using ways::changed;
-using ways::encoded;
-using ways::every_way;
-using ways::every_way_of_structs;
-using ways::holds_at_compile_time;
-using ways::joined;
-using ways::schema_message;
-using ways::schema_refuses;
-using ways::structs_read;
-using ways::structs_refuse;
-using int64_limits = std::numeric_limits<std::int64_t>;
-
-constexpr year_month_day first_day{year{1970} / month{1} / day{1}};
-constexpr sys_seconds seven{seconds{7}};
 
 // The compiler runs every way at both ends of a type, so no sum of seconds and a fraction has an overflow.
 template <class T>
@@ -40,84 +11,7 @@ static_assert(the_ends_hold_at_compile_time<sys_seconds> && the_ends_hold_at_com
 static_assert(the_ends_hold_at_compile_time<sys_time<milliseconds>> &&
               the_ends_hold_at_compile_time<nanoseconds>);
 
-// The tag head of T as the library writes it, and then an item of another type.
-bytes under_tag_1(const auto &content)
-{
-    return joined(ways::the_first(1, encoded(sys_seconds{})), encoded(content));
-}
-bytes under_tag_100(const auto &content)
-{
-    return joined(ways::the_first(2, encoded(first_day)), encoded(content));
-}
-
 } // namespace
-
-// RFC 8949, section 3.4.2: the content of tag 1 is an integer or a floating-point number.
-TEST_CASE("a sys_seconds is tag 1, and it reads each number of whole seconds")
-{
-    for (const std::int64_t count : {int64_limits::min(), std::int64_t{-1}, std::int64_t{0},
-                                     std::int64_t{200}, std::int64_t{4000000000}, int64_limits::max()})
-        CHECK(every_way(sys_seconds{seconds{count}}, seven) == under_tag_1(count));
-    const double two_to_the_63 = 9223372036854775808.0;
-    const double infinity = std::numeric_limits<double>::infinity();
-    for (const double whole :
-         {-0.0, -86400.0, 1363896240.0, -two_to_the_63, std::nextafter(two_to_the_63, 0.0)})
-        structs_read(under_tag_1(whole), sys_seconds{seconds{static_cast<std::int64_t>(whole)}});
-    for (const double refused : {0.5, -1.5, two_to_the_63, std::nextafter(-two_to_the_63, -infinity),
-                                 infinity, -infinity, std::numeric_limits<double>::quiet_NaN()})
-        structs_refuse<sys_seconds>(under_tag_1(refused), errc::result_out_of_range, 1, seven);
-    structs_refuse<sys_seconds>(under_tag_1(std::uint64_t{1} << 63), errc::result_out_of_range, 1, seven);
-    structs_refuse<sys_seconds>(under_tag_1(std::string{"now"}), errc::incorrect_type, 1, seven);
-    structs_refuse<sys_seconds>(under_tag_100(1), errc::incorrect_type, 0, seven);
-    structs_refuse<sys_seconds>(encoded(1), errc::incorrect_type, 0, seven);
-}
-
-// RFC 8943, section 1.1.1, Table 1, gives the first two dates with their counts of days.
-TEST_CASE("a year_month_day is tag 100 and the count of days since 1970-01-01")
-{
-    const year_month_day least{year::min() / month{1} / day{1}};
-    const year_month_day greatest{year::max() / month{12} / day{31}};
-    const auto days_of = [](const year_month_day &date) {
-        return static_cast<std::int32_t>(sys_days{date}.time_since_epoch().count());
-    };
-    CHECK(every_way(year{1940} / month{10} / day{9}, first_day) == under_tag_100(-10676));
-    CHECK(every_way(year{1980} / month{12} / day{8}, first_day) == under_tag_100(3994));
-    CHECK(every_way(least, first_day) == under_tag_100(days_of(least)));
-    CHECK(every_way(greatest, first_day) == under_tag_100(days_of(greatest)));
-    CHECK(every_way(year{2024} / month{2} / day{29}, first_day) == under_tag_100(19782));
-    for (const std::int64_t refused : {std::int64_t{days_of(least)} - 1, std::int64_t{days_of(greatest)} + 1,
-                                       int64_limits::min(), int64_limits::max()})
-        structs_refuse<year_month_day>(under_tag_100(refused), errc::result_out_of_range, 2, first_day);
-    structs_refuse<year_month_day>(under_tag_100(1.0), errc::incorrect_type, 2, first_day);
-    structs_refuse<year_month_day>(under_tag_1(1), errc::incorrect_type, 0, first_day);
-
-    // In cbor::schema the days take the four bytes of an int32 behind the tag head.
-    const std::size_t place = ways::place_in_the_struct<year_month_day>;
-    const bytes message = schema_message(first_day);
-    for (const std::int32_t refused :
-         {days_of(least) - 1, days_of(greatest) + 1, std::numeric_limits<std::int32_t>::max()})
-        schema_refuses<year_month_day>(changed(message, place + 2, ways::schema_item(refused)),
-                                       errc::result_out_of_range, place + 2);
-    schema_refuses<year_month_day>(changed(message, place + 2, ways::schema_item(1.5F)), errc::incorrect_type,
-                                   place + 2);
-    schema_refuses<year_month_day>(changed(message, place, under_tag_1(1)), errc::incorrect_type, place);
-}
-
-// The declarations say that encode throws for a date that is no date, and that a std::vector keeps its bytes.
-TEST_CASE("a date that is no date of the calendar is not written")
-{
-    const year_month_day no_date{year{2023} / month{2} / day{30}};
-    const bytes before = encoded(std::uint8_t{1});
-    bytes grown = before;
-    std::array<std::byte, 64> fixed{};
-    CHECK_THROWS_AS(cbor::structs::encode(grown, std::tuple{std::uint8_t{2}, no_date}),
-                    std::invalid_argument);
-    CHECK_THROWS_AS(cbor::schema::encode(grown, ways::in_a_struct(no_date)), std::invalid_argument);
-    CHECK(grown == before);
-    CHECK_THROWS_AS(std::ignore = cbor::structs::encode(fixed, no_date), std::invalid_argument);
-    CHECK_THROWS_AS(std::ignore = cbor::schema::encode(fixed, ways::in_a_struct(no_date)),
-                    std::invalid_argument);
-}
 
 namespace
 {
@@ -322,39 +216,4 @@ TEST_CASE("cbor::schema refuses a time of another unit, of another kind and outs
     // cbor::structs reads the same time.
     structs_read(ways::schema_item(fine{-1ns}), fine{-1ns});
     structs_read(ways::schema_item(-2500ms), -2500ms);
-}
-
-// The declaration of decode says that it passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at
-// the start of the input. The library keeps that number, so its head is the head of tag 55798 with one added
-// to the last byte.
-TEST_CASE("decode passes the tag of self-described CBOR at the start, once and more")
-{
-    bytes head = encoded(cbor::tagged_item<std::uint8_t, 55798>{0});
-    head.pop_back();
-    head.back() = static_cast<std::byte>(std::to_integer<unsigned>(head.back()) + 1);
-    const std::string text = "self-described";
-    bytes item = encoded(text);
-    for (const std::size_t tags : {1U, 2U, 3U}) {
-        CAPTURE(tags);
-        item = joined(head, item);
-        std::string read;
-        const auto r = cbor::structs::decode(joined(item, head), read);
-        CHECK(r);
-        CHECK(r.offset == item.size());
-        CHECK(read == text);
-        std::string_view view;
-        CHECK(cbor::structs::decode(item, view));
-        CHECK(view == text);
-        for (std::size_t count = 0; count < item.size(); ++count) {
-            const auto cut = cbor::structs::decode(ways::the_first(count, item), read);
-            CHECK(cut.ec == errc::unexpected_end);
-            CHECK(cut.offset == count);
-            CHECK(read.empty());
-        }
-        std::uint8_t of_another_type = 7;
-        const auto refused = cbor::structs::decode(item, of_another_type);
-        CHECK(refused.ec == errc::incorrect_type);
-        CHECK(refused.offset == tags * head.size());
-        CHECK(of_another_type == 0);
-    }
 }

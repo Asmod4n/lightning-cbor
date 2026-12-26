@@ -70,7 +70,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     find_package(doctest REQUIRED)
 
     # A run builds the test files that the change touches. CBOR_TESTS lists them, or is "all".
-    set(CBOR_TESTS all CACHE STRING "The test files that are built: all, or a list of paths such as test/numbers.cpp")
+    set(CBOR_TESTS all CACHE STRING "The test files that are built: all, or a list of paths such as test/rfc8949/3.1-integers.cpp")
     function(the_file_is_tested path result)
         if(CBOR_TESTS STREQUAL "all" OR path IN_LIST CBOR_TESTS)
             set(${result} TRUE PARENT_SCOPE)
@@ -79,12 +79,42 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         endif()
     endfunction()
 
-    # The first files send values of one family each through every way of test/ways.hpp.
-    set(test_sources test/appendix_a.cpp test/numbers.cpp test/texts.cpp test/times.cpp test/containers.cpp test/structs.cpp
-                     test/variants.cpp test/paths.cpp test/schema.cpp test/schema_paths.cpp test/schema_sequences.cpp
-                     test/appendix_f.cpp test/encode.cpp test/wrong_uses.cpp)
+    # One file for each chapter of a specification, and test/library for what no specification defines.
+    set(test_sources
+        test/rfc8949/3.1-integers.cpp
+        test/rfc8949/3.1-byte-strings-and-text-strings.cpp
+        test/rfc8949/3.1-arrays.cpp
+        test/rfc8949/3.1-arrays-of-structs.cpp
+        test/rfc8949/3.1-maps.cpp
+        test/rfc8949/3.1-maps-of-structs.cpp
+        test/rfc8949/3.3-floating-point-and-simple-values.cpp
+        test/rfc8949/3.4-tagging.cpp
+        test/rfc8949/3.4.2-epoch-based-date-time.cpp
+        test/rfc8949/3.4.3-bignums.cpp
+        test/rfc8949/3.4.6-self-described-cbor.cpp
+        test/rfc8949/10-security-considerations.cpp
+        test/rfc8949/appendix-a-examples.cpp
+        test/rfc8949/appendix-f-not-well-formed.cpp
+        test/rfc8742/2-cbor-sequence-format.cpp
+        test/rfc8746/2-typed-arrays.cpp
+        test/rfc8943/1.1-calendar-dates.cpp
+        test/rfc9581/3-time-format.cpp
+        test/cbor-sets/tag-258-sets.cpp
+        test/rfc3629/3-utf-8-definition.cpp
+        test/rfc9535/2.3-name-and-index-selectors.cpp
+        test/rfc9535/2.3-wildcard-and-slice-selectors.cpp
+        test/rfc9535/2.5-segments.cpp
+        test/library/described-classes.cpp
+        test/library/encode.cpp
+        test/library/schema.cpp
+        test/library/schema-paths.cpp
+        test/library/schema-sequences.cpp
+        test/library/schema-table-of-offsets.cpp
+        test/library/several-paths.cpp
+        test/library/variants.cpp
+        test/library/wrong-uses.cpp)
     if(WITH_GMP)
-        list(APPEND test_sources test/big_integer_of_a_library.cpp)
+        list(APPEND test_sources test/rfc8949/3.4.3-bignums-of-a-library.cpp)
     endif()
     set(tested_sources "")
     foreach(source IN LISTS test_sources)
@@ -96,6 +126,9 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     if(tested_sources)
         add_executable(cbor_test test/main.cpp ${tested_sources})
         target_link_libraries(cbor_test PRIVATE cbor doctest::doctest)
+        target_include_directories(cbor_test PRIVATE test)
+        target_precompile_headers(cbor_test PRIVATE test/ways.hpp)
+        set_source_files_properties(test/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
         target_compile_options(cbor_test PRIVATE ${warnings})
         target_compile_definitions(cbor_test PRIVATE RFC8949_TEXT="${CMAKE_CURRENT_SOURCE_DIR}/refs/rfc8949.txt")
         add_test(NAME cbor_test COMMAND cbor_test)
@@ -165,7 +198,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         set_property(GLOBAL APPEND PROPERTY objects_of_the_wrong_uses $<TARGET_OBJECTS:${name}_wrong>)
     endfunction()
     # One file for each static_assert and each attribute of the library. A call that overload resolution refuses stands in
-    # test/wrong_uses.cpp.
+    # test/library/wrong-uses.cpp.
     the_wrong_use_does_not_compile(result_that_is_ignored SAYS "nodiscard")
     the_wrong_use_does_not_compile(encode_result_that_is_ignored SAYS "nodiscard")
     the_wrong_use_does_not_compile(schema_encode_result_that_is_ignored SAYS "nodiscard")
