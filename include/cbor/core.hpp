@@ -1636,8 +1636,13 @@ template <std::ranges::range R, byte B>
 constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
 {
     using E = std::ranges::range_value_t<R>;
-    for (auto [element, bytes] : std::views::zip(elements, chunk<sizeof(E)>(content)))
-        element = from_little_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+    std::span<const B> rest = content;
+    for (E &element : elements) {
+        if (rest.size() < sizeof(E)) [[unlikely]]
+            return;
+        element = from_little_endian<E>(rest.template first<sizeof(E)>());
+        rest = rest.subspan(sizeof(E));
+    }
 }
 
 template <class S, std::ranges::range R>
@@ -1732,8 +1737,13 @@ constexpr void fill_the_elements_in_the_order(std::span<const B> content, std::s
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
         copy_the_elements_from(content, elements);
     } else {
-        for (auto [element, bytes] : std::views::zip(elements, chunk<sizeof(E)>(content)))
-            element = from_big_endian<E>(std::span<const B>{bytes}.template first<sizeof(E)>());
+        std::span<const B> rest = content;
+        for (E &element : elements) {
+            if (rest.size() < sizeof(E)) [[unlikely]]
+                return;
+            element = from_big_endian<E>(rest.template first<sizeof(E)>());
+            rest = rest.subspan(sizeof(E));
+        }
     }
 }
 

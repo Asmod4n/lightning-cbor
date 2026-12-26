@@ -852,11 +852,12 @@ constexpr void store(std::span<std::byte, N> out, const T &value)
     } else if constexpr (typed_std_array<T>) {
         constexpr std::size_t size_of_one = size_of_an_element<T>();
         store_the_bytes<At>(out, heads_of<T>);
-        for (auto [element, bytes] : std::views::zip(
-                 value,
-                 chunk<size_of_one>(
-                     out.template subspan<At + heads_of<T>.size(), std::tuple_size_v<T> * size_of_one>())))
-            std::ranges::copy(little_endian_bytes_of(element), std::ranges::begin(bytes));
+        std::span<std::byte> rest =
+            out.template subspan<At + heads_of<T>.size(), std::tuple_size_v<T> * size_of_one>();
+        for (const typename T::value_type element : value) {
+            std::ranges::copy(little_endian_bytes_of(element), rest.template first<size_of_one>().begin());
+            rest = rest.subspan(size_of_one);
+        }
     } else if constexpr (byte_string_of_fixed_size<T>) {
         store_the_bytes<At>(out, heads_of<T>);
         store_the_bytes<At + heads_of<T>.size()>(out, value);
@@ -1577,29 +1578,33 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if (!content.rest()) [[unlikely]]
         return {};
     value.resize(count);
-    const auto each_is_loaded = [&](auto elements_and_their_bytes) {
-        for (auto [element, bytes] : elements_and_their_bytes) {
-            if (!load_the_fixed_part<types_are_checked>(std::span<const B>{bytes}.template first<size>(),
-                                                        element, encoded, report)) [[unlikely]]
+    const auto each_is_loaded = [&](auto &&elements, std::span<const B> rest) {
+        for (auto &&element : elements) {
+            if (rest.size() < size) [[unlikely]]
+                return true;
+            if (!load_the_fixed_part<types_are_checked>(rest.template first<size>(), element, encoded,
+                                                        report)) [[unlikely]]
                 return false;
+            rest = rest.subspan(size);
         }
         return true;
     };
-    auto elements_and_their_bytes = std::views::zip(value, chunk<size>(content.front()));
 #if defined(CBOR_HAS_REFLECTION_AND_SIMD)
     if constexpr (is_a_vector<T> && element_of_a_byte_shuffle<std::ranges::range_value_t<T>>) {
         if !consteval {
             if (count >= least_count_of_elements_of_a_byte_shuffle) {
                 const std::size_t count_of_the_loaded = load_the_first_elements<types_are_checked>(
                     std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front()));
-                return each_is_loaded(elements_and_their_bytes | std::views::drop(count_of_the_loaded))
+                return each_is_loaded(
+                           std::span<std::ranges::range_value_t<T>>{value}.subspan(count_of_the_loaded),
+                           content.front().subspan(count_of_the_loaded * size))
                            ? content.rest()
                            : cursor<B>{};
             }
         }
     }
 #endif
-    return each_is_loaded(elements_and_their_bytes) ? content.rest() : cursor<B>{};
+    return each_is_loaded(value, content.front()) ? content.rest() : cursor<B>{};
 }
 
 template <bool types_are_checked, byte B, class T, class Report>
@@ -2207,24 +2212,28 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             using E = std::ranges::range_value_t<T>;
             constexpr std::size_t size_of_one = size_of_an_element<T>();
             const std::span<std::byte> room = sink.room_for(saturating_mul(value.size(), size_of_one));
-            const auto store_each = [](auto bytes_and_elements) {
-                for (auto [bytes, element] : bytes_and_elements)
-                    store<E, 0>(std::span<std::byte>{bytes}.template first<size_of_one>(), element);
+            const auto store_each = [](std::span<std::byte> rest, const auto &elements) {
+                for (const auto &element : elements) {
+                    if (rest.size() < size_of_one) [[unlikely]]
+                        return;
+                    store<E, 0>(rest.template first<size_of_one>(), element);
+                    rest = rest.subspan(size_of_one);
+                }
             };
-            auto bytes_and_elements = std::views::zip(chunk<size_of_one>(room), value);
 #if defined(CBOR_HAS_REFLECTION_AND_SIMD)
             if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
                 if !consteval {
                     if (value.size() >= least_count_of_elements_of_a_byte_shuffle) {
                         const std::size_t count_of_the_shuffled =
                             shuffle_the_first_elements(room, std::span<const E>{value});
-                        store_each(bytes_and_elements | std::views::drop(count_of_the_shuffled));
+                        store_each(room.subspan(count_of_the_shuffled * size_of_one),
+                                   std::span<const E>{value}.subspan(count_of_the_shuffled));
                         return;
                     }
                 }
             }
 #endif
-            store_each(bytes_and_elements);
+            store_each(room, value);
         } else {
             for (const auto &element : value)
                 put_schema(sink, element);
