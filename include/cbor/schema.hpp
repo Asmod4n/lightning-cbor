@@ -1373,24 +1373,30 @@ constexpr bool load_the_fixed_part(std::span<const B, N> all, T &value, std::spa
     return true;
 }
 
+template <bool types_are_checked, std::array Heads, std::size_t Size, byte B>
+constexpr bool starts_with_the_heads(std::span<const B> part) noexcept
+{
+    if constexpr (types_are_checked)
+        return heads_are_compared<B, Size>{part.template first<Size>()}(heads_on_the_wire<Heads>{},
+                                                                        place_at<0>{});
+    else
+        return true;
+}
+
 template <bool types_are_checked, std::array Heads, std::size_t Size, byte B, class Report>
 constexpr front_and_rest<B> split_at_the_part_that_starts_with_the_heads_or_report(cursor<B> at,
                                                                                    std::span<const B> encoded,
                                                                                    Report &report) noexcept
 {
     const std::size_t place = place_in(encoded, at);
-    front_and_rest<B> starts_with_the_heads =
-        split_at_or_report_the_end(std::move(at), Size, encoded, report);
-    if (!starts_with_the_heads.rest()) [[unlikely]]
+    front_and_rest<B> part = split_at_or_report_the_end(std::move(at), Size, encoded, report);
+    if (!part.rest()) [[unlikely]]
         return {};
-    if constexpr (types_are_checked) {
-        const heads_are_compared<B, Size> heads{starts_with_the_heads.front().template first<Size>()};
-        if (!heads(heads_on_the_wire<Heads>{}, place_at<0>{})) [[unlikely]] {
-            report(errc::incorrect_type, place);
-            return {};
-        }
+    if (!starts_with_the_heads<types_are_checked, Heads, Size>(part.front())) [[unlikely]] {
+        report(errc::incorrect_type, place);
+        return {};
     }
-    return starts_with_the_heads;
+    return part;
 }
 
 template <bool types_are_checked, std::array Heads, byte B, class Report>
@@ -2389,6 +2395,21 @@ template <path_expression Path, std::size_t K> constexpr bool a_selector_stands_
     return std::ranges::any_of(Path.steps().subspan(K + 1), &segment::is_a_slice);
 }
 
+template <class V> constexpr decode_result reset_and_give(V &value, decode_result error)
+{
+    if constexpr (!is_a_walk_of_a_schema<V>)
+        value = V{};
+    return error;
+}
+
+template <bool types_are_checked, bool goes_forward_only, byte B>
+constexpr bool the_entry_names_the_start(std::span<const B, size_of_an_offset> entry, std::uint64_t start,
+                                         std::size_t least_start) noexcept
+{
+    return (!types_are_checked || byte_at<0>(entry) == head_of<std::uint32_t>()) &&
+           (!goes_forward_only || start >= least_start);
+}
+
 template <bool types_are_checked, bool goes_forward_only, path_expression Path, std::size_t K, class Current,
           byte B, class V, class Arguments>
 CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> item,
@@ -2397,37 +2418,17 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
 {
     static_assert(goes_forward_only == Path.selects_several_items());
     const std::size_t place = encoded.size() - item.size();
-    const auto failed = [&](decode_result error) {
-        if constexpr (!is_a_walk_of_a_schema<V>)
-            value = V{};
-        return error;
-    };
-    const auto read_behind_the_entry = [&]<class M>(std::type_identity<M>,
-                                                    std::span<const B, size_of_an_offset> entry,
-                                                    std::size_t least_start, auto &into) -> decode_result {
-        if constexpr (types_are_checked) {
-            if (byte_at<0>(entry) != head_of<std::uint32_t>()) [[unlikely]]
-                return failed({place_in(encoded, entry), errc::incorrect_type});
-        }
-        const std::uint64_t start = argument_after_the_head_at<std::uint32_t, 0>(entry);
-        if constexpr (goes_forward_only) {
-            if (start < least_start) [[unlikely]]
-                return failed({place_in(encoded, entry), errc::incorrect_type});
-        }
-        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(
-            bytes_from(item, start), encoded, arguments, into);
-    };
     report_of_the_error report;
     if constexpr (K == Path.count && !(is_an_optional<Current> && !is_an_optional<V>)) {
         static_assert(is_read_as<Current, V>,
                       "cbor: the value has the type of the member that the path names");
         const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
         if (!end) [[unlikely]]
-            return failed(report.found);
+            return reset_and_give(value, report.found);
         return {goes_forward_only ? place_in(encoded, end) : place, errc{}};
     } else if constexpr (is_an_optional<Current>) {
         if (start_at(item).starts_with(initial_byte_of_null)) [[unlikely]]
-            return failed({place, errc::path_not_found});
+            return reset_and_give(value, {place, errc::path_not_found});
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K,
                                        typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
@@ -2445,12 +2446,12 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         cursor<B> next =
             pass_the_heads_or_report<types_are_checked, heads_of<Current>>(start_at(item), encoded, report);
         if (!next) [[unlikely]]
-            return failed(report.found);
+            return reset_and_give(value, report.found);
         [&]<std::size_t... J>(std::index_sequence<J...>) {
             ((next = skip_schema<type_of_member<J, Current>>(std::move(next))), ...);
         }(std::make_index_sequence<I>{});
         if (!next) [[unlikely]]
-            return failed({encoded.size(), errc::unexpected_end});
+            return reset_and_give(value, {encoded.size(), errc::unexpected_end});
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1,
                                        type_of_member<I, Current>>(next.remaining_bytes(), encoded, arguments,
                                                                    value);
@@ -2462,19 +2463,23 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         using M = type_of_member<I, Current>;
         constexpr std::size_t size = size_of_the_fixed_part<Current>();
         constexpr std::size_t offset = offset_of_the_member<Current, I>();
-        const front_and_rest<B> fixed =
-            split_at_the_part_that_starts_with_the_heads_or_report<types_are_checked, heads_of<Current>,
-                                                                   size>(start_at(item), encoded, report);
+        const front_and_rest<B> fixed = split_at(start_at(item), size);
         if (!fixed.rest()) [[unlikely]]
-            return failed(report.found);
-        if constexpr (has_a_fixed_size<M>)
+            return reset_and_give(value, {encoded.size(), errc::unexpected_end});
+        if (!starts_with_the_heads<types_are_checked, heads_of<Current>, size>(fixed.front())) [[unlikely]]
+            return reset_and_give(value, {place, errc::incorrect_type});
+        if constexpr (has_a_fixed_size<M>) {
             return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(
                 bytes_from(item, offset), encoded, arguments, value);
-        else
-            return read_behind_the_entry(
-                std::type_identity<M>{},
-                fixed.front().template first<size>().template subspan<offset, size_of_an_offset>(), size,
-                value);
+        } else {
+            const auto entry = part<offset, size_of_an_offset>(fixed.front().template first<size>());
+            const std::uint64_t start = argument_after_the_head_at<std::uint32_t, 0>(entry);
+            if (!the_entry_names_the_start<types_are_checked, goes_forward_only>(entry, start, size))
+                [[unlikely]]
+                return reset_and_give(value, {place + offset, errc::incorrect_type});
+            return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, M>(
+                bytes_from(item, start), encoded, arguments, value);
+        }
     } else {
         static_assert(
             (is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current> &&
@@ -2496,7 +2501,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             if constexpr (!is_a_slice) {
                 const std::uint64_t before = count_before_the_index(count);
                 if (before == count) [[unlikely]]
-                    return failed({place, errc::path_not_found});
+                    return reset_and_give(value, {place, errc::path_not_found});
                 return read_the_element(before, value);
             } else {
                 static_assert(is_a_walk_of_a_schema<V>,
@@ -2554,23 +2559,26 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                               count_of_elements_before(Path.segments[K].index, std::tuple_size_v<Current>) <
                                   std::tuple_size_v<Current>,
                           "cbor: the std::array has no element at the index of the path");
-            if (!split_at_the_part_that_starts_with_the_heads_or_report<types_are_checked, heads_of<Current>,
-                                                                        encoded_size_of<Current>()>(
-                     start_at(item), encoded, report)
-                     .rest()) [[unlikely]]
-                return failed(report.found);
+            constexpr std::size_t size = encoded_size_of<Current>();
+            const front_and_rest<B> all = split_at(start_at(item), size);
+            if (!all.rest()) [[unlikely]]
+                return reset_and_give(value, {encoded.size(), errc::unexpected_end});
+            if (!starts_with_the_heads<types_are_checked, heads_of<Current>, size>(all.front())) [[unlikely]]
+                return reset_and_give(value, {place, errc::incorrect_type});
         } else {
             constexpr auto heads_up_to_the_count = heads_up_to_the_count_of<Current>;
-            const front_and_rest<B> heads = split_at_the_part_that_starts_with_the_heads_or_report<
-                types_are_checked, heads_up_to_the_count, size_of_the_heads>(start_at(item), encoded, report);
+            const front_and_rest<B> heads = split_at(start_at(item), size_of_the_heads);
             if (!heads.rest()) [[unlikely]]
-                return failed(report.found);
+                return reset_and_give(value, {encoded.size(), errc::unexpected_end});
+            if (!starts_with_the_heads<types_are_checked, heads_up_to_the_count, size_of_the_heads>(
+                    heads.front())) [[unlikely]]
+                return reset_and_give(value, {place, errc::incorrect_type});
             count = argument_after_the_head_at<std::uint32_t, size_of_the_heads - size_of_an_offset>(
                 heads.front().template first<size_of_the_heads>());
         }
         if constexpr (typed_vector<Current>) {
             if (types_are_checked && !the_bytes_hold_whole_elements<E>(count)) [[unlikely]]
-                return failed({place, errc::incorrect_type});
+                return reset_and_give(value, {place, errc::incorrect_type});
             count >>= shift_of_a_typed_array<E>;
         }
         if constexpr (element_of_a_typed_array<E>) {
@@ -2592,19 +2600,23 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
                         at_the_index, encoded, arguments, into);
                 } else {
-                    const front_and_rest<B> one =
-                        split_at_or_report_the_end(start_at(at_the_index), size_of_one, encoded, report);
+                    const front_and_rest<B> one = split_at(start_at(at_the_index), size_of_one);
                     if (!one.rest()) [[unlikely]]
-                        return failed(report.found);
+                        return reset_and_give(into, {encoded.size(), errc::unexpected_end});
                     if constexpr (elements_have_one_size) {
                         into = from_little_endian<E>(one.front().template first<sizeof(E)>());
                         return {goes_forward_only ? place_in(encoded, one.rest())
                                                   : encoded.size() - at_the_index.size(),
                                 errc{}};
                     } else {
-                        return read_behind_the_entry(std::type_identity<E>{},
-                                                     one.front().template first<size_of_an_offset>(),
-                                                     end_of_the_reads - place, into);
+                        const auto entry = one.front().template first<size_of_an_offset>();
+                        const std::uint64_t start = argument_after_the_head_at<std::uint32_t, 0>(entry);
+                        if (!the_entry_names_the_start<types_are_checked, goes_forward_only>(
+                                entry, start, end_of_the_reads - place)) [[unlikely]]
+                            return reset_and_give(
+                                into, {encoded.size() - at_the_index.size(), errc::incorrect_type});
+                        return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1, E>(
+                            bytes_from(item, start), encoded, arguments, into);
                     }
                 }
             });
