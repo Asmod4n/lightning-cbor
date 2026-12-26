@@ -493,7 +493,7 @@ constexpr std::uint8_t byte_at(std::span<const B, N> all) noexcept
 }
 
 template <std::unsigned_integral U, std::size_t At, byte B, std::size_t N>
-constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
+CBOR_ALWAYS_INLINE constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
 {
     if constexpr (sizeof(U) == sizeof(std::uint8_t)) {
         return byte_at<At + rfc8949::size_of_initial_byte>(all);
@@ -542,7 +542,9 @@ template <byte B, std::size_t N> struct heads_are_compared {
     template <std::array Heads, std::size_t At>
     constexpr bool operator()(heads_on_the_wire<Heads>, place_at<At>) const noexcept
     {
-        return std::ranges::equal(Heads, part<At, Heads.size()>(all), equal_bytes);
+        return [&]<std::size_t... I>(std::index_sequence<I...>) {
+            return ((byte_at<At + I>(all) == to_uint8(std::get<I>(Heads))) && ...);
+        }(std::make_index_sequence<Heads.size()>{});
     }
     template <class What, std::size_t At> constexpr bool operator()(What, place_at<At>) const noexcept
     {
@@ -834,7 +836,9 @@ constexpr void store(std::span<std::byte, N> out, const T &value)
             since = value;
         const seconds_and_fraction parts = seconds_and_fraction_of(since);
         constexpr std::size_t place_of_the_seconds = At + place_of_the_seconds_of_rfc9581<T>;
-        store_the_bytes<At>(out, concatenation_of(tag_head_of<T>, heads_before_the_seconds_of_rfc9581<D>));
+        constexpr std::array heads_before_the_seconds =
+            concatenation_of(tag_head_of<T>, heads_before_the_seconds_of_rfc9581<D>);
+        store_the_bytes<At>(out, heads_before_the_seconds);
         store<std::int64_t, place_of_the_seconds>(out, parts.seconds);
         if constexpr (has_a_fraction_on_the_wire<D>) {
             store_the_bytes<place_of_the_seconds + size_of_the_seconds>(out,
@@ -1429,9 +1433,9 @@ constexpr cursor<B> read_a_count_of_four_bytes(cursor<B> at, std::uint32_t &coun
 }
 
 template <bool types_are_checked, major_type Major, std::size_t SizeOfOne, byte B, class Report>
-constexpr front_and_rest<B> split_at_the_counted_items_or_report(cursor<B> at, std::uint32_t &count,
-                                                                 std::span<const B> encoded,
-                                                                 Report &report) noexcept
+CBOR_ALWAYS_INLINE constexpr front_and_rest<B>
+split_at_the_counted_items_or_report(cursor<B> at, std::uint32_t &count, std::span<const B> encoded,
+                                     Report &report) noexcept
 {
     cursor<B> after_the_head =
         read_a_count_of_four_bytes<types_are_checked, Major>(std::move(at), count, encoded, report);
@@ -1441,8 +1445,9 @@ constexpr front_and_rest<B> split_at_the_counted_items_or_report(cursor<B> at, s
 }
 
 template <bool types_are_checked, class T, byte B, class Report>
-constexpr front_and_rest<B> read_the_jump_table_of(cursor<B> at, std::uint32_t &count,
-                                                   std::span<const B> encoded, Report &report) noexcept
+CBOR_ALWAYS_INLINE constexpr front_and_rest<B> read_the_jump_table_of(cursor<B> at, std::uint32_t &count,
+                                                                      std::span<const B> encoded,
+                                                                      Report &report) noexcept
 {
     cursor<B> next =
         pass_the_heads_or_report<types_are_checked, head_of_an_array_of_two>(std::move(at), encoded, report);
@@ -1566,23 +1571,29 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
     if (!content.rest()) [[unlikely]]
         return {};
     value.resize(count);
-    std::size_t count_of_the_loaded = 0;
+    const auto each_is_loaded = [&](auto elements_and_their_bytes) {
+        for (auto [element, bytes] : elements_and_their_bytes) {
+            if (!load_the_fixed_part<types_are_checked>(std::span<const B>{bytes}.template first<size>(),
+                                                        element, encoded, report)) [[unlikely]]
+                return false;
+        }
+        return true;
+    };
+    auto elements_and_their_bytes = std::views::zip(value, chunk<size>(content.front()));
 #if defined(CBOR_HAS_REFLECTION_AND_SIMD)
     if constexpr (is_a_vector<T> && element_of_a_byte_shuffle<std::ranges::range_value_t<T>>) {
         if !consteval {
-            if (count >= least_count_of_elements_of_a_byte_shuffle)
-                count_of_the_loaded = load_the_first_elements<types_are_checked>(
+            if (count >= least_count_of_elements_of_a_byte_shuffle) {
+                const std::size_t count_of_the_loaded = load_the_first_elements<types_are_checked>(
                     std::span<std::ranges::range_value_t<T>>{value}, std::as_bytes(content.front()));
+                return each_is_loaded(elements_and_their_bytes | std::views::drop(count_of_the_loaded))
+                           ? content.rest()
+                           : cursor<B>{};
+            }
         }
     }
 #endif
-    for (auto [element, bytes] :
-         std::views::zip(value, chunk<size>(content.front())) | std::views::drop(count_of_the_loaded)) {
-        if (!load_the_fixed_part<types_are_checked>(std::span<const B>{bytes}.template first<size>(), element,
-                                                    encoded, report)) [[unlikely]]
-            return {};
-    }
-    return content.rest();
+    return each_is_loaded(elements_and_their_bytes) ? content.rest() : cursor<B>{};
 }
 
 template <bool types_are_checked, byte B, class T, class Report>
@@ -2190,18 +2201,24 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             using E = std::ranges::range_value_t<T>;
             constexpr std::size_t size_of_one = size_of_an_element<T>();
             const std::span<std::byte> room = sink.room_for(saturating_mul(value.size(), size_of_one));
-            std::size_t count_of_the_stored = 0;
+            const auto store_each = [](auto bytes_and_elements) {
+                for (auto [bytes, element] : bytes_and_elements)
+                    store<E, 0>(std::span<std::byte>{bytes}.template first<size_of_one>(), element);
+            };
+            auto bytes_and_elements = std::views::zip(chunk<size_of_one>(room), value);
 #if defined(CBOR_HAS_REFLECTION_AND_SIMD)
             if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
                 if !consteval {
-                    if (value.size() >= least_count_of_elements_of_a_byte_shuffle)
-                        count_of_the_stored = shuffle_the_first_elements(room, std::span<const E>{value});
+                    if (value.size() >= least_count_of_elements_of_a_byte_shuffle) {
+                        const std::size_t count_of_the_shuffled =
+                            shuffle_the_first_elements(room, std::span<const E>{value});
+                        store_each(bytes_and_elements | std::views::drop(count_of_the_shuffled));
+                        return;
+                    }
                 }
             }
 #endif
-            for (auto [bytes, element] :
-                 std::views::zip(chunk<size_of_one>(room), value) | std::views::drop(count_of_the_stored))
-                store<E, 0>(std::span<std::byte>{bytes}.template first<size_of_one>(), element);
+            store_each(bytes_and_elements);
         } else {
             for (const auto &element : value)
                 put_schema(sink, element);
