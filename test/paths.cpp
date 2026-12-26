@@ -368,6 +368,10 @@ TEST_CASE("several paths in one call give what each path gives alone")
     values_of<text, maybe>::are_the_values_of_single_paths<"$.title", "$.id.name">(item);
     values_of<text, maybe>::are_the_values_of_single_paths<"$.title", "$.posts.name">(item);
     values_of<maybe, text>::are_the_values_of_single_paths<"$.nothing", "$.title">(item);
+    // One changed bit makes the two keys equal. The path takes the first of them.
+    for_every_changed_bit_and_every_cut(encoded(map_of_texts{{"a", "x"}, {"c", "y"}}), [](const bytes &changed) {
+        values_of<maybe, maybe>::are_the_values_of_single_paths<"$.a", "$.c">(changed);
+    });
     // The input ends inside a key that is passed, inside an element that is passed and behind a count.
     const bytes with_a_byte_string = encoded(std::map<bytes, std::uint8_t>{{bytes(6), std::uint8_t{1}}});
     const bytes hundred = encoded(texts(100, "x"));

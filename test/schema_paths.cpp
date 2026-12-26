@@ -220,16 +220,19 @@ TEST_CASE("a path of cbor::schema reads a member of each kind and an element of 
     CHECK(gives_the_member<"$.names[2]", lot>(message, std::string{"third"}));
     CHECK(gives_the_element<"$.list[{}]", lot>(message, std::int16_t{300}, -1));
 
-    for (const std::int64_t outside : {std::int64_t{4}, std::int64_t{-5}, std::numeric_limits<std::int64_t>::max(),
-                                       std::numeric_limits<std::int64_t>::min()}) {
+    const auto is_outside_of_each_container = [&](auto outside) {
         CAPTURE(outside);
         CHECK(finds_nothing<"$.cars[{}].weight", lot>(message, std::uint32_t{7}, outside));
         CHECK(finds_nothing<"$.names[{}]", lot>(message, std::string{"before"}, outside));
         CHECK(finds_nothing<"$.list[{}]", lot>(message, std::int16_t{7}, outside));
         CHECK(finds_nothing<"$.numbers[{}]", lot>(message, std::uint32_t{7}, outside));
         CHECK(finds_nothing<"$.spare[{}].cc", lot>(message, std::uint32_t{7}, outside));
-    }
-    CHECK(finds_nothing<"$.names[{}]", lot>(message, std::string{"before"}, std::size_t{3}));
+    };
+    for (const std::int64_t outside : {std::int64_t{4}, std::int64_t{-5}, std::numeric_limits<std::int64_t>::max(),
+                                       std::numeric_limits<std::int64_t>::min()})
+        is_outside_of_each_container(outside);
+    for (const std::uint64_t outside : {std::uint64_t{4}, std::numeric_limits<std::uint64_t>::max()})
+        is_outside_of_each_container(outside);
     CHECK(finds_nothing<"$.cars[1].sizes[0]", lot>(message, std::uint16_t{7}));
     CHECK(finds_nothing<"$.cars[1].seats", lot>(message, std::uint8_t{7}));
     CHECK(finds_nothing<"$.cars[{}].weight", lot>(encoded_by_schema(lot{}), std::uint32_t{7}, -1));
