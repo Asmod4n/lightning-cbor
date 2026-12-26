@@ -74,7 +74,9 @@ template <class Record> std::vector<std::vector<std::byte>> the_messages()
         throw std::logic_error("bench: COLD_BYTES is not set");
     std::vector<std::byte> message;
     cbor::schema::encode(message, the_record<Record>());
-    return std::vector<std::vector<std::byte>>(static_cast<std::size_t>(std::stoull(std::string{given})) / message.size(), message);
+    const std::size_t count =
+        std::max<std::size_t>(1, static_cast<std::size_t>(std::stoull(std::string{given})) / message.size());
+    return std::vector<std::vector<std::byte>>(count, message);
 }
 
 template <class Record, class Read> void read_each_copy(benchmark::State &state, Read read)
