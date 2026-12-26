@@ -1030,14 +1030,6 @@ constexpr To saturating_cast(From x) noexcept
 }
 #endif
 
-struct equal_bytes_fn {
-    template <byte Left, byte Right> constexpr bool operator()(Left left, Right right) const noexcept
-    {
-        return to_uint8(left) == to_uint8(right);
-    }
-};
-inline constexpr equal_bytes_fn equal_bytes{};
-
 template <class To> struct cast_to_fn {
     template <class From> constexpr To operator()(From from) const noexcept { return static_cast<To>(from); }
 };
