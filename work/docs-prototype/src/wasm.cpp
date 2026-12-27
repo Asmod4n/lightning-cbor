@@ -2,6 +2,17 @@
 // with U+001E, and fields that end with U+001F.
 #include "interpreter.hpp"
 
+// The page writes a floating-point number, so the module goes without the tables of std::to_chars, which are 100 KB.
+extern "C" __attribute__((import_module("page"), import_name("number"))) int number_of_the_page(double, char *, int);
+std::to_chars_result std::to_chars(char *first, char *last, double number, std::chars_format)
+{
+    return {first + number_of_the_page(number, first, static_cast<int>(last - first)), std::errc{}};
+}
+// The module has no terminal, so it goes without printf.
+void std::__libcpp_verbose_abort(const char *, ...) noexcept { std::abort(); }
+extern "C" [[noreturn]] void __abort_message(const char *, ...) { std::abort(); }
+extern "C" int fprintf(FILE *, const char *, ...) { return 0; }
+
 static std::string given, answer;
 
 static void add(std::initializer_list<std::string_view> fields)
@@ -26,8 +37,8 @@ extern "C" {
     answer.clear();
     add({"printed", r.printed});
     add({"messages", r.messages});
-    for (const auto &s : r.steps)
-        add({"step", std::to_string(s.line), std::to_string(s.printed)});
+    for (const std::size_t line : r.lines_that_ran)
+        add({"step", std::to_string(line)});
     if (r.error)
         add({"error", std::to_string(r.error->begin), std::to_string(r.error->end), r.error->why});
 }

@@ -1,0 +1,1 @@
+CBOR_DEFINE_TYPE(sensor, 40100);

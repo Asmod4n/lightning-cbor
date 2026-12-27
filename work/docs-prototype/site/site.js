@@ -1,5 +1,6 @@
 // Every page is complete without this file. It turns the examples into editors that run the library.
 // The system of the module: it has no files and an empty environment.
+import editor_style from '../out/editor.txt';
 const no_such_file = 8;
 const system = {
   proc_exit: code => { throw new Error('the interpreter ended with ' + code); },
@@ -10,10 +11,21 @@ const system = {
     return 0;
   },
   environ_get: () => 0,
+  // Writes a floating-point number as text and gives its size.
+  number: (value, place, size) => encoder.encodeInto(String(value), new Uint8Array(wasm.memory.buffer, place, size)).written,
 };
 let wasm = null;
+// A phone loses its network in a tunnel, so the page asks again until the module is there.
+async function fetched_module() {
+  const longest_pause = 8000;
+  for (let time = 500; ; time = Math.min(2 * time, longest_pause)) {
+    try { return await WebAssembly.compileStreaming(fetch('interpreter.wasm', {priority: 'low'})); }
+    catch (fault) { if (!(fault instanceof TypeError)) throw fault; }
+    await Promise.race([wait(time), new Promise(done => addEventListener('online', done, {once: true}))]);
+  }
+}
 async function load_the_interpreter() {
-  const module = await WebAssembly.compileStreaming(fetch('interpreter.wasm', {priority: 'low'}));
+  const module = await fetched_module();
   const imports = {};
   for (const {module: from, name} of WebAssembly.Module.imports(module))
     (imports[from] ??= {})[name] = system[name] ?? (() => no_such_file);
@@ -37,7 +49,7 @@ function ask(question, source) {
 function run(source) {
   const result = {printed: '', messages: '', steps: [], error: null};
   for (const [kind, a, b, c] of ask('run', source)) {
-    if (kind === 'step') result.steps.push({line: +a, printed: +b});
+    if (kind === 'step') result.steps.push(+a);
     else if (kind === 'error') result.error = {begin: +a, end: +b, why: c};
     else result[kind] = a;
   }
@@ -77,6 +89,9 @@ function carried_over(words, before, now) {
   return [...cut(0, head), ['', now.slice(head, now.length - tail)], ...cut(before.length - tail, before.length)];
 }
 
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(editor_style);
+document.adoptedStyleSheets = [sheet];
 const pause = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
 const wait = time => new Promise(done => setTimeout(done, time));
 const make = (name, properties, ...children) => {
@@ -91,17 +106,24 @@ function editor(example) {
   const original = source.textContent;
   const expected = {printed: printed.textContent.trimEnd(), messages: messages.textContent.trimEnd()};
   const area = make('textarea', {value: original, spellcheck: false, id: example.id + '-source'});
-  for (const [name, value] of [['aria-label', 'C++ source'], ['autocapitalize', 'off'], ['autocomplete', 'off'], ['autocorrect', 'off']])
+  for (const [name, value] of [['aria-label', `C++ source of the example of ${example.dataset.function}`], ['aria-autocomplete', 'list'], ['aria-haspopup', 'listbox'], ['aria-controls', example.id + '-words'], ['aria-describedby', example.id + '-status'], ['autocapitalize', 'off'], ['autocomplete', 'off'], ['autocorrect', 'off']])
     area.setAttribute(name, value);
   const box = make('div', {className: 'editor'});
   const status = make('span', {className: 'status', textContent: 'Tap the code to change it.'});
   status.setAttribute('role', 'status');
+  status.id = example.id + '-status';
   const start = make('button', {className: 'run', type: 'button', textContent: 'Run'});
   const reset = make('button', {type: 'button', textContent: 'Reset', hidden: true});
+  const name = example.dataset.function;
+  start.setAttribute('aria-label', `Run the example of ${name}`);
+  reset.setAttribute('aria-label', `Reset the example of ${name}`);
+  // The coloured source is a picture of the text in the editor, so a screen reader reads only the editor.
+  source.setAttribute('aria-hidden', 'true');
   source.before(make('div', {className: 'bar'}, status, reset, start), box);
   box.append(source, area);
-  const list = make('ul', {className: 'words', hidden: true});
+  const list = make('ul', {className: 'words', hidden: true, id: example.id + '-words'});
   list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Words that fit here');
   box.append(list);
   let playing = 0, words = [], typed = '', chosen = 0;
   // The page came with the colours of the example.
@@ -112,8 +134,6 @@ function editor(example) {
     if (area.value !== known.source) known = {source: area.value, words: carried_over(known.words, known.source, area.value)};
     return known.words;
   };
-  // The struct is compiled into the module, so its lines stay as they are.
-  const fixed = original.match(/struct \w+ \{[^}]*\};(\n\nCBOR_DEFINE_TYPE\([^)]*\);)?/)?.[0] ?? '';
   let last = original;
 
   // Draws the source again: the colours, the wavy line and an empty mark at the caret.
@@ -143,17 +163,18 @@ function editor(example) {
     for (const [kind, text] of words_now()) add(text, kind);
     if (caret === place && !mark) lines.at(-1).append(mark = make('span'));
     source.replaceChildren(...lines);
-    if (fixed) {
-      const first = area.value.slice(0, area.value.indexOf(fixed)).split('\n').length - 1;
-      lines.slice(first, first + fixed.split('\n').length).forEach(line => line.classList.add('fixed'));
-    }
     return mark;
   }
   const line_of = place => decoder.decode(encoder.encode(area.value).slice(0, place)).split('\n').length;
-  function say(text, kind = '') { status.textContent = text; status.className = ('status ' + kind).trim(); }
+  function say(text, kind = '') {
+    if (status.textContent !== text) status.textContent = text;
+    status.className = ('status ' + kind).trim();
+    area.setAttribute('aria-invalid', kind === 'wrong');
+  }
 
   function check() {
     playing += 1;
+    status.setAttribute('aria-live', 'polite');
     const result = run(area.value);
     printed.textContent = result.printed;
     messages.textContent = result.messages;
@@ -172,18 +193,19 @@ function editor(example) {
     draw(null);
     printed.textContent = messages.textContent = '';
     reset.hidden = area.value === original;
-    const output = encoder.encode(result.printed);
+    // A screen reader says the end of the run and not each line.
+    status.setAttribute('aria-live', 'off');
     for (const step of result.steps) {
       source.querySelector('.runs')?.classList.remove('runs');
-      const line = source.children[step.line];
+      const line = source.children[step];
       line.classList.add('runs');
       const {top, bottom} = line.getBoundingClientRect();
       if (top < 0 || bottom > innerHeight) line.scrollIntoView({block: 'center'});
-      printed.textContent = decoder.decode(output.slice(0, step.printed));
-      say(`Line ${step.line + 1} runs.`);
+      say(`Line ${step + 1} runs.`);
       await wait(pause);
       if (turn !== playing) return false;
     }
+    status.setAttribute('aria-live', 'polite');
     source.querySelector('.runs')?.classList.remove('runs');
     printed.textContent = result.printed;
     messages.textContent = result.messages;
@@ -192,18 +214,23 @@ function editor(example) {
       say(`Line ${line_of(result.error.begin)}: ${result.error.why}`, 'wrong');
       return false;
     }
-    if (area.value !== original) { say('Done.', 'ok'); return true; }
+    if (area.value !== original) { say(`Done. The result is ${result.printed}`, 'ok'); return true; }
     const same = result.printed.trimEnd() === expected.printed && result.messages.trimEnd() === expected.messages;
-    if (same) say('\u2713 Checked: the same result as on the page.', 'ok');
+    if (same) say(`\u2713 Checked: the result is ${result.printed}, as on the page.`, 'ok');
     else say('The result is not the one on the page.', 'wrong');
     return same;
   }
 
-  function close() { list.hidden = true; words = []; }
+  function close() {
+    list.hidden = true;
+    words = [];
+    area.removeAttribute('aria-activedescendant');
+  }
   function choose(i) {
     chosen = (i + words.length) % words.length;
     [...list.children].forEach((item, k) => item.setAttribute('aria-selected', k === chosen));
     list.children[chosen].scrollIntoView({block: 'nearest'});
+    area.setAttribute('aria-activedescendant', list.children[chosen].id);
   }
   function insert(word) {
     const from = area.selectionStart - typed.length;
@@ -212,13 +239,6 @@ function editor(example) {
     typing();
   }
   async function typing() {
-    if (!area.value.includes(fixed)) {
-      const place = area.selectionStart;
-      area.value = last;
-      area.setSelectionRange(place, place);
-      close();
-      return say('A struct cannot be written by hand here. Change the values in main.', 'wrong');
-    }
     last = area.value;
     await ready;
     if (area.value !== original)
@@ -236,8 +256,8 @@ function editor(example) {
     if (!rest.length) return close();
     typed = first[0] ?? '';
     words = rest.map(([word]) => word);
-    list.replaceChildren(...words.map(word => {
-      const item = make('li', {textContent: word});
+    list.replaceChildren(...words.map((word, i) => {
+      const item = make('li', {textContent: word, id: `${example.id}-word-${i}`});
       item.setAttribute('role', 'option');
       item.addEventListener('pointerdown', event => { event.preventDefault(); });
       item.addEventListener('click', () => insert(word));
@@ -250,7 +270,8 @@ function editor(example) {
     choose(0);
   }
   area.addEventListener('input', typing);
-  area.addEventListener('focus', load_the_highlighter);
+  // The interpreter comes first: on a slow line the two would share the rate.
+  area.addEventListener('focus', () => ready.then(load_the_highlighter));
   area.addEventListener('blur', close);
   area.addEventListener('keydown', event => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); play(); return; }

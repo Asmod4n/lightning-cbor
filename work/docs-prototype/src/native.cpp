@@ -14,7 +14,7 @@ int main(int, char **arguments)
         return 0;
     }
     const auto r = interpreter::run(source);
-    std::cout << (what == "messages" ? r.messages : r.printed);
+    std::cout << (what == "messages" ? r.messages : r.printed + '\n');
     if (r.error)
         std::cout << "error at \"" << source.substr(r.error->begin, r.error->end - r.error->begin) << "\": " << r.error->why
                   << '\n';

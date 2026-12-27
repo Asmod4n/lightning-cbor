@@ -101,7 +101,10 @@ struct parameter {
 };
 struct example {
     std::string id;
+    std::string of_the_function;
     std::string source;
+    // The struct, which stands before each example.
+    std::vector<word> fixed;
     std::vector<word> words;
     std::string printed;
     std::string messages;
@@ -135,6 +138,8 @@ struct frame {
     std::string title;
     std::string description;
     std::string commit;
+    // The style sheets stand in each page, so the first answer of the server is the whole page.
+    std::string style;
     std::vector<link> navigation;
     // The functions of the group where the reader is.
     std::vector<link> functions;
@@ -278,6 +283,7 @@ int main(int, char **arguments)
 {
     const std::filesystem::path out = arguments[1], examples = arguments[2];
     const std::string commit = arguments[3], date = arguments[4];
+    const std::string style = read(out / "style.css");
     std::vector<function> functions{
 #include "../out/functions.inc"
     };
@@ -290,8 +296,10 @@ int main(int, char **arguments)
         return *std::ranges::find(groups, scope, &group::name);
     };
     for (function &f : functions) {
-        const std::string source = read(examples / (f.id + ".cpp"));
-        f.example = example{f.id, source, words_of(read(out / (f.id + ".example.words"))),
+        const std::string fixed = f.id.starts_with("schema.") ? "sensor_with_a_tag" : "sensor";
+        const std::string source = read(out / (fixed + ".declaration")) + '\n' + read(examples / (f.id + ".inc"));
+        f.example = example{f.id, f.qualified, source, words_of(read(out / (fixed + ".declaration.words"))),
+                            words_of(read(out / (f.id + ".example.words"))),
                             read(out / (f.id + ".printed")), read(out / (f.id + ".messages"))};
         f.synopsis = words_of(read(out / (f.id + ".declaration.words")));
         group_of(f).functions.push_back(f);
@@ -307,7 +315,8 @@ int main(int, char **arguments)
         if (of_the_group)
             for (const function &f : of_the_group->functions)
                 siblings.push_back({f.id + ".html", f.parts.back(), f.id + ".html" == file});
-        return frame{std::move(title), std::move(description), commit, std::move(navigation), std::move(siblings)};
+        return frame{std::move(title),      std::move(description), commit,
+                     style,                 std::move(navigation),  std::move(siblings)};
     };
     if (std::string_view{arguments[5]} == "man") {
         for (const function &f : functions) {
@@ -346,9 +355,10 @@ int main(int, char **arguments)
               as_html<web_function>(function_page{
                   frame_of(f.id + ".html", f.qualified, f.summary, &group_of(f)), f}));
         const std::string screen = (out / "screens" / (f.qualified + ".3")).string();
+        frame around = frame_of(f.id + ".html", f.qualified + "(3)", "The man page: " + f.summary, &group_of(f));
+        around.style += read(out / "man.css");
         write(site / (f.id + ".3.html"),
-              as_html<web_man>(man_view{frame_of(f.id + ".html", f.qualified + "(3)", "The man page: " + f.summary,
-                                                 &group_of(f)),
+              as_html<web_man>(man_view{std::move(around),
                                         f,
                                         words_on_the_screen(read(screen + ".wide")),
                                         words_on_the_screen(read(screen + ".narrow"))}));
