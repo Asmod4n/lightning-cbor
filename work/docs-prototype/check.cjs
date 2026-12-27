@@ -75,7 +75,7 @@ const server = http.createServer((q, r) => {
   await p.screenshot({path: shots + 'all.png'});
   for (const width of [360, 720, 1200]) {
     await p.setViewportSize({width, height: 800});
-    for (const f of ['index', 'encode', 'decode', 'at_path', 'doc_end', 'examples', 'repl']) {
+    for (const f of ['index', 'encode', 'decode', 'at_path', 'doc_end', 'examples', 'repl', 'encode.3', 'decode.3', 'at_path.3', 'doc_end.3']) {
       await p.goto(at + f + '.html');
       const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) console.log('too wide:', f, width, over);

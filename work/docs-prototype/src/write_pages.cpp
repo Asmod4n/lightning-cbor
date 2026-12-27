@@ -35,6 +35,34 @@ std::vector<word> words_of(std::string_view written)
     return words;
 }
 
+// The words of a page as a terminal gets it: a letter over itself is bold, a letter over '_' is underlined.
+std::vector<word> words_on_the_screen(std::string_view printed)
+{
+    constexpr char backspace = '\b';
+    const auto size_of_the_letter = [](std::string_view letters) {
+        const auto is_inside_a_letter = [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; };
+        const auto rest = letters.substr(std::min<std::size_t>(1, letters.size()));
+        return 1 + static_cast<std::size_t>(std::ranges::find_if_not(rest, is_inside_a_letter) - rest.begin());
+    };
+    std::vector<word> words;
+    while (!printed.empty()) {
+        std::string_view letter = printed.substr(0, size_of_the_letter(printed));
+        printed.remove_prefix(letter.size());
+        std::optional<std::string> kind;
+        while (printed.starts_with(backspace)) {
+            printed.remove_prefix(1);
+            const std::string_view over = printed.substr(0, size_of_the_letter(printed));
+            kind = letter == "_" && over != "_" ? "underlined" : "bold";
+            letter = over;
+            printed.remove_prefix(over.size());
+        }
+        if (words.empty() || words.back().kind != kind)
+            words.push_back({kind, {}});
+        words.back().text += letter;
+    }
+    return words;
+}
+
 std::vector<std::string> parts_of(std::string_view name)
 {
     constexpr std::string_view scope = "::";
@@ -63,6 +91,7 @@ struct part_of_a_declaration {
 struct named_text {
     std::string name;
     std::vector<piece> pieces;
+    bool is_first = false;
 };
 struct parameter {
     std::string name;
@@ -111,6 +140,12 @@ struct function_page {
     ::frame frame;
     ::function function;
 };
+struct man_view {
+    ::frame frame;
+    ::function function;
+    std::vector<word> wide;
+    std::vector<word> narrow;
+};
 struct functions_page {
     ::frame frame;
     std::vector<function> functions;
@@ -143,6 +178,9 @@ constexpr char web_navigation[] = {
 };
 constexpr char web_footer[] = {
 #embed "../templates/web/footer.mustache" suffix(, 0)
+};
+constexpr char web_man[] = {
+#embed "../templates/web/man.mustache" suffix(, 0)
 };
 constexpr char web_word[] = {
 #embed "../templates/web/word.mustache" suffix(, 0)
@@ -234,6 +272,22 @@ int main(int, char **arguments)
             l.is_here = l.file == file;
         return result;
     };
+    if (std::string_view{arguments[5]} == "man") {
+        for (const function &f : functions) {
+            man_page page{f.qualified, date, commit, f, {}};
+            for (const function &o : functions)
+                if (o.id != f.id)
+                    page.others.push_back({o.qualified, false});
+            std::ranges::sort(page.others, {}, &other::qualified);
+            page.others.back().is_last = true;
+            std::ranges::stable_partition(page.function.before,
+                                          [](const named_text &element) { return element.name == "Effects"; });
+            page.function.before.front().is_first = true;
+            write(out / "man3" / (f.qualified + ".3"),
+                  mustache::render<man, mustache::static_partial<"text", man_text>>(page, "text/troff"));
+        }
+        return 0;
+    }
     const std::filesystem::path site = out / "site";
     write(site / "index.html",
           as_html<web_index>(functions_page{
@@ -250,15 +304,10 @@ int main(int, char **arguments)
     for (const function &f : functions) {
         write(site / (f.id + ".html"),
               as_html<web_function>(function_page{frame_of(f.id + ".html", f.qualified, f.summary), f}));
-        man_page page{f.qualified, date, commit, f, {}};
-        for (const function &o : functions)
-            if (o.id != f.id)
-                page.others.push_back({o.qualified, false});
-        std::ranges::sort(page.others, {}, &other::qualified);
-        page.others.back().is_last = true;
-        std::ranges::stable_partition(page.function.before,
-                                      [](const named_text &element) { return element.name == "Effects"; });
-        write(out / "man3" / (f.qualified + ".3"),
-              mustache::render<man, mustache::static_partial<"text", man_text>>(page, "text/troff"));
+        const std::string screen = (out / "screens" / (f.qualified + ".3")).string();
+        write(site / (f.id + ".3.html"),
+              as_html<web_man>(man_view{frame_of(f.id + ".html", f.qualified + "(3)", "The man page: " + f.summary), f,
+                                        words_on_the_screen(read(screen + ".wide")),
+                                        words_on_the_screen(read(screen + ".narrow"))}));
     }
 }

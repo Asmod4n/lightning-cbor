@@ -17,7 +17,14 @@ for e in encode decode at_path doc_end; do
 done
 node highlight/write_words.mjs examples out
 g++-16 -std=c++26 -freflection -O1 $C src/write_pages.cpp -o out/bin/write_pages
-out/bin/write_pages out examples "$1" "$2"
-for m in out/man3/*; do mandoc -T lint -W warning "$m" || true; done
+out/bin/write_pages out examples "$1" "$2" man
+for m in out/man3/*; do
+	mandoc -T lint -W warning "$m" || true
+	mandoc -T utf8 -O width=80 "$m" > "$m.wide"
+	mandoc -T utf8 -O width=44 "$m" > "$m.narrow"
+done
+mkdir -p out/screens
+mv out/man3/*.wide out/man3/*.narrow out/screens/
+out/bin/write_pages out examples "$1" "$2" web
 cp site/style.css site/site.js vendor/highlight.js out/site/
 ls -l out/site out/man3
