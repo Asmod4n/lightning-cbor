@@ -493,7 +493,7 @@ constexpr std::uint8_t byte_at(std::span<const B, N> all) noexcept
 }
 
 template <std::unsigned_integral U, std::size_t At, byte B, std::size_t N>
-CBOR_ALWAYS_INLINE constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
+CBOR_ALWAYS_INLINE CBOR_FLATTEN constexpr U argument_after_the_head_at(std::span<const B, N> all) noexcept
 {
     if constexpr (sizeof(U) == sizeof(std::uint8_t)) {
         return byte_at<At + rfc8949::size_of_initial_byte>(all);
