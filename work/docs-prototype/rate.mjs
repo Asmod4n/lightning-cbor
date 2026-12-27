@@ -19,6 +19,6 @@ const at = `http://127.0.0.1:${s.address().port}/`;
   await Promise.all(['light', 'dark'].map(async colorScheme => { const p = await b.newPage({colorScheme, viewport: {width: 390, height: 800}, reducedMotion: 'reduce'});
     for (const f of fs.readdirSync(root).filter(f => f.endsWith('.html'))) { await p.goto(at + f); if (await p.$('.example')) await p.waitForSelector('.run'); await look(p, `${colorScheme} ${f}`); }
     await p.goto(at + 'repl.html'); await p.click('.run'); await p.waitForSelector('.status.ok'); await look(p, colorScheme + ' after a run');
-    await p.focus('textarea'); await p.keyboard.press('Control+End'); await p.keyboard.type('cbor::'); await p.waitForSelector('.words li'); await look(p, colorScheme + ' with the list of words'); }));
+    await p.focus('textarea'); await p.keyboard.press('Control+End'); await p.keyboard.type('\ncbor::'); await p.waitForSelector('.words li'); await look(p, colorScheme + ' with the list of words'); }));
   console.log(pages, 'states read by axe-core'); for (const [k, v] of found) console.log(k, '|', v.length, 'times, first', v[0].slice(0, 220)); await b.close(); }
 s.close(); process.exit(0);
