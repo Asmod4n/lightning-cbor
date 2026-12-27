@@ -5,10 +5,30 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer commit of a branch takes the place of a run that is not at its end.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  linux:
+  # Each compiler runs every test with the sanitizers. Three machines share the test files of one compiler.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++-16, clang++-23, g++-15, clang++-21]
+        part: [0, 1, 2]
+        include:
+          - { compiler: g++-16, standard: 26, image: ci, interop: "ON" }
+          - { compiler: clang++-23, standard: 23, image: ci, interop: "ON" }
+          - { compiler: g++-15, standard: 23, image: floor, interop: "OFF" }
+          - { compiler: clang++-21, standard: 23, image: floor, interop: "OFF" }
+    name: ${{ matrix.compiler }}, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
+    env:
+      TEST_IMAGE: ${{ matrix.image }}
+      COMPILER: ${{ matrix.compiler }}
+      STANDARD: ${{ matrix.standard }}
     steps:
       - name: The commit and its submodules, with no action
         run: |
@@ -17,53 +37,25 @@ jobs:
           git fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
           git submodule update -q --init --recursive --depth 1
-      - name: The image of the compilers of Debian sid
-        run: bash images/update.sh ci
-      - name: Every test on g++-16 at C++26 and clang++-23 at C++23
+      - name: The image of the compilers
+        run: bash images/update.sh "$TEST_IMAGE"
+      - name: The tests of this part
         env:
-          TEST_IMAGE: ci
           SANITIZERS: "ON"
-          TEST_BUILDS: g++-16 26 clang++-23 23
+          INTEROP_TEST: ${{ matrix.interop }}
+          TEST_BUILDS: ${{ matrix.compiler }} ${{ matrix.standard }}
           CBOR_BUILD_ROOT: ${{ runner.temp }}/build
           CCACHE_DIR: ${{ runner.temp }}/ccache
+          PART: ${{ matrix.part }}
         run: |
-          mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/')
+          mapfile -t files < <(git ls-files 'test/*.cpp' |
+            grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' |
+            { if [ "$INTEROP_TEST" = ON ]; then cat; else grep -vx 'test/interop.cpp'; fi; } |
+            awk -v part="$PART" 'NR % 3 == part')
           test/run.sh "${files[@]}"
       - name: The example of the README against the installed library
-        env:
-          TEST_IMAGE: ci
-        run: test/install.sh
-      - name: The logs of a failed step
-        if: failure()
-        run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
-  floor:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - name: The commit and its submodules, with no action
-        run: |
-          git init -q .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch -q --depth 1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD
-          git submodule update -q --init --recursive --depth 1
-      - name: The image of the oldest compilers that the library supports
-        run: bash images/update.sh floor
-      - name: Every test on g++-15 and clang++-21 at C++23
-        env:
-          TEST_IMAGE: floor
-          SANITIZERS: "ON"
-          INTEROP_TEST: "OFF"
-          TEST_BUILDS: g++-15 23 clang++-21 23
-          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: |
-          mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' -e '^test/interop.cpp$')
-          test/run.sh "${files[@]}"
-      - name: The example of the README against the installed library
-        env:
-          TEST_IMAGE: floor
-        run: test/install.sh g++-15 23 clang++-21 23
+        if: matrix.part == 0
+        run: test/install.sh "$COMPILER" "$STANDARD"
       - name: The logs of a failed step
         if: failure()
         run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
