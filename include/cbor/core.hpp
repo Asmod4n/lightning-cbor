@@ -2808,13 +2808,11 @@ CBOR_ALWAYS_INLINE constexpr head_in_two_words head_as_two_words(major_type majo
     const std::uint64_t initial_byte = initial_byte_of(major, information);
     const std::uint64_t first_at_the_top = argument
                                            << (bits_of_the_argument - (rfc8949::bits_of_a_byte << doublings));
-    const std::uint64_t first_eight_in_the_order_of_the_wire =
-        (initial_byte << (bits_of_the_argument - rfc8949::bits_of_a_byte)) |
-        (first_at_the_top >> rfc8949::bits_of_a_byte);
     const std::uint64_t argument_in_the_order_of_the_wire = std::byteswap(first_at_the_top);
     return {std::endian::native == std::endian::little
                 ? (argument_in_the_order_of_the_wire << rfc8949::bits_of_a_byte) | initial_byte
-                : first_eight_in_the_order_of_the_wire,
+                : (initial_byte << (bits_of_the_argument - rfc8949::bits_of_a_byte)) |
+                      (first_at_the_top >> rfc8949::bits_of_a_byte),
             static_cast<std::byte>(first_at_the_top & std::numeric_limits<std::uint8_t>::max()),
             rfc8949::size_of_initial_byte + (stands_in_the_initial_byte ? 0U : std::size_t{1} << doublings)};
 }
@@ -2999,6 +2997,12 @@ template <class V> struct size_that_comes_back_after_a_throw {
     V &destination;
     std::size_t size;
     bool is_kept = false;
+    constexpr explicit size_that_comes_back_after_a_throw(V &container) noexcept
+        : destination{container}, size{container.size()}
+    {
+    }
+    size_that_comes_back_after_a_throw(const size_that_comes_back_after_a_throw &) = delete;
+    size_that_comes_back_after_a_throw &operator=(const size_that_comes_back_after_a_throw &) = delete;
     constexpr ~size_that_comes_back_after_a_throw()
     {
         if (!is_kept) [[unlikely]]

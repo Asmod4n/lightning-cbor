@@ -526,18 +526,19 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
 /// A JSONPath query as a template argument: `cbor::structs::at_path<"$.cars[500].engine.cc">`. A query that
 /// this version does not read does not compile.
 template <std::size_t N> struct path_expression {
-    char text[N]{};
+    std::array<char, N> text;
     std::array<detail::segment, N> segments{};
     std::size_t count = 0;
-    consteval path_expression(const char (&literal)[N])
+    consteval path_expression(const char (&literal)[N]) : text{std::to_array(literal)}
     {
-        std::ranges::copy(literal, text);
-        const detail::fault_of_a_path fault =
-            detail::parse_segments(std::string_view{literal, N - 1}, segments, count);
+        const detail::fault_of_a_path fault = detail::parse_segments(view(), segments, count);
         if (fault != detail::fault_of_a_path::none)
             throw fault;
     }
-    constexpr std::string_view view() const & noexcept { return std::string_view{text, N - 1}; }
+    constexpr std::string_view view() const & noexcept
+    {
+        return std::string_view{std::span{text}.template first<N - 1>()};
+    }
     void view() const && = delete;
     /// The count of indices that a call gives: one for each pair of braces in the query.
     constexpr std::size_t count_of_arguments() const noexcept

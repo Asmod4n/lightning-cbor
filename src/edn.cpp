@@ -365,7 +365,7 @@ decode_result append_the_first_data_item(std::string &text, std::span<const std:
 {
     if (the_bytes_stand_in_the_text(encoded, text)) [[unlikely]]
         throw_invalid_argument("cbor: diagnose does not read bytes that stand in its own text");
-    size_that_comes_back_after_a_throw<std::string> guard{text, text.size()};
+    size_that_comes_back_after_a_throw<std::string> guard{text};
     report_of_the_error report;
     const auto end = append_the_data_item(text, start_at(encoded), encoded, report);
     if (!end) [[unlikely]]

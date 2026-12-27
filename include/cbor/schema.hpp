@@ -2737,7 +2737,7 @@ constexpr const encode_result encode(std::vector<B, A> &destination, const T &va
 {
     if constexpr (std::same_as<B, std::byte>) {
         constexpr std::size_t size = detail::encoded_size_of<T>();
-        detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
+        detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
         detail::growing_sink<B, A> sink{destination};
         detail::store<T, 0>(sink.room_for(size).template first<size>(), value);
         guard.is_kept = true;
@@ -2779,7 +2779,7 @@ template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
-    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
+    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
     detail::growing_sink<B, A> sink{destination};
     detail::put_schema(sink, value);
     detail::throw_for_a_wrong_value_in(sink);

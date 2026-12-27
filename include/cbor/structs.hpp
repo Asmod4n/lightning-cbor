@@ -800,6 +800,7 @@ template <class T, class Bytes> class owning
     constexpr owning() = default;
     owning(const owning &) = delete;
     owning &operator=(const owning &) = delete;
+    constexpr ~owning() = default;
     constexpr owning(owning &&from) noexcept
         : bytes{std::move(from.bytes)}, value{std::exchange(from.value, T{})}
     {
@@ -958,7 +959,7 @@ template <detail::output_range_of_bytes R, detail::data_item T>
 template <byte B, class A, detail::data_item T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
-    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
+    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
     detail::blocked_sink<B, A> sink{destination};
     detail::append(sink, value);
     sink.flush();

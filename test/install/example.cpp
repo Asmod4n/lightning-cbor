@@ -34,8 +34,9 @@ int main()
     std::vector<std::byte> message;
     cbor::structs::encode(message, boiler);
 
-    // The sensor that is read takes at most the 4096 bytes of this block, whatever the message says.
-    std::array<std::byte, 4096> block;
+    // The sensor that is read takes at most the bytes of this block, whatever the message says.
+    constexpr std::size_t memory_limit = 4096;
+    std::array<std::byte, memory_limit> block{};
     std::pmr::monotonic_buffer_resource memory{block.data(), block.size(), std::pmr::null_memory_resource()};
     sensor read{0, std::pmr::string{&memory}, std::pmr::vector<double>{&memory},
                 std::pmr::vector<std::pmr::string>{&memory}};
