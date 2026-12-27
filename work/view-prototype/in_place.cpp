@@ -246,7 +246,7 @@ template <class T, bool is_checked> class view_of
     }
 };
 
-template <bool is_checked> bool add_the_text(item_bytes from, std::uint64_t &sum)
+template <bool is_checked> CBOR_ALWAYS_INLINE inline bool add_the_text(item_bytes from, std::uint64_t &sum)
 {
     std::string_view text;
     cbor::detail::no_report report;
@@ -308,19 +308,143 @@ template <bool is_checked> void schema_view(benchmark::State &state)
         if (!lot.take(from)) [[unlikely]]
             return false;
         const item_bytes cars = lot.template dynamic<0>();
-        return for_each_element<std::vector<Car>, cbor::detail::size_of_an_offset, is_checked>(
-            cars, [&sum, cars](auto entry) {
+        std::uint64_t sum_here = 0;
+        const bool all = for_each_element<std::vector<Car>, cbor::detail::size_of_an_offset, is_checked>(
+            cars, [&sum_here, cars](auto entry) {
                 if constexpr (is_checked)
                     if (cbor::detail::byte_at<0>(entry) != cbor::detail::head_of<std::uint32_t>()) [[unlikely]]
                         return false;
                 view_of<Car, is_checked> car;
                 return car.take(cbor::detail::bytes_from(
                            cars, cbor::detail::argument_after_the_head_at<std::uint32_t, 0>(entry))) &&
-                       add_the_car<is_checked>(car, sum);
+                       add_the_car<is_checked>(car, sum_here);
             });
+        sum = sum_here;
+        return all;
     });
 }
 
+// The form of the owner: a plain struct whose members are values and views, and nothing else. A list is a view of the
+// standard library too: std::views::iota | std::views::transform over the bytes, and each element is read when the
+// loop asks for it. The one thing that C++ has no type for is the function that turns the bytes into the element.
+template <class Element, class Read> auto list_in_place(item_bytes list, std::uint64_t count, Read read)
+{
+    return std::views::iota(std::uint64_t{0}, count) |
+           std::views::transform([list, read](std::uint64_t i) -> Element { return read(list, i); });
+}
+
+template <class Vector, std::size_t size_of_one> std::uint64_t count_in_place(item_bytes list)
+{
+    constexpr std::size_t size = cbor::detail::heads_up_to_the_count_of<Vector>.size() + sizeof(std::uint32_t);
+    if (list.size() < size) [[unlikely]]
+        throw std::logic_error("bench: a list ends too early");
+    const std::uint64_t count =
+        cbor::detail::argument_after_the_head_at<std::uint32_t, size - cbor::detail::size_of_an_offset>(
+            list.template first<size>());
+    if ((list.size() - size) / size_of_one < count) [[unlikely]]
+        throw std::logic_error("bench: a list ends too early");
+    return count;
+}
+
+struct read_a_wheel {
+    Wheel operator()(item_bytes list, std::uint64_t i) const
+    {
+        using wheels = std::vector<Wheel>;
+        constexpr std::size_t size = cbor::detail::heads_up_to_the_count_of<wheels>.size() + sizeof(std::uint32_t);
+        constexpr std::size_t size_of_one = cbor::detail::size_of_an_element<wheels>();
+        Wheel wheel{};
+        cbor::detail::load<Wheel, 0>(list.subspan(size + i * size_of_one).template first<size_of_one>(), wheel);
+        return wheel;
+    }
+};
+using wheels_in_place = decltype(list_in_place<Wheel>(item_bytes{}, std::uint64_t{0}, read_a_wheel{}));
+
+struct CarOfViews {
+    std::string_view make;
+    std::string_view model;
+    std::uint8_t color;
+    std::uint8_t seats;
+    std::uint8_t doors;
+    wheels_in_place wheels;
+    std::uint16_t length;
+    std::uint16_t width;
+    std::uint16_t height;
+    std::uint32_t weight;
+    Engine engine;
+    float fuel_capacity;
+    float fuel_level;
+    bool has_power_windows;
+    bool has_power_steering;
+    bool has_cruise_control;
+    std::uint8_t cup_holders;
+    bool has_nav_system;
+};
+
+CBOR_ALWAYS_INLINE inline std::string_view text_in_place(item_bytes from)
+{
+    std::string_view text;
+    cbor::detail::no_report report;
+    if (!cbor::detail::read_schema<false>(cbor::detail::start_at(from), text, from, report)) [[unlikely]]
+        throw std::logic_error("bench: a text ends too early");
+    return text;
+}
+
+struct read_a_car {
+    CBOR_ALWAYS_INLINE CarOfViews operator()(item_bytes list, std::uint64_t i) const
+    {
+        constexpr std::size_t size =
+            cbor::detail::heads_up_to_the_count_of<std::vector<Car>>.size() + sizeof(std::uint32_t);
+        const auto entry =
+            list.subspan(size + i * cbor::detail::size_of_an_offset).template first<cbor::detail::size_of_an_offset>();
+        view_of<Car, false> car;
+        if (!car.take(cbor::detail::bytes_from(list, cbor::detail::argument_after_the_head_at<std::uint32_t, 0>(entry))))
+            [[unlikely]]
+            throw std::logic_error("bench: a car ends too early");
+        using wheels = std::vector<Wheel>;
+        const item_bytes bytes_of_the_wheels = car.template dynamic<5>();
+        return {text_in_place(car.template dynamic<0>()),
+                text_in_place(car.template dynamic<1>()),
+                car.template fixed<2>(),
+                car.template fixed<3>(),
+                car.template fixed<4>(),
+                list_in_place<Wheel>(
+                    bytes_of_the_wheels,
+                    count_in_place<wheels, cbor::detail::size_of_an_element<wheels>()>(bytes_of_the_wheels),
+                    read_a_wheel{}),
+                car.template fixed<6>(),
+                car.template fixed<7>(),
+                car.template fixed<8>(),
+                car.template fixed<9>(),
+                car.template fixed<10>(),
+                car.template fixed<11>(),
+                car.template fixed<12>(),
+                car.template fixed<13>(),
+                car.template fixed<14>(),
+                car.template fixed<15>(),
+                car.template fixed<16>(),
+                car.template fixed<17>()};
+    }
+};
+
+void schema_struct_of_views(benchmark::State &state)
+{
+    sum_of_each_copy(state, schema_message(), [](item_bytes from, std::uint64_t &sum) {
+        view_of<ParkingLot, false> lot;
+        if (!lot.take(from)) [[unlikely]]
+            return false;
+        const item_bytes bytes_of_the_cars = lot.template dynamic<0>();
+        const auto cars = list_in_place<CarOfViews>(
+            bytes_of_the_cars, count_in_place<std::vector<Car>, cbor::detail::size_of_an_offset>(bytes_of_the_cars),
+            read_a_car{});
+        std::uint64_t sum_here = 0;
+        for (const CarOfViews &car : cars)
+            sum_here += sum_of_the_car(car);
+        sum = sum_here;
+        return true;
+    });
+}
+
+BENCHMARK(schema_struct_of_views)->Name("sum_schema_struct_of_views_unverified");
 BENCHMARK(schema_view<true>)->Name("sum_schema_view");
 BENCHMARK(schema_view<false>)->Name("sum_schema_view_unverified");
 BENCHMARK(flat_in_place<true>)->Name("sum_flat");
