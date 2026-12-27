@@ -317,8 +317,11 @@ bytes every_way_of_structs(const T &value, const std::type_identity_t<T> &before
 }
 
 // The compiler runs the same ways, so a read outside of the bytes or an overflow is no constant expression.
-template <class T> constexpr bool holds_at_compile_time(const T &value)
+// The value is a copy: with -fsanitize=undefined, g++-15 takes the address of a temporary of a static_assert
+// for no constant.
+template <class T> constexpr bool holds_at_compile_time(const T &temporary)
 {
+    const T value = temporary;
     if (fault_of_structs(value, T{}).way != nullptr)
         return false;
     if constexpr (schema_takes<T>)

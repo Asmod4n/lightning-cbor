@@ -362,7 +362,8 @@ constexpr bool walks(const bytes &message, std::size_t place, const std::vector<
                 walk<path, Root, T>(is_checked, the_first(count, message), index...);
             if (of_the_cut.ec == errc{} ? of_the_cut != expected
                                         : of_the_cut.ec != errc::unexpected_end ||
-                                              !std::ranges::starts_with(expected.items, of_the_cut.items))
+                                              std::ranges::mismatch(expected.items, of_the_cut.items).in2 !=
+                                                  of_the_cut.items.end())
                 return false;
         }
     }

@@ -90,7 +90,8 @@ constexpr bool selects(const bytes &item, const texts &expected, std::size_t pla
     for (std::size_t count = 1; count < item.size(); ++count) {
         const auto of_the_cut = walk<path>(the_first(count, item), got);
         if (of_the_cut ? got != expected
-                       : of_the_cut.ec != errc::unexpected_end || !std::ranges::starts_with(expected, got))
+                       : of_the_cut.ec != errc::unexpected_end ||
+                             std::ranges::mismatch(expected, got).in2 != got.end())
             return false;
     }
     return true;

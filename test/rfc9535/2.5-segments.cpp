@@ -3,7 +3,10 @@
 namespace
 {
 
-static_assert(selects<"$[*][0]">(encoded(std::vector<texts>{{"a", "b"}, {"c"}}), {"a", "c"}));
+static_assert([] {
+    const std::vector<texts> rows{{"a", "b"}, {"c"}};
+    return selects<"$[*][0]">(encoded(rows), {"a", "c"});
+}());
 
 } // namespace
 
