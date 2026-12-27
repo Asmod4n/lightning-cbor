@@ -1,0 +1,194 @@
+// The bench that compares cbor::schema with cbor::structs for the two structs of the README.
+// sample: an identifier, a time and a measured value; three numbers. sensor: a number, a text and two texts in a
+// std::vector. Each struct exists twice with the same members: the one of cbor::schema has a tag number.
+// encode writes into one std::vector that keeps its memory. decode reads the whole struct into one value that
+// keeps its memory. at_path reads one member: the time of the sample, the second place of the sensor.
+// Each row handles count_of_messages messages in one iteration; a row that reads takes each from a block of its own.
+#include "memory_probe.hpp"
+
+#include <benchmark/benchmark.h>
+#include <cbor/path.hpp>
+#include <cbor/schema.hpp>
+#include <cbor/structs.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace schema_and_structs
+{
+
+struct sample {
+    std::uint32_t sensor;
+    std::int64_t time;
+    double value;
+    bool operator==(const sample &) const = default;
+};
+struct schema_sample {
+    std::uint32_t sensor;
+    std::int64_t time;
+    double value;
+    bool operator==(const schema_sample &) const = default;
+};
+struct sensor {
+    std::uint32_t id;
+    std::string name;
+    std::vector<std::string> places;
+    bool operator==(const sensor &) const = default;
+};
+struct schema_sensor {
+    std::uint32_t id;
+    std::string name;
+    std::vector<std::string> places;
+    bool operator==(const schema_sensor &) const = default;
+};
+
+}
+CBOR_DEFINE_TYPE(schema_and_structs::schema_sample, 40100);
+CBOR_DEFINE_TYPE(schema_and_structs::schema_sensor, 40101);
+
+namespace
+{
+using schema_and_structs::sample, schema_and_structs::schema_sample, schema_and_structs::sensor,
+    schema_and_structs::schema_sensor;
+constexpr std::size_t count_of_messages = 100;
+
+template <class T> T the_value();
+template <> sample the_value<sample>() { return {7, 1766102400, 72.25}; }
+template <> schema_sample the_value<schema_sample>() { return {7, 1766102400, 72.25}; }
+template <> sensor the_value<sensor>() { return {7, "boiler", {"cellar", "house 3"}}; }
+template <> schema_sensor the_value<schema_sensor>() { return {7, "boiler", {"cellar", "house 3"}}; }
+
+void put(std::vector<std::byte> &message, const sample &value) { cbor::structs::encode(message, value); }
+void put(std::vector<std::byte> &message, const sensor &value) { cbor::structs::encode(message, value); }
+void put(std::vector<std::byte> &message, const schema_sample &value) { cbor::schema::encode(message, value); }
+void put(std::vector<std::byte> &message, const schema_sensor &value) { cbor::schema::encode(message, value); }
+
+cbor::decode_result take(const std::vector<std::byte> &message, sample &value)
+{
+    return cbor::structs::decode(message, value);
+}
+cbor::decode_result take(const std::vector<std::byte> &message, sensor &value)
+{
+    return cbor::structs::decode(message, value);
+}
+cbor::decode_result take(const std::vector<std::byte> &message, schema_sample &value)
+{
+    return cbor::schema::decode(message, value);
+}
+cbor::decode_result take(const std::vector<std::byte> &message, schema_sensor &value)
+{
+    return cbor::schema::decode(message, value);
+}
+
+template <class T> struct one_member;
+template <> struct one_member<sample> {
+    using type = std::int64_t;
+    static cbor::decode_result take(const std::vector<std::byte> &message, type &member)
+    {
+        return cbor::structs::at_path<"$.time">(message, member);
+    }
+    static type of(const sample &value) { return value.time; }
+};
+template <> struct one_member<schema_sample> {
+    using type = std::int64_t;
+    static cbor::decode_result take(const std::vector<std::byte> &message, type &member)
+    {
+        return cbor::schema::at_path<"$.time", schema_sample>(message, member);
+    }
+    static type of(const schema_sample &value) { return value.time; }
+};
+template <> struct one_member<sensor> {
+    using type = std::string;
+    static cbor::decode_result take(const std::vector<std::byte> &message, type &member)
+    {
+        return cbor::structs::at_path<"$.places[1]">(message, member);
+    }
+    static type of(const sensor &value) { return value.places.back(); }
+};
+template <> struct one_member<schema_sensor> {
+    using type = std::string;
+    static cbor::decode_result take(const std::vector<std::byte> &message, type &member)
+    {
+        return cbor::schema::at_path<"$.places[1]", schema_sensor>(message, member);
+    }
+    static type of(const schema_sensor &value) { return value.places.back(); }
+};
+
+template <class T> void encode(benchmark::State &state)
+{
+    const T value = the_value<T>();
+    std::vector<std::byte> message;
+    put(message, value);
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count_of_messages; ++i) {
+            message.clear();
+            put(message, value);
+            benchmark::DoNotOptimize(message);
+        }
+    }
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+template <class T> std::vector<std::vector<std::byte>> the_messages()
+{
+    std::vector<std::byte> message;
+    put(message, the_value<T>());
+    return std::vector<std::vector<std::byte>>(count_of_messages, message);
+}
+
+template <class T> void decode(benchmark::State &state)
+{
+    const std::vector<std::vector<std::byte>> all = the_messages<T>();
+    T read{};
+    for (auto _ : state) {
+        for (const std::vector<std::byte> &message : all) {
+            const cbor::decode_result result = take(message, read);
+            if (!result) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(read);
+        }
+    }
+    if (read != the_value<T>())
+        throw std::logic_error("bench: the values are not the ones that were written");
+}
+
+template <class T> void at_path(benchmark::State &state)
+{
+    const std::vector<std::vector<std::byte>> all = the_messages<T>();
+    typename one_member<T>::type member{};
+    for (auto _ : state) {
+        for (const std::vector<std::byte> &message : all) {
+            const cbor::decode_result result = one_member<T>::take(message, member);
+            if (!result) [[unlikely]]
+                throw std::logic_error("bench: a message was refused");
+            benchmark::DoNotOptimize(member);
+        }
+    }
+    if (member != one_member<T>::of(the_value<T>()))
+        throw std::logic_error("bench: the member is not the one that was written");
+}
+
+BENCHMARK(encode<schema_sample>)->Name("schema_sample_encode");
+BENCHMARK(encode<sample>)->Name("structs_sample_encode");
+BENCHMARK(decode<schema_sample>)->Name("schema_sample_decode");
+BENCHMARK(decode<sample>)->Name("structs_sample_decode");
+BENCHMARK(at_path<schema_sample>)->Name("schema_sample_at_path");
+BENCHMARK(at_path<sample>)->Name("structs_sample_at_path");
+BENCHMARK(encode<schema_sensor>)->Name("schema_sensor_encode");
+BENCHMARK(encode<sensor>)->Name("structs_sensor_encode");
+BENCHMARK(decode<schema_sensor>)->Name("schema_sensor_decode");
+BENCHMARK(decode<sensor>)->Name("structs_sensor_decode");
+BENCHMARK(at_path<schema_sensor>)->Name("schema_sensor_at_path");
+BENCHMARK(at_path<sensor>)->Name("structs_sensor_at_path");
+
+}
+
+namespace
+{
+BENCHMARK(memory_probe)->Name("memory_probe_after");
+}
+
+BENCHMARK_MAIN();
