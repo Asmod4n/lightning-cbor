@@ -1,6 +1,6 @@
 # Runs before each shell command of a session. Where a command does not keep a goal of the owner, it stops the
 # command and gives the goals to the session again.
-import re, os, sys
+import re, os, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard
@@ -21,6 +21,12 @@ for step in re.split(r"&&|\|\||;|\n", command):
             findings.append((the_branches_of_this_repository,
                              "the session pushes dev and state; every other push is a decision of the owner. This one is: "
                              "git push " + " ".join(arguments)))
+            if arguments[-1:] and arguments[-1].split(":")[-1] in ("main", "refs/heads/main"):
+                lint = subprocess.run([os.path.join(guard.repository, "test", "clang_tidy.sh")], capture_output=True, text=True)
+                if lint.returncode != 0:
+                    findings.append((guard.correct_by_construction,
+                                     "clang-tidy has findings in the library, and main takes none (test/clang_tidy.sh): " +
+                                     " ".join((lint.stdout + lint.stderr).splitlines()[-1:])))
         elif arguments == ["origin", "dev"]:
             changed = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *guard.paths_that_the_tests_cover).strip()
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()

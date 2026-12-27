@@ -1,0 +1,22 @@
+# The checks of the C++ Core Guidelines, the checks for common bugs and the static analyzer of clang.
+# test/clang_tidy.sh runs them. A check that is off contradicts a decision of this library:
+# - macro-usage: CBOR_DEFINE_TYPE is a macro, because a description stands outside every namespace.
+# - invalid-enum-default-initialization: errc{} is the success, as std::errc{} is.
+# - missing-std-forward: at_path calls its function more than once, so it does not move it.
+# - avoid-const-or-ref-data-members: a sink and a guard point at the destination for one call only.
+# - avoid-c-arrays, explicit-constructor: a string literal is a template argument.
+# - easily-swappable-parameters: the types of the parameters of the public API are what the caller has.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cppcoreguidelines-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-invalid-enum-default-initialization,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-explicit-constructor,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-missing-std-forward
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(include/cbor|src)/'
