@@ -101,6 +101,9 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         test/rfc9581/3-time-format.cpp
         test/cbor-sets/tag-258-sets.cpp
         test/rfc3629/3-utf-8-definition.cpp
+        test/draft-ietf-cbor-edn-literals/2.2-numbers.cpp
+        test/draft-ietf-cbor-edn-literals/2.3-strings.cpp
+        test/draft-ietf-cbor-edn-literals/2.4-arrays-maps-tags-and-simple-values.cpp
         test/rfc9535/2.3-name-and-index-selectors.cpp
         test/rfc9535/2.3-wildcard-and-slice-selectors.cpp
         test/rfc9535/2.5-segments.cpp

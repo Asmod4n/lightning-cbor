@@ -20,6 +20,7 @@ enum class errc : std::uint8_t {
     key_not_found,
     value_too_large,
     invalid_utf8,
+    nested_too_deep,
 };
 
 /// What a decode gives back. It is tested as a named object: `auto r = decode(...); if (!r)`.
