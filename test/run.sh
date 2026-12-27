@@ -1,6 +1,7 @@
 #!/bin/bash
 # usage: test/run.sh [<test file>]...
-# Builds the named test files with ASan and UBSan at -O0 in podman and runs them, and nothing else. A test file is
+# Builds the named test files at -O0 in podman and runs them, and nothing else. SANITIZERS=ON adds ASan and UBSan,
+# in a directory of its own. CCACHE_DIR names the directory of ccache and CCACHE_MAXSIZE its size. A test file is
 # test/<specification>/<section>.cpp, test/library/<name>.cpp, test/does_not_compile/<name>.cpp, test/interop.cpp or
 # test/u8string_with_no_utf8_check.cpp.
 # With no argument it takes the test files that differ from origin/dev, in the commits and in the working tree.
@@ -30,8 +31,10 @@ for file in "$@"; do
 done
 tests=$(IFS=';'; echo "$*")
 read -r -a builds <<< "${TEST_BUILDS:-g++-16 26}"
-mkdir -p "$root"
-podman run --rm -v "$repo":/w:ro,Z -v "$root":/b:Z -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e UTF8CHECKS="${UTF8CHECKS:-ON}" -e GMP="${GMP:-OFF}" -e CBOR_TESTS="$tests" "localhost/$image" \
+cache=${CCACHE_DIR:-/home/user/.ccache}
+mkdir -p "$root" "$cache"
+podman run --rm -v "$repo":/w:ro,Z -v "$root":/b:Z -v "$cache":/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-10G}" \
+	-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e SANITIZERS="${SANITIZERS:-OFF}" -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e UTF8CHECKS="${UTF8CHECKS:-ON}" -e GMP="${GMP:-OFF}" -e CBOR_TESTS="$tests" "localhost/$image" \
 	bash /w/test/build-and-test.sh "${builds[@]}"
 mkdir -p "$(dirname "$stamp")"
 touch "$stamp"

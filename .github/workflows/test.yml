@@ -16,8 +16,10 @@ jobs:
       - name: Every test on g++-16 at C++26 and clang++-23 at C++23
         env:
           TEST_IMAGE: ci
+          SANITIZERS: "ON"
           TEST_BUILDS: g++-16 26 clang++-23 23
           CBOR_BUILD_ROOT: ${{ runner.temp }}/build
+          CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
           mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/')
           test/run.sh "${files[@]}"
@@ -40,9 +42,11 @@ jobs:
       - name: Every test on g++-15 and clang++-21 at C++23
         env:
           TEST_IMAGE: floor
+          SANITIZERS: "ON"
           INTEROP_TEST: "OFF"
           TEST_BUILDS: g++-15 23 clang++-21 23
           CBOR_BUILD_ROOT: ${{ runner.temp }}/build
+          CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
           mapfile -t files < <(git ls-files 'test/*.cpp' | grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' -e '^test/interop.cpp$')
           test/run.sh "${files[@]}"
