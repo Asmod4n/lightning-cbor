@@ -875,11 +875,19 @@ template <simple T> constexpr bool takes(const head &found) noexcept
             (found.information == rfc8949::information_of_a_simple_value_in_a_following_byte &&
              found.argument >= rfc8949::least_simple_value_in_a_following_byte));
 }
-template <floating_point T> constexpr bool takes(const head &found) noexcept
+constexpr bool is_an_integer(const head &found) noexcept
+{
+    return found.major == major_type::unsigned_integer || found.major == major_type::negative_integer;
+}
+constexpr bool is_a_floating_point_number(const head &found) noexcept
 {
     return found.major == major_type::simple_or_float &&
            found.information >= rfc8949::information_of_half_precision &&
            found.information <= rfc8949::information_of_double_precision;
+}
+template <floating_point T> constexpr bool takes(const head &found) noexcept
+{
+    return is_a_floating_point_number(found) || is_an_integer(found);
 }
 template <array_of_any_count T> constexpr bool takes(const head &found) noexcept
 {
@@ -1418,12 +1426,34 @@ constexpr bool narrow_with_no_loss(double wide, float &narrow) noexcept
     return true;
 }
 
+template <floating_point T>
+constexpr bool the_integer_gives_the_number_with_no_loss(const head &found, T &value) noexcept
+{
+    if (!is_an_integer(found)) [[unlikely]]
+        return false;
+    const bool is_negative = found.major == major_type::negative_integer;
+    if (is_negative && found.argument == std::numeric_limits<std::uint64_t>::max()) {
+        value = T{2} * static_cast<T>(std::numeric_limits<std::int64_t>::min());
+        return true;
+    }
+    const std::uint64_t magnitude = found.argument + std::uint64_t{is_negative};
+    if (std::bit_width(magnitude) - std::countr_zero(magnitude) > std::numeric_limits<T>::digits) [[unlikely]]
+        return false;
+    value = is_negative ? -static_cast<T>(magnitude) : static_cast<T>(magnitude);
+    return true;
+}
+
 template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
-    if (!next || !takes<T>(found)) [[unlikely]]
+    if (!next) [[unlikely]]
         return {};
+    if (!is_a_floating_point_number(found)) [[unlikely]] {
+        if (!the_integer_gives_the_number_with_no_loss(found, value)) [[unlikely]]
+            return {};
+        return next;
+    }
     const double wide = std::bit_cast<double>(bits_of_double_precision(found));
     if constexpr (std::same_as<T, double>) {
         value = wide;
@@ -1445,7 +1475,7 @@ constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds)
 
 constexpr bool the_head_gives_whole_seconds(const head &found, std::int64_t &seconds) noexcept
 {
-    if (takes<double>(found))
+    if (is_a_floating_point_number(found))
         return the_float_gives_whole_seconds(std::bit_cast<double>(bits_of_double_precision(found)), seconds);
     return the_head_gives_the_signed_integer(found, seconds);
 }
@@ -2152,7 +2182,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
             return {};
         if (is_the_base_time) [[likely]] {
             has_a_base_time = true;
-            the_base_time_is_a_float = takes<double>(value);
+            the_base_time_is_a_float = is_a_floating_point_number(value);
             if (!the_head_gives_whole_seconds(value, parts.seconds)) [[unlikely]] {
                 report(the_base_time_is_a_float || takes<std::int64_t>(value) ? errc::result_out_of_range
                                                                               : errc::incorrect_type,
@@ -2523,8 +2553,8 @@ CBOR_COLD constexpr decode_result find_the_error_behind_the_tag(std::span<const 
         return of_the_head;
     head found{};
     std::ignore = read_head(start_at(encoded), found);
-    const bool is_a_number =
-        takes<std::int64_t>(found) || (std::same_as<T, std::chrono::sys_seconds> && takes<double>(found));
+    const bool is_a_number = takes<std::int64_t>(found) ||
+                             (std::same_as<T, std::chrono::sys_seconds> && is_a_floating_point_number(found));
     return {place_of_the_content, is_a_number ? errc::result_out_of_range : errc::incorrect_type};
 }
 

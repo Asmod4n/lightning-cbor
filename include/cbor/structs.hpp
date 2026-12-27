@@ -583,6 +583,8 @@ template <class T, bool range_is_checked> constexpr bool the_alternative_takes(c
         return the_alternative_takes<std::underlying_type_t<T>, range_is_checked>(found);
     else if constexpr (unsigned_integer<T> || signed_integer<T>)
         return takes<T>(found) && (!range_is_checked || std::in_range<T>(found.argument));
+    else if constexpr (floating_point<T>)
+        return is_a_floating_point_number(found);
     else if constexpr (is_an_optional<T>)
         return takes<std::nullptr_t>(found) ||
                the_alternative_takes<typename T::value_type, range_is_checked>(found);
@@ -604,7 +606,16 @@ template <class... Ts> constexpr std::size_t index_of_the_alternative_that_takes
                 return i;
         }
     }
-    return static_cast<std::size_t>(std::ranges::find(takes_it, true) - takes_it.begin());
+    const auto selected = static_cast<std::size_t>(std::ranges::find(takes_it, true) - takes_it.begin());
+    const bool an_alternative_is_found = selected != sizeof...(Ts);
+    if (an_alternative_is_found || !is_an_integer(found) || (the_alternative_takes<Ts, false>(found) || ...))
+        return selected;
+    const head number_of_double_precision{.major = major_type::simple_or_float,
+                                          .information = rfc8949::information_of_double_precision,
+                                          .argument = 0};
+    const std::array<bool, sizeof...(Ts)> takes_a_float{
+        the_alternative_takes<Ts, true>(number_of_double_precision)...};
+    return static_cast<std::size_t>(std::ranges::find(takes_a_float, true) - takes_a_float.begin());
 }
 
 template <class T>
@@ -863,7 +874,9 @@ namespace structs
 /// key and every text key is passed. A `std::variant` takes the alternative that the head of the item
 /// selects: its major type, and for a tagged alternative its tag number. An unsigned integer goes to an
 /// alternative that holds no negative number before one that does. A variant in which two alternatives take
-/// the same head does not compile. A count in `encoded` reserves memory only for as many elements as the
+/// the same head does not compile. A `float` and a `double` also take an integer that they hold exactly, and
+/// each other integer is `errc::result_out_of_range`; in a variant they take it where no alternative has an
+/// integer type. A count in `encoded` reserves memory only for as many elements as the
 /// bytes left can hold at the least size of an element on the wire; so a container of elements that are large
 /// in memory and small on the wire, such as a `std::vector` of `std::optional` of a large struct read from
 /// nulls, takes that factor more memory than `encoded` has bytes. A `std::unordered_map` and a

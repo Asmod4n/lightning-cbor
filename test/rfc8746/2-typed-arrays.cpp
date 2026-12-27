@@ -104,7 +104,7 @@ TEST_CASE("a container of numbers reads a plain array, and refuses what is no li
     for (std::size_t count = 0; count < three.size(); ++count)
         containers_of_uint16_refuse(ways::the_first(count, three), errc::unexpected_end, count);
     structs_refuse<std::vector<std::uint8_t>>(three, errc::result_out_of_range, 3, {5});
-    structs_refuse<std::vector<double>>(three, errc::incorrect_type, 1, {5});
+    structs_read(three, std::vector<double>{1, 2, 300});
     structs_refuse<std::array<std::uint16_t, 2>>(three, errc::incorrect_type, 0, {5});
     containers_of_uint16_refuse(encoded(std::tuple<int, std::string>{1, "a"}), errc::incorrect_type, 2);
     structs_refuse<std::array<std::uint16_t, 2>>(encoded(std::tuple<int, std::string>{1, "a"}),
