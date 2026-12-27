@@ -1,7 +1,5 @@
-# Puts Shiki, its grammar of C++ and the two default themes of Visual Studio Code into one file.
-# usage: build.sh <directory with node_modules of shiki 4.8.2 and esbuild>
+# Puts Shiki, its grammar of C++ and the two default themes of Visual Studio Code into one file. It runs in a
+# container without a network, with esbuild of the distribution, after fetch.sh.
 set -e
-here=$(cd "$(dirname "$0")" && pwd)
-cp "$here/highlight.js" "$1/highlight.js"
-cd "$1"
-node_modules/.bin/esbuild highlight.js --bundle --minify --format=esm --legal-comments=inline --outfile="$here/../vendor/highlight.js"
+cd "$(dirname "$0")"
+esbuild highlight.js --bundle --minify --format=esm --legal-comments=inline --outfile=../vendor/highlight.js
