@@ -117,9 +117,14 @@ constexpr cursor<B> read_or_report(cursor<B> at, M &place, std::span<const B> en
         next = read(std::move(at), place);
     if constexpr (Report::is_wanted) {
         if (!next) {
-            const decode_result inside =
-                find_the_error_inside<typename item_of_the_member<M>::type>(encoded, offset);
-            report(inside.ec, inside.offset);
+            const auto report_the_error_inside = [&](auto &item) {
+                const decode_result inside = find_the_error_inside_and_change(item, encoded, offset);
+                report(inside.ec, inside.offset);
+            };
+            if constexpr (is_an_optional<M>)
+                report_the_error_inside(place.has_value() ? *place : place.emplace());
+            else
+                report_the_error_inside(place);
         }
     }
     return next;
@@ -719,7 +724,7 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
                 if constexpr (Report::is_wanted) {
                     if (!at) {
                         const decode_result inside =
-                            find_the_error_inside<Alternative>(encoded, place_of_the_head);
+                            find_the_error_inside_and_change(alternative, encoded, place_of_the_head);
                         report(inside.ec, inside.offset);
                     }
                 }
@@ -826,14 +831,15 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
                read_the_tag_number(start_at(bytes.subspan(passed)), tag_of_self_described_cbor))
         passed = place_in(bytes, behind);
     const std::span<const B> item = bytes.subspan(passed);
-    value = T{};
+    empty_and_keep_the_allocator(value);
     if (passed != 0) {
         const cursor<B> end = read(start_at(item), value);
         if (end)
             return {place_in(bytes, end), errc{}};
-        value = T{};
+        empty_and_keep_the_allocator(value);
     }
-    const decode_result of_the_item = find_the_error<T>(item);
+    const decode_result of_the_item = find_the_error_and_change(value, item);
+    empty_and_keep_the_allocator(value);
     return {passed + of_the_item.offset, of_the_item.ec};
 }
 
@@ -881,10 +887,14 @@ namespace structs
 /// in memory and small on the wire, such as a `std::vector` of `std::optional` of a large struct read from
 /// nulls, takes that factor more memory than `encoded` has bytes. A `std::unordered_map` and a
 /// `std::unordered_set` hash the keys of the peer with their own hash: for input from outside, give them a
-/// keyed hash.
+/// keyed hash. A container keeps its allocator, also after an error, and gives it to its elements as the
+/// standard library does. So a `std::pmr` container takes memory only from its resource, and a resource that
+/// is full throws `std::bad_alloc`. The standard library gives no allocator to the member of a struct, to a
+/// `std::optional` or to a `std::variant`: a container that `decode` makes inside of one takes its memory
+/// from `std::pmr::get_default_resource()`.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
-constexpr decode_result decode(const R &encoded, T &value)
+constexpr const decode_result decode(const R &encoded, T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
@@ -892,13 +902,13 @@ constexpr decode_result decode(const R &encoded, T &value)
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result decode(const R &&encoded, T &value) = delete;
+constexpr const decode_result decode(const R &&encoded, T &value) = delete;
 
 /// Reads the first data item of `encoded` into `value`, which then points into `encoded`. A temporary that
 /// owns its bytes does not compile as `encoded`: the view would outlive it.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
@@ -907,7 +917,7 @@ constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 /// at the same bytes.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
@@ -915,7 +925,7 @@ constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 /// Moves `encoded` into `value` and reads its first data item there. The views of the value point into bytes
 /// that the value owns.
 template <byte B, class A, detail::data_item T>
-constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &value)
+constexpr const decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &value)
 {
     return detail::decode_into_owning(std::move(encoded), value);
 }
@@ -928,7 +938,7 @@ constexpr decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vecto
 /// of the calendar and for a `std::variant` that holds no value. `destination` is a contiguous range of bytes
 /// of a fixed size that outlives the call, such as a `std::array`, a C array or a `std::span`.
 template <detail::output_range_of_bytes R, detail::data_item T>
-[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
+[[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     detail::append(sink, value);
@@ -946,7 +956,7 @@ template <detail::output_range_of_bytes R, detail::data_item T>
 /// calendar and for a `std::variant` that holds no value. After any exception, also one of the allocator,
 /// `destination` holds what it held before. It returns the size of `destination` after the item.
 template <byte B, class A, detail::data_item T>
-constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
     detail::blocked_sink<B, A> sink{destination};

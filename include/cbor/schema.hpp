@@ -1840,7 +1840,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             table.front(), table.rest(), remaining_at_the_start, encoded, report,
             [&](cursor<B> next) -> cursor<B> {
                 const std::size_t place_of_the_element = place_in(encoded, next);
-                element_type element{};
+                auto element = value_with_the_allocator_of<element_type>(value);
                 next = read_schema<types_are_checked>(std::move(next), element, encoded, report);
                 if (!next || !the_key_is_new_or_report(value.insert(std::move(element)).second,
                                                        place_of_the_element, report)) [[unlikely]]
@@ -1887,7 +1887,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             table.front(), table.rest(), remaining_at_the_start, encoded, report,
             [&](cursor<B> next) -> cursor<B> {
                 const std::size_t place_of_the_key = place_in(encoded, next);
-                key_type key{};
+                auto key = value_with_the_allocator_of<key_type>(value);
                 next = read_schema<types_are_checked>(std::move(next), key, encoded, report);
                 if (!next) [[unlikely]]
                     return {};
@@ -1974,9 +1974,9 @@ constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
     const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
     if (!end) [[unlikely]] {
         value = T{};
-        T probe{};
         report_of_the_error report;
-        std::ignore = read_schema<types_are_checked>(start_at(bytes), probe, bytes, report);
+        std::ignore = read_schema<types_are_checked>(start_at(bytes), value, bytes, report);
+        value = T{};
         return report.found;
     }
     return {place_in(bytes, end), errc{}};
@@ -2405,7 +2405,7 @@ template <path_expression Path, std::size_t K> constexpr bool a_selector_stands_
 template <class V> constexpr decode_result reset_and_give(V &value, decode_result error)
 {
     if constexpr (!is_a_walk_of_a_schema<V>)
-        value = V{};
+        empty_and_keep_the_allocator(value);
     return error;
 }
 
@@ -2720,7 +2720,7 @@ namespace schema
 /// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
 /// or a `std::span`.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T>
-[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
+[[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
     sink.put(detail::encoded(value));
@@ -2733,7 +2733,7 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T
 /// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
 /// before. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
-constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     if constexpr (std::same_as<B, std::byte>) {
         constexpr std::size_t size = detail::encoded_size_of<T>();
@@ -2759,7 +2759,7 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 /// elements is written and is not read. `destination` is a contiguous range of bytes of a fixed size that
 /// outlives the call, such as a `std::array`, a C array or a `std::span`.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size T>
-[[nodiscard]] constexpr encode_result encode(R &&destination, const T &value)
+[[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
@@ -2776,7 +2776,7 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size
 /// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
 /// before. Every struct is written behind its tag. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
-constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
+constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::throw_a_length_error_unless_a_uint32_counts_the_bytes_of(value);
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination, destination.size()};
@@ -2791,7 +2791,7 @@ constexpr encode_result encode(std::vector<B, A> &destination, const T &value)
 /// `T` states. `encoded` may be longer than the item. After an error, `value` holds `T{}`. Every struct
 /// stands behind its tag, also where its tag is a `cbor::optional_tag`: a peer that sends no tag is refused.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
+CBOR_FLATTEN constexpr const decode_result decode(const R &encoded, T &value) noexcept
 {
     return detail::decode_the_item_of_fixed_size<true>(detail::bytes_of(encoded), value);
 }
@@ -2800,7 +2800,7 @@ CBOR_FLATTEN constexpr decode_result decode(const R &encoded, T &value) noexcept
 /// only that the item lies inside `encoded`. It does not check a type: where a head is not the one that `T`
 /// states, the member gets some value of its type. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_fixed_size T>
-CBOR_FLATTEN constexpr decode_result unverified_decode(const R &encoded, T &value) noexcept
+CBOR_FLATTEN constexpr const decode_result unverified_decode(const R &encoded, T &value) noexcept
 {
     return detail::decode_the_item_of_fixed_size<false>(detail::bytes_of(encoded), value);
 }
@@ -2810,7 +2810,7 @@ CBOR_FLATTEN constexpr decode_result unverified_decode(const R &encoded, T &valu
 /// are not checked to be UTF-8. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
-constexpr decode_result decode(const R &encoded, T &value)
+constexpr const decode_result decode(const R &encoded, T &value)
 {
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
 }
@@ -2818,13 +2818,13 @@ constexpr decode_result decode(const R &encoded, T &value)
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result decode(const R &&encoded, T &value) = delete;
+constexpr const decode_result decode(const R &&encoded, T &value) = delete;
 
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
 }
@@ -2832,7 +2832,7 @@ constexpr decode_result decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
 /// The same read from the bytes that the view `encoded` points at.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
 }
@@ -2843,7 +2843,7 @@ constexpr decode_result decode(R encoded CBOR_CAPTURED_BY(value), T &value)
 /// `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
-constexpr decode_result unverified_decode(const R &encoded, T &value)
+constexpr const decode_result unverified_decode(const R &encoded, T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
@@ -2851,12 +2851,12 @@ constexpr decode_result unverified_decode(const R &encoded, T &value)
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result unverified_decode(const R &&encoded, T &value) = delete;
+constexpr const decode_result unverified_decode(const R &&encoded, T &value) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result unverified_decode(R &encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result unverified_decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
@@ -2864,7 +2864,7 @@ constexpr decode_result unverified_decode(R &encoded CBOR_CAPTURED_BY(value), T 
 /// The same read from the bytes that the view `encoded` points at.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result unverified_decode(R encoded CBOR_CAPTURED_BY(value), T &value)
+constexpr const decode_result unverified_decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
@@ -2881,7 +2881,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
             (!path.selects_several_items())
-constexpr decode_result at_path(const R &encoded, V &value, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, V &value, const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, false, path, 0, T>(
@@ -2893,14 +2893,15 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
                  (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result at_path(const R &&encoded, V &value, Indices... indices) = delete;
+constexpr const decode_result at_path(const R &&encoded, V &value, const Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), V &value,
+                                      const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, false, path, 0, T>(
@@ -2912,7 +2913,8 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), V &value,
+                                      const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<true, false, path, 0, T>(
@@ -2926,7 +2928,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
             (!path.selects_several_items())
-constexpr decode_result unverified_at_path(const R &encoded, V &value, Indices... indices)
+constexpr const decode_result unverified_at_path(const R &encoded, V &value, const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, false, path, 0, T>(
@@ -2938,14 +2940,16 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
                  (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result unverified_at_path(const R &&encoded, V &value, Indices... indices) = delete;
+constexpr const decode_result unverified_at_path(const R &&encoded, V &value,
+                                                 const Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result unverified_at_path(R &encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
+constexpr const decode_result unverified_at_path(const R &encoded CBOR_CAPTURED_BY(value), V &value,
+                                                 const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, false, path, 0, T>(
@@ -2957,7 +2961,8 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
           detail::index_argument... Indices>
     requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
              (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-constexpr decode_result unverified_at_path(R encoded CBOR_CAPTURED_BY(value), V &value, Indices... indices)
+constexpr const decode_result unverified_at_path(const R encoded CBOR_CAPTURED_BY(value), V &value,
+                                                 const Indices... indices)
 {
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, false, path, 0, T>(
@@ -2982,7 +2987,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
              (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
                                                                         std::tuple<Indices...>{indices...});
@@ -2995,7 +3000,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
                  detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
                  (!std::ranges::view<std::remove_cv_t<R>>) &&
                  (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
 
 /// The same for a member that `each` gets as a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
@@ -3004,7 +3009,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
              (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
                                                                         std::tuple<Indices...>{indices...});
@@ -3016,7 +3021,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
              std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
                                                                         std::tuple<Indices...>{indices...});
@@ -3030,7 +3035,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
              (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result unverified_at_path(const R &encoded, F &&each, Indices... indices)
+constexpr const decode_result unverified_at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
                                                                          std::tuple<Indices...>{indices...});
@@ -3043,7 +3048,8 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
                  detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
                  (!std::ranges::view<std::remove_cv_t<R>>) &&
                  (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result unverified_at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+constexpr const decode_result unverified_at_path(const R &&encoded, F &&each,
+                                                 const Indices... indices) = delete;
 
 /// The same for a member that `each` gets as a view into `encoded`.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
@@ -3051,7 +3057,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
              (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result unverified_at_path(R &encoded, F &&each, Indices... indices)
+constexpr const decode_result unverified_at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
                                                                          std::tuple<Indices...>{indices...});
@@ -3063,7 +3069,7 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
              detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
              std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indices)
+constexpr const decode_result unverified_at_path(const R encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
                                                                          std::tuple<Indices...>{indices...});
@@ -3084,7 +3090,7 @@ constexpr decode_result unverified_at_path(R encoded, F &&each, Indices... indic
 template <path_expression path, detail::schema_struct T, byte B, std::size_t N, class V>
     requires detail::names_an_item_of_fixed_place<T, path> &&
              std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-constexpr decode_result replace_at_path(std::span<B, N> encoded, const V &member)
+constexpr const decode_result replace_at_path(std::span<B, N> encoded, const V &member)
 {
     constexpr std::size_t size = detail::size_of_the_fixed_part<T>();
     constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
@@ -3109,7 +3115,7 @@ constexpr decode_result replace_at_path(std::span<B, N> encoded, const V &member
 template <path_expression path, detail::schema_struct T, byte B, class A, class V>
     requires detail::names_an_item_of_fixed_place<T, path> &&
              std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-constexpr decode_result replace_at_path(std::vector<B, A> &encoded, const V &member)
+constexpr const decode_result replace_at_path(std::vector<B, A> &encoded, const V &member)
 {
     return replace_at_path<path, T>(std::span<B>{encoded}, member);
 }

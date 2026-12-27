@@ -4,8 +4,10 @@
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
+#include <array>
 #include <cstdint>
-#include <optional>
+#include <memory_resource>
+#include <new>
 #include <print>
 #include <string>
 #include <string_view>
@@ -14,10 +16,9 @@
 
 struct sensor {
     std::uint32_t id;
-    std::string name;
-    std::vector<double> readings;
-    std::vector<std::string> places;
-    std::optional<std::string> unit;
+    std::pmr::string name;
+    std::pmr::vector<double> readings;
+    std::pmr::vector<std::pmr::string> places;
 };
 
 struct sample {
@@ -29,20 +30,29 @@ CBOR_DEFINE_TYPE(sample, 40100);
 
 int main()
 {
-    const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}, "celsius"};
+    const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}};
     std::vector<std::byte> message;
     cbor::structs::encode(message, boiler);
 
-    sensor read{};
-    const cbor::decode_result result = cbor::structs::decode(message, read);
-    if (!result) {
-        std::println("no sensor: error {} at byte {}", std::to_underlying(result.ec), result.offset);
+    // The sensor that is read takes at most the 4096 bytes of this block, whatever the message says.
+    std::array<std::byte, 4096> block;
+    std::pmr::monotonic_buffer_resource memory{block.data(), block.size(), std::pmr::null_memory_resource()};
+    sensor read{0, std::pmr::string{&memory}, std::pmr::vector<double>{&memory},
+                std::pmr::vector<std::pmr::string>{&memory}};
+    try {
+        const auto result = cbor::structs::decode(message, read);
+        if (!result) {
+            std::println("no sensor: error {} at byte {}", std::to_underlying(result.ec), result.offset);
+            return 1;
+        }
+    } catch (const std::bad_alloc &) {
+        std::println("the message needs more memory than the block has");
         return 1;
     }
-    std::println("{} {} has {} readings", read.id, read.name, read.readings.size());
+    std::println("{} {} has {} readings", read.id, std::string_view{read.name}, read.readings.size());
 
     std::string_view building;
-    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(message, building);
+    const auto found = cbor::structs::at_path<"$.places[1]">(message, building);
     if (!found)
         return 1;
     std::println("the sensor stands in {}", building);
@@ -51,7 +61,7 @@ int main()
     std::vector<std::byte> record;
     cbor::schema::encode(record, written);
     std::int64_t time = 0;
-    const cbor::decode_result at = cbor::schema::at_path<"$.time", sample>(record, time);
+    const auto at = cbor::schema::at_path<"$.time", sample>(record, time);
     if (!at)
         return 1;
     std::println("the sample was taken at {}", time);

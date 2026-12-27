@@ -140,6 +140,12 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         target_precompile_headers(cbor_test PRIVATE test/headers_of_the_dependencies.hpp)
         set_source_files_properties(test/main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
         target_compile_options(cbor_test PRIVATE ${warnings})
+        # One static_assert of a test runs every way of the API, and clang stops at 1048576 steps.
+        set(greatest_count_of_steps_of_a_constant_expression 4194304)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            target_compile_options(cbor_test PRIVATE
+                                   -fconstexpr-steps=${greatest_count_of_steps_of_a_constant_expression})
+        endif()
         target_compile_definitions(cbor_test PRIVATE RFC8949_TEXT="${CMAKE_CURRENT_SOURCE_DIR}/refs/rfc8949.txt")
         add_test(NAME cbor_test COMMAND cbor_test)
     endif()

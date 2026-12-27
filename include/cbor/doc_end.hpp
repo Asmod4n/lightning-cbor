@@ -12,7 +12,7 @@ namespace cbor
 /// Gives the count of bytes of the first data item of `encoded`, after a check that the item is well-formed
 /// (RFC 8949, section 3 and Appendix F). The bytes after the item do not change the result. After an error,
 /// the offset is the place of the error.
-template <range_of_bytes R> constexpr decode_result doc_end(const R &encoded) noexcept
+template <range_of_bytes R> constexpr const decode_result doc_end(const R &encoded) noexcept
 {
     const auto bytes = detail::bytes_of(encoded);
     detail::report_of_the_error report;

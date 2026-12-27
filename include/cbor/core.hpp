@@ -20,6 +20,7 @@
 #include <exception>
 #include <limits>
 #include <list>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -623,6 +624,34 @@ concept map = a_map_takes_the_key<typename T::key_type> && requires(T &value, ty
     value.clear();
     value.size();
 };
+
+template <class V, class Container> constexpr V value_with_the_allocator_of(const Container &container)
+{
+    if constexpr (requires { typename Container::allocator_type; }) {
+        if constexpr (std::allocator_traits<typename Container::allocator_type>::is_always_equal::value)
+            return V{};
+        else
+            return std::make_obj_using_allocator<V>(container.get_allocator());
+    } else if constexpr (requires { container.keys().get_allocator(); }) {
+        return value_with_the_allocator_of<V>(container.keys());
+    } else {
+        return V{};
+    }
+}
+
+template <class T>
+concept has_an_allocator_with_a_state = requires(T &value) {
+    value.clear();
+    value.get_allocator();
+} && !std::allocator_traits<typename T::allocator_type>::is_always_equal::value;
+
+template <class T> constexpr void empty_and_keep_the_allocator(T &value)
+{
+    if constexpr (has_an_allocator_with_a_state<T>)
+        value.clear();
+    else
+        value = T{};
+}
 
 template <class T>
 concept has_a_description = sizeof(cbor::describe_members<T>) != 0 &&
@@ -1904,7 +1933,7 @@ template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
         return {};
     value.clear();
     for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-        typename T::key_type key{};
+        auto key = value_with_the_allocator_of<typename T::key_type>(value);
         next = read(std::move(next), key);
         if (!next) [[unlikely]]
             return {};
@@ -1927,7 +1956,7 @@ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
         return {};
     value.clear();
     for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
-        typename T::key_type key{};
+        auto key = value_with_the_allocator_of<typename T::key_type>(value);
         next = read(std::move(next), key);
         if (!next) [[unlikely]]
             return {};
@@ -2339,12 +2368,14 @@ template <byte B, class... Ts, class Report>
 constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
                                                                std::span<const B> encoded, Report &report);
 
-template <data_item T, byte B> constexpr decode_result find_the_error(std::span<const B> encoded);
+template <data_item T, byte B>
+constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded);
 
 template <data_item T, byte B>
-constexpr decode_result find_the_error_inside(std::span<const B> encoded, std::size_t place)
+constexpr decode_result find_the_error_inside_and_change(T &value, std::span<const B> encoded,
+                                                         std::size_t place)
 {
-    decode_result inside = find_the_error<T>(encoded.subspan(place));
+    decode_result inside = find_the_error_and_change(value, encoded.subspan(place));
     inside.offset += place;
     return inside;
 }
@@ -2373,8 +2404,9 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_head(std::span<const B> 
 }
 
 template <class T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_behind_the_tag_of_the_type(std::span<const B> encoded,
-                                                                            tag_of_the_type tag)
+CBOR_COLD constexpr decode_result
+find_the_error_behind_the_tag_of_the_type_and_change(T &value, std::span<const B> encoded,
+                                                     tag_of_the_type tag)
 {
     const std::size_t place_of_the_tag = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
@@ -2383,7 +2415,7 @@ CBOR_COLD constexpr decode_result find_the_error_behind_the_tag_of_the_type(std:
     const cursor<B> content = read_the_tag(start_at(encoded), tag);
     if (!content)
         return {place_of_the_tag, errc::incorrect_type};
-    return find_the_error_inside<T>(encoded, place_in(encoded, content));
+    return find_the_error_inside_and_change(value, encoded, place_in(encoded, content));
 }
 
 template <byte B>
@@ -2403,8 +2435,10 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_byte_string(std::span<co
 }
 
 template <data_item T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag(std::span<const B> encoded)
+CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_change(T &value,
+                                                                                   std::span<const B> encoded)
 {
+    std::ignore = value;
     const std::size_t place_of_the_head = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
@@ -2436,7 +2470,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag(std::spa
                 const std::size_t place = place_in(encoded, next);
                 next = read(std::move(next), probe);
                 if (!next)
-                    return find_the_error_inside<E>(encoded, place);
+                    return find_the_error_inside_and_change(probe, encoded, place);
             }
             return {place_of_the_head, errc::not_well_formed};
         }
@@ -2466,35 +2500,34 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag(std::spa
             if (found.major != major_type::array)
                 return {place_of_the_array, errc::incorrect_type};
         }
-        T probe{};
+        value.clear();
         for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-            typename T::key_type key{};
+            auto key = value_with_the_allocator_of<typename T::key_type>(value);
             const std::size_t place = place_in(encoded, next);
             next = read(std::move(next), key);
             if (!next)
-                return find_the_error_inside<typename T::key_type>(encoded, place);
-            if (!probe.insert(std::move(key)).second)
+                return find_the_error_inside_and_change(key, encoded, place);
+            if (!value.insert(std::move(key)).second)
                 return {place, errc::duplicate_key};
         }
         return {place_of_the_array, errc::not_well_formed};
     } else if constexpr (array_of_items<T>) {
         for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-            std::ranges::range_value_t<T> probe{};
+            auto probe = value_with_the_allocator_of<std::ranges::range_value_t<T>>(value);
             const std::size_t place = place_in(encoded, next);
             next = read(std::move(next), probe);
             if (!next)
-                return find_the_error_inside<std::ranges::range_value_t<T>>(encoded, place);
+                return find_the_error_inside_and_change(probe, encoded, place);
         }
         return {place_of_the_head, errc::not_well_formed};
     } else if constexpr (tuple_of_items<T>) {
         decode_result of_the_first_element_that_fails{place_of_the_head, errc::not_well_formed};
         const auto the_element_is_read = [&]<std::size_t I>(std::in_place_index_t<I>) {
-            std::tuple_element_t<I, T> probe{};
+            std::tuple_element_t<I, T> &element = std::get<I>(value);
             const std::size_t place = place_in(encoded, next);
-            next = read(std::move(next), probe);
+            next = read(std::move(next), element);
             if (!next)
-                of_the_first_element_that_fails =
-                    find_the_error_inside<std::tuple_element_t<I, T>>(encoded, place);
+                of_the_first_element_that_fails = find_the_error_inside_and_change(element, encoded, place);
             return bool{next};
         };
         [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -2502,20 +2535,20 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag(std::spa
         }(std::make_index_sequence<std::tuple_size_v<T>>{});
         return of_the_first_element_that_fails;
     } else if constexpr (map<T>) {
-        T probe{};
+        value.clear();
         for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
-            typename T::key_type key{};
+            auto key = value_with_the_allocator_of<typename T::key_type>(value);
             const std::size_t place_of_the_key = place_in(encoded, next);
             next = read(std::move(next), key);
             if (!next)
-                return find_the_error_inside<typename T::key_type>(encoded, place_of_the_key);
-            const auto [place, inserted] = probe.try_emplace(std::move(key));
+                return find_the_error_inside_and_change(key, encoded, place_of_the_key);
+            const auto [place, inserted] = value.try_emplace(std::move(key));
             if (!inserted)
                 return {place_of_the_key, errc::duplicate_key};
             const std::size_t place_of_the_value = place_in(encoded, next);
             next = read(std::move(next), place->second);
             if (!next)
-                return find_the_error_inside<typename T::mapped_type>(encoded, place_of_the_value);
+                return find_the_error_inside_and_change(place->second, encoded, place_of_the_value);
         }
         return {place_of_the_head, errc::not_well_formed};
     } else if constexpr (character<T>) {
@@ -2585,38 +2618,38 @@ CBOR_COLD constexpr decode_result find_the_error_of_a_standard_type(std::span<co
     return {place_of_the_content + inside.offset, inside.ec};
 }
 
-template <data_item T, byte B> CBOR_COLD constexpr decode_result find_the_error(std::span<const B> encoded)
+template <data_item T, byte B>
+CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded)
 {
     if constexpr (optional_item<T>) {
-        return find_the_error<typename T::value_type>(encoded);
+        return find_the_error_and_change(value.has_value() ? *value : value.emplace(), encoded);
     } else if constexpr (structure<T>) {
-        T probe{};
         report_of_the_error report;
-        std::ignore = read_structure(start_at(encoded), probe, encoded, report);
+        std::ignore = read_structure(start_at(encoded), value, encoded, report);
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
-        return [&]<class C, tag_of_the_type Tag>(std::type_identity<basic_tagged_item<C, Tag>>) {
-            return find_the_error_behind_the_tag_of_the_type<C>(encoded, Tag);
-        }(std::type_identity<T>{});
-    } else if constexpr (enumeration_that_names_a_tag<T>) {
-        return find_the_error_behind_the_tag_of_the_type<std::underlying_type_t<T>>(
-            encoded, tag_of_the_enumeration<T>());
+        return [&]<class C, tag_of_the_type Tag>(basic_tagged_item<C, Tag> &item) {
+            return find_the_error_behind_the_tag_of_the_type_and_change(item.content, encoded, Tag);
+        }(value);
     } else if constexpr (enumeration<T>) {
-        return find_the_error_of_an_item_with_no_tag<std::underlying_type_t<T>>(encoded);
+        std::underlying_type_t<T> number{};
+        if constexpr (enumeration_that_names_a_tag<T>)
+            return find_the_error_behind_the_tag_of_the_type_and_change(number, encoded,
+                                                                        tag_of_the_enumeration<T>());
+        else
+            return find_the_error_of_an_item_with_no_tag_and_change(number, encoded);
     } else if constexpr (tagged_standard_type<T>) {
         return find_the_error_of_a_standard_type<T>(encoded);
     } else if constexpr (extended_time_or_duration<T>) {
-        T probe{};
         report_of_the_error report;
-        std::ignore = read_the_extended_type(start_at(encoded), probe, encoded, report);
+        std::ignore = read_the_extended_type(start_at(encoded), value, encoded, report);
         return report.found;
     } else if constexpr (is_a_variant<T>) {
-        T probe{};
         report_of_the_error report;
-        std::ignore = read_the_alternative_that_the_head_selects(start_at(encoded), probe, encoded, report);
+        std::ignore = read_the_alternative_that_the_head_selects(start_at(encoded), value, encoded, report);
         return report.found;
     } else {
-        return find_the_error_of_an_item_with_no_tag<T>(encoded);
+        return find_the_error_of_an_item_with_no_tag_and_change(value, encoded);
     }
 }
 

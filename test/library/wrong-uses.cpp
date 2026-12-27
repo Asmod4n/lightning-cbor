@@ -202,6 +202,17 @@ static_assert(walks<const bytes &> == 3 && walks<bytes> == 0 && walks<const byte
 static_assert(ways_of_structs<cbor::bignum, const bytes &> == 3 && ways_of_structs<cbor::bignum, bytes> == 0);
 #endif
 
+// Only the object that a call fills or changes is an argument without const. So a const destination does not
+// compile, and a const message is read, also where the value points into it.
+static_assert(ways_of_structs<const std::string, const bytes &> == 0 &&
+              ways_of_schema<const std::string, const bytes &> == 0);
+static_assert(!is_a_destination<const bytes &>);
+// A result says what happened, so nothing writes to it.
+static_assert(std::is_const_v<decltype(cbor::structs::decode(std::declval<const bytes &>(),
+                                                             std::declval<std::string_view &>()))>);
+static_assert(std::is_const_v<decltype(cbor::structs::encode(std::declval<bytes &>(),
+                                                             std::declval<const std::uint32_t &>()))>);
+
 // A result and an object that owns its bytes are asked while they have a name.
 template <class T>
 concept is_asked = requires(T &&object) { *std::forward<T>(object); };

@@ -25,7 +25,7 @@ decode_result append_the_first_data_item(std::string &text, std::span<const std:
 /// is written twice. A text that is not UTF-8 is `errc::invalid_utf8`, and more than 128 arrays, maps and
 /// tags inside each other are `errc::nested_too_deep`. It throws `std::invalid_argument` where `encoded` lies
 /// in `text`.
-template <range_of_bytes R> decode_result diagnose(std::string &text, const R &encoded)
+template <range_of_bytes R> const decode_result diagnose(std::string &text, const R &encoded)
 {
     return detail::edn::append_the_first_data_item(text,
                                                    detail::view_as<std::byte>(detail::bytes_of(encoded)));

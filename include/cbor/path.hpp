@@ -420,7 +420,7 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
             } else {
                 at = read(std::move(at), leaf);
                 if (!at) [[unlikely]] {
-                    const decode_result inside = find_the_error_inside<Leaf>(encoded, place);
+                    const decode_result inside = find_the_error_inside_and_change(leaf, encoded, place);
                     report(inside.ec, inside.offset);
                     return {};
                 }
@@ -488,14 +488,14 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
 
 template <byte B, data_item T>
 CBOR_COLD constexpr decode_result
-find_the_error_at_the_path(std::string_view text, std::span<const segment> segments,
-                           std::span<const path_argument> arguments, std::span<const B> encoded)
+find_the_error_at_the_path_and_change(T &value, std::string_view text, std::span<const segment> segments,
+                                      std::span<const path_argument> arguments, std::span<const B> encoded)
 {
     report_of_the_error report;
     const cursor<B> at = follow(text, segments, arguments, encoded, report);
     if (!at)
         return report.found;
-    return find_the_error_inside<T>(encoded, place_in(encoded, at));
+    return find_the_error_inside_and_change(value, encoded, place_in(encoded, at));
 }
 
 template <byte B, data_item T>
@@ -508,8 +508,10 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
     const std::size_t place = place_in(encoded, at);
     const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
     if (!end) [[unlikely]] {
-        value = T{};
-        const decode_result error = find_the_error_at_the_path<B, T>(text, segments, arguments, encoded);
+        empty_and_keep_the_allocator(value);
+        const decode_result error =
+            find_the_error_at_the_path_and_change(value, text, segments, arguments, encoded);
+        empty_and_keep_the_allocator(value);
         if constexpr (optional_item<T>) {
             if (error.ec == errc::path_not_found)
                 return {0, errc{}};
@@ -810,7 +812,7 @@ CBOR_COLD constexpr decode_result the_single_reads_decide(std::span<const B> enc
     };
     (read_one.template operator()<paths>(values), ...);
     if (found.ec != errc{}) {
-        ((values = Ts{}), ...);
+        (empty_and_keep_the_allocator(values), ...);
         return found;
     }
     return of_the_first;
@@ -866,7 +868,7 @@ constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...v
     std::size_t place_of_the_first = 0;
     if (fill_in_one_pass<paths...>(start_at(bytes), bytes, false, place_of_the_first, values...)) [[likely]]
         return {place_of_the_first, errc{}};
-    ((values = Ts{}), ...);
+    (empty_and_keep_the_allocator(values), ...);
     return the_single_reads_decide<B, paths...>(bytes, values...);
 }
 
@@ -935,7 +937,7 @@ namespace structs
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
     requires(!path.selects_several_items()) && (!detail::holds_a_view<T>) &&
             (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, T &value, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -948,14 +950,15 @@ constexpr decode_result at_path(const R &encoded, T &value, Indices... indices)
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
                 (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &&encoded, T &value, Indices... indices) = delete;
+constexpr const decode_result at_path(const R &&encoded, T &value, const Indices... indices) = delete;
 
 /// The same read into a `value` that then points into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
+                                      const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -968,7 +971,8 @@ constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(value), T &value, In
 template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> && std::ranges::view<R> &&
             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(value), T &value, Indices... indices)
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
+                                      const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -992,7 +996,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (!(detail::holds_a_view<Ts> || ...))
-constexpr decode_result at_path(const R &encoded, Ts &...values)
+constexpr const decode_result at_path(const R &encoded, Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
@@ -1002,7 +1006,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
                 (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result at_path(const R &&encoded, Ts &...values) = delete;
+constexpr const decode_result at_path(const R &&encoded, Ts &...values) = delete;
 
 /// The same read into values of which one or more then point into `encoded`. A temporary that owns its bytes
 /// does not compile as `encoded`.
@@ -1010,7 +1014,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr decode_result at_path(R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
@@ -1020,7 +1024,7 @@ template <path_expression first, path_expression second, path_expression... more
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(values), Ts &...values)
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
@@ -1042,7 +1046,7 @@ template <path_expression path, range_of_bytes R, class F, detail::index_argumen
             detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
             (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -1057,7 +1061,7 @@ template <path_expression path, range_of_bytes R, class F, detail::index_argumen
                 detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
                 detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
                 (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
 
 /// The same for an `each` whose parameter is a view into `encoded`. A temporary that owns its bytes does not
 /// compile as `encoded`.
@@ -1066,7 +1070,7 @@ template <path_expression path, range_of_bytes R, class F, detail::index_argumen
             detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -1081,7 +1085,7 @@ template <path_expression path, range_of_bytes R, class F, detail::index_argumen
             detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -1109,7 +1113,7 @@ template <path_expression path, path_expression second, path_expression... more,
             detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
             (!detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type>) &&
             (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -1124,7 +1128,7 @@ template <path_expression path, path_expression second, path_expression... more,
                 detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
                 detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
                 (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(const R &&encoded, F &&each, Indices... indices) = delete;
+constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
 
 /// The same calls with parameters of which one or more point into `encoded`.
 template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
@@ -1133,7 +1137,7 @@ template <path_expression path, path_expression second, path_expression... more,
             detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
             detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R &encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
@@ -1149,7 +1153,7 @@ template <path_expression path, path_expression second, path_expression... more,
             detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
             std::ranges::view<R> && std::ranges::borrowed_range<R> &&
             (sizeof...(Indices) == path.count_of_arguments())
-constexpr decode_result at_path(R encoded, F &&each, Indices... indices)
+constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
