@@ -969,8 +969,7 @@ constexpr bool takes(const head &found) noexcept
                std::tuple_size_v<std::remove_cvref_t<decltype(cbor::describe_members<T>::elements)>>;
 }
 
-template <std::ranges::contiguous_range R>
-constexpr auto &element_at(R &elements, std::size_t index) noexcept
+template <std::ranges::contiguous_range R> constexpr auto &element_at(R &elements, std::size_t index) noexcept
 {
     return std::span{elements}.subspan(index).front();
 }
@@ -1189,8 +1188,8 @@ template <byte B> constexpr std::size_t place_in(std::span<const B> encoded, cur
 
 constexpr std::size_t count_of_following_bytes(std::uint8_t additional_information) noexcept
 {
-    return std::size_t{1} << (unsigned{additional_information} -
-                              rfc8949::least_information_with_following_bytes);
+    return std::size_t{1} << static_cast<unsigned>(additional_information -
+                                                   rfc8949::least_information_with_following_bytes);
 }
 
 constexpr bool is_a_reserved_two_byte_encoding_of_a_simple_value(const head &found) noexcept
