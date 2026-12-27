@@ -33,6 +33,11 @@ jobs:
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
+      # Without the header of a library CodeQL takes each of its functions for one that returns int.
+      - name: The headers of the libraries that the interop programs use
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends libcbor-dev libtinycbor-dev libjsoncons-dev
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp
