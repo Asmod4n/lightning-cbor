@@ -1,0 +1,218 @@
+// Writes the web pages and the man pages. The same data goes into both sets of templates. The templates are
+// compiled at compile time, so a template that names no member does not compile.
+// usage: write_pages <output directory> <directory of the examples> <commit> <date>
+#include "tokens.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mustache/mustache.hpp>
+#include <stdexcept>
+
+struct piece {
+    bool is_code;
+    bool is_argument;
+    std::string text;
+};
+struct text {
+    std::vector<piece> pieces;
+};
+struct part_of_a_declaration {
+    std::string text;
+    bool is_argument;
+};
+// An element of the description, an error or an exception.
+struct named_text {
+    std::string name;
+    std::vector<piece> pieces;
+};
+struct parameter {
+    std::string name;
+    bool is_output;
+    std::vector<piece> pieces;
+};
+struct example {
+    std::string id;
+    std::string source;
+    std::vector<token> tokens;
+    std::string printed;
+    std::string messages;
+};
+struct function {
+    std::string id;
+    std::string qualified;
+    std::string header;
+    std::vector<part_of_a_declaration> declaration;
+    std::string summary;
+    std::vector<parameter> parameters;
+    std::vector<named_text> before;
+    text returns;
+    std::vector<named_text> throws;
+    std::vector<named_text> after;
+    std::vector<named_text> errors;
+    std::string standards;
+    std::optional<::example> example;
+    bool has_throws = !throws.empty();
+    bool has_errors = !errors.empty();
+};
+struct link {
+    std::string file;
+    std::string label;
+    bool is_here;
+};
+struct frame {
+    std::string title;
+    std::string description;
+    std::string commit;
+    std::vector<link> navigation;
+};
+struct function_page {
+    ::frame frame;
+    ::function function;
+};
+struct functions_page {
+    ::frame frame;
+    std::vector<function> functions;
+    std::optional<::example> quick;
+};
+struct example_page {
+    ::frame frame;
+    std::optional<::example> example;
+};
+struct other {
+    std::string qualified;
+    bool is_last;
+};
+struct man_page {
+    std::string name;
+    std::string date;
+    std::string commit;
+    ::function function;
+    std::vector<other> others;
+};
+
+constexpr char web_page[] = {
+#embed "../templates/web/page.mustache" suffix(, 0)
+};
+constexpr char web_header[] = {
+#embed "../templates/web/header.mustache" suffix(, 0)
+};
+constexpr char web_navigation[] = {
+#embed "../templates/web/navigation.mustache" suffix(, 0)
+};
+constexpr char web_footer[] = {
+#embed "../templates/web/footer.mustache" suffix(, 0)
+};
+constexpr char web_text[] = {
+#embed "../templates/web/text.mustache" suffix(, 0)
+};
+constexpr char web_parameters[] = {
+#embed "../templates/web/parameters.mustache" suffix(, 0)
+};
+constexpr char web_example[] = {
+#embed "../templates/web/example.mustache" suffix(, 0)
+};
+constexpr char web_element[] = {
+#embed "../templates/web/element.mustache" suffix(, 0)
+};
+constexpr char web_cases[] = {
+#embed "../templates/web/cases.mustache" suffix(, 0)
+};
+constexpr char web_index[] = {
+#embed "../templates/web/index.mustache" suffix(, 0)
+};
+constexpr char web_function[] = {
+#embed "../templates/web/function.mustache" suffix(, 0)
+};
+constexpr char web_examples[] = {
+#embed "../templates/web/examples.mustache" suffix(, 0)
+};
+constexpr char web_repl[] = {
+#embed "../templates/web/repl.mustache" suffix(, 0)
+};
+constexpr char man[] = {
+#embed "../templates/man/page.mustache" suffix(, 0)
+};
+constexpr char man_text[] = {
+#embed "../templates/man/text.mustache" suffix(, 0)
+};
+
+std::string read(const std::filesystem::path &file)
+{
+    std::ifstream stream{file, std::ios::binary};
+    if (!stream)
+        throw std::runtime_error("cannot read " + file.string());
+    std::string whole{std::istreambuf_iterator<char>{stream}, {}};
+    if (whole.ends_with('\n'))
+        whole.pop_back();
+    return whole;
+}
+
+void write(const std::filesystem::path &file, const std::expected<std::string, mustache::Error> &page)
+{
+    if (!page)
+        throw std::runtime_error(file.string() + ": " + std::string{page.error().what});
+    std::ofstream{file, std::ios::binary} << *page;
+}
+
+template <mustache::fixed_string Body, class Page> auto as_html(const Page &page)
+{
+    using mustache::static_partial;
+    return mustache::render<Body, static_partial<"page", web_page>, static_partial<"header", web_header>,
+                            static_partial<"navigation", web_navigation>, static_partial<"footer", web_footer>,
+                            static_partial<"text", web_text>, static_partial<"parameters", web_parameters>,
+                            static_partial<"example", web_example>, static_partial<"element", web_element>,
+                            static_partial<"cases", web_cases>>(page);
+}
+
+int main(int, char **arguments)
+{
+    const std::filesystem::path out = arguments[1], examples = arguments[2];
+    const std::string commit = arguments[3], date = arguments[4];
+    std::vector<function> functions{
+#include "../out/functions.inc"
+    };
+    std::vector<link> pages{{"index.html", "Home", false}};
+    for (function &f : functions) {
+        const std::string source = read(examples / (f.id + ".cpp"));
+        f.example = example{f.id, source, tokens_of(source), read(out / (f.id + ".printed")),
+                            read(out / (f.id + ".messages"))};
+        pages.push_back({f.id + ".html", f.id, false});
+    }
+    pages.push_back({"examples.html", "All examples", false});
+    pages.push_back({"repl.html", "Try it", false});
+
+    const auto frame_of = [&](std::string file, std::string title, std::string description) {
+        frame result{std::move(title), std::move(description), commit, pages};
+        for (link &l : result.navigation)
+            l.is_here = l.file == file;
+        return result;
+    };
+    const std::filesystem::path site = out / "site";
+    write(site / "index.html",
+          as_html<web_index>(functions_page{
+              frame_of("index.html", "lightning-cbor docs", "A C++ library that reads and writes CBOR into your own types."),
+              functions, functions[1].example}));
+    write(site / "examples.html",
+          as_html<web_examples>(functions_page{
+              frame_of("examples.html", "All examples", "Every example of lightning-cbor, with its result."),
+              functions, std::nullopt}));
+    write(site / "repl.html",
+          as_html<web_repl>(example_page{
+              frame_of("repl.html", "Try it", "A small C++ interpreter that knows lightning-cbor."),
+              functions[1].example}));
+    for (const function &f : functions) {
+        write(site / (f.id + ".html"),
+              as_html<web_function>(function_page{frame_of(f.id + ".html", f.qualified, f.summary), f}));
+        man_page page{f.qualified, date, commit, f, {}};
+        for (const function &o : functions)
+            if (o.id != f.id)
+                page.others.push_back({o.qualified, false});
+        std::ranges::sort(page.others, {}, &other::qualified);
+        page.others.back().is_last = true;
+        std::ranges::stable_partition(page.function.before,
+                                      [](const named_text &element) { return element.name == "Effects"; });
+        write(out / "man3" / (f.qualified + ".3"),
+              mustache::render<man, mustache::static_partial<"text", man_text>>(page, "text/troff"));
+    }
+}
