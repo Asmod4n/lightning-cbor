@@ -2208,13 +2208,13 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             using E = std::ranges::range_value_t<T>;
             constexpr std::size_t size_of_one = size_of_an_element<T>();
             const std::span<std::byte> room = sink.room_for(saturating_mul(value.size(), size_of_one));
-            const auto store_each = [](std::span<std::byte> room_of_the_elements, const auto &elements) {
-                std::ignore = every_element_passes_with_its_bytes<size_of_one>(
-                    elements, room_of_the_elements,
-                    [](const E &element, std::span<std::byte, size_of_one> bytes) {
-                        store<E, 0>(bytes, element);
-                        return true;
-                    });
+            const auto store_each = [](std::span<std::byte> rest, const auto &elements) {
+                for (const E &element : elements) {
+                    if (rest.size() < size_of_one) [[unlikely]]
+                        return;
+                    store<E, 0>(rest.template first<size_of_one>(), element);
+                    rest = rest.subspan(size_of_one);
+                }
             };
 #if defined(CBOR_HAS_REFLECTION_AND_SIMD)
             if constexpr (std::ranges::contiguous_range<T> && element_of_a_byte_shuffle<E>) {
