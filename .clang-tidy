@@ -30,6 +30,9 @@ Checks: >
 CheckOptions:
   # std::variant::emplace reads the value that it just made, so its access cannot fail.
   bugprone-exception-escape.IgnoredExceptions: 'std::bad_variant_access,bad_variant_access'
+  # A block of a typed array of a std::deque is written before it is read, and its first part only. A write of zeros
+  # over all of it is work for nothing. The memory sanitizer sees a read of a part with no value.
+  cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
   # A deleted copy leaves no move behind.
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
 WarningsAsErrors: '*'

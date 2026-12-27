@@ -759,7 +759,7 @@ constexpr void load_in_one_piece(std::span<const B, N> all, T &value) noexcept
         std::array<std::uint64_t, words> image;
         for (std::size_t first = 0; first < words_in_vectors; first += words_of_a_vector) {
             const std::simd::vec<std::uint64_t, words_of_a_vector> wide(
-                [&](int i) { return made[first + static_cast<std::size_t>(i)]; });
+                [&](int i) { return element_at(made, first + static_cast<std::size_t>(i)); });
             std::simd::unchecked_store(wide,
                                        std::span{image}.subspan(first).template first<words_of_a_vector>());
         }
@@ -945,12 +945,13 @@ struct tables_of_a_byte_shuffle {
 
     constexpr void copy_a_byte_between(std::size_t place_on_the_wire, std::size_t place_in_memory)
     {
-        frame[place_on_the_wire] = 0;
-        from_which_byte_of_memory[place_on_the_wire] = static_cast<std::uint8_t>(place_in_memory);
-        from_which_byte_of_the_wire[place_in_memory] = static_cast<std::uint8_t>(place_on_the_wire);
-        bits_that_memory_keeps[place_in_memory] = every_bit;
-        bits_that_every_value_has[place_on_the_wire] = 0;
-        value_of_those_bits[place_on_the_wire] = 0;
+        element_at(frame, place_on_the_wire) = 0;
+        element_at(from_which_byte_of_memory, place_on_the_wire) = static_cast<std::uint8_t>(place_in_memory);
+        element_at(from_which_byte_of_the_wire, place_in_memory) =
+            static_cast<std::uint8_t>(place_on_the_wire);
+        element_at(bits_that_memory_keeps, place_in_memory) = every_bit;
+        element_at(bits_that_every_value_has, place_on_the_wire) = 0;
+        element_at(value_of_those_bits, place_on_the_wire) = 0;
     }
 };
 
@@ -964,10 +965,10 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
     } else if constexpr (schema_null<T>) {
     } else if constexpr (boolean<T>) {
         tables.copy_a_byte_between(place_on_the_wire, place_in_memory);
-        tables.frame[place_on_the_wire] = head_of<T>();
-        tables.bits_that_memory_keeps[place_in_memory] = bits_of_a_bool;
-        tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
-        tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
+        element_at(tables.frame, place_on_the_wire) = head_of<T>();
+        element_at(tables.bits_that_memory_keeps, place_in_memory) = bits_of_a_bool;
+        element_at(tables.bits_that_every_value_has, place_on_the_wire) = mask_of_the_head_of<T>();
+        element_at(tables.value_of_those_bits, place_on_the_wire) = head_of<T>();
     } else if constexpr (element_of_a_typed_array<T>) {
         const std::size_t most_significant = place_in_memory + sizeof(T) - 1;
         const std::size_t place_of_the_argument = place_on_the_wire + rfc8949::size_of_initial_byte;
@@ -975,18 +976,18 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
             tables.copy_a_byte_between(place_of_the_argument + k, most_significant - k);
         if constexpr (schema_signed<T>) {
             tables.has_a_signed_integer = true;
-            tables.frame[place_on_the_wire] = head_of<T>();
-            tables.change_for_a_negative[place_on_the_wire] = bit_of_the_negative_major_type;
-            tables.sign_from_which_byte_of_memory[place_on_the_wire] =
+            element_at(tables.frame, place_on_the_wire) = head_of<T>();
+            element_at(tables.change_for_a_negative, place_on_the_wire) = bit_of_the_negative_major_type;
+            element_at(tables.sign_from_which_byte_of_memory, place_on_the_wire) =
                 static_cast<std::uint8_t>(most_significant);
-            tables.bits_that_every_value_has[place_on_the_wire] = mask_of_the_head_of<T>();
-            tables.value_of_those_bits[place_on_the_wire] = head_of<T>();
-            tables.bits_that_every_value_has[place_of_the_argument] = bit_of_the_sign;
+            element_at(tables.bits_that_every_value_has, place_on_the_wire) = mask_of_the_head_of<T>();
+            element_at(tables.value_of_those_bits, place_on_the_wire) = head_of<T>();
+            element_at(tables.bits_that_every_value_has, place_of_the_argument) = bit_of_the_sign;
             for (std::size_t k = 0; k < sizeof(T); ++k) {
-                tables.change_for_a_negative[place_of_the_argument + k] = every_bit;
-                tables.sign_from_which_byte_of_memory[place_of_the_argument + k] =
+                element_at(tables.change_for_a_negative, place_of_the_argument + k) = every_bit;
+                element_at(tables.sign_from_which_byte_of_memory, place_of_the_argument + k) =
                     static_cast<std::uint8_t>(most_significant);
-                tables.head_from_which_byte_of_the_wire[place_in_memory + k] =
+                element_at(tables.head_from_which_byte_of_the_wire, place_in_memory + k) =
                     static_cast<std::uint8_t>(place_on_the_wire);
             }
         }
@@ -1275,10 +1276,10 @@ template <std::size_t N> struct layout_is_recorded {
     bits_of_a_layout<N> found{};
     template <class T, std::size_t At> constexpr bool operator()(std::type_identity<T>, place_at<At>) noexcept
     {
-        found.bits[At] = mask_of_the_head_of<T>();
-        found.value[At] = head_of<T>();
+        std::get<At>(found.bits) = mask_of_the_head_of<T>();
+        std::get<At>(found.value) = head_of<T>();
         if constexpr (schema_signed<type_on_the_wire_t<T>>)
-            found.bits[At + rfc8949::size_of_initial_byte] = bit_of_the_sign;
+            std::get<At + rfc8949::size_of_initial_byte>(found.bits) = bit_of_the_sign;
         return true;
     }
     template <std::array Heads, std::size_t At>

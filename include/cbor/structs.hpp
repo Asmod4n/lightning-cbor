@@ -606,12 +606,12 @@ template <class T, bool range_is_checked> constexpr bool the_alternative_takes(c
 template <class... Ts> constexpr std::size_t index_of_the_alternative_that_takes(const head &found) noexcept
 {
     const std::array<bool, sizeof...(Ts)> takes_it{the_alternative_takes<Ts, true>(found)...};
-    constexpr std::array<bool, sizeof...(Ts)> holds_no_negative{holds_no_negative_number<Ts>...};
     if (found.major == major_type::unsigned_integer) {
-        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
-            if (takes_it[i] && holds_no_negative[i])
-                return i;
-        }
+        const std::array<bool, sizeof...(Ts)> takes_it_and_holds_no_negative{
+            (holds_no_negative_number<Ts> && the_alternative_takes<Ts, true>(found))...};
+        const auto first = std::ranges::find(takes_it_and_holds_no_negative, true);
+        if (first != takes_it_and_holds_no_negative.end())
+            return static_cast<std::size_t>(first - takes_it_and_holds_no_negative.begin());
     }
     const auto selected = static_cast<std::size_t>(std::ranges::find(takes_it, true) - takes_it.begin());
     const bool an_alternative_is_found = selected != sizeof...(Ts);
@@ -654,20 +654,18 @@ template <class... Ts> constexpr bool no_two_alternatives_take_one_head()
 {
     std::vector<std::uint64_t> arguments{0, greatest_argument_of_one_byte, tag_of_a_set};
     (add_the_numbers_that_the_alternative_names<Ts>(arguments), ...);
-    constexpr std::array<bool, sizeof...(Ts)> holds_no_negative{holds_no_negative_number<Ts>...};
-    constexpr std::array<bool, sizeof...(Ts)> holds_a_negative{holds_a_negative_number<Ts>...};
     const auto two_alternatives_take = [&](const head &found) {
-        const std::array<bool, sizeof...(Ts)> takes_it{the_alternative_takes<Ts, true>(found)...};
         std::size_t takers = 0;
         std::size_t with_no_negative = 0;
         std::size_t with_a_negative = 0;
-        for (std::size_t i = 0; i < sizeof...(Ts); ++i) {
-            if (!takes_it[i])
-                continue;
+        const auto count_the_alternative = [&]<class T>(std::type_identity<T>) {
+            if (!the_alternative_takes<T, true>(found))
+                return;
             ++takers;
-            with_no_negative += std::size_t{holds_no_negative[i]};
-            with_a_negative += std::size_t{holds_a_negative[i]};
-        }
+            with_no_negative += std::size_t{holds_no_negative_number<T>};
+            with_a_negative += std::size_t{holds_a_negative_number<T>};
+        };
+        (count_the_alternative(std::type_identity<Ts>{}), ...);
         const bool the_rule_of_major_type_0_selects = found.major == major_type::unsigned_integer &&
                                                       takers == 2 && with_no_negative == 1 &&
                                                       with_a_negative == 1;

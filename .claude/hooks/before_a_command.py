@@ -41,7 +41,10 @@ for step in re.split(r"&&|\|\||;|\n", command):
                 tree_of_no_file = guard.git("hash-object", "-t", "tree", "/dev/null").strip()
                 take_no_finding_of_clang_tidy(tree_of_no_file)
         elif arguments == ["origin", "dev"]:
-            take_no_finding_of_clang_tidy("origin/dev")
+            read_by_clang_tidy = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *paths_that_clang_tidy_reads).strip()
+            if read_by_clang_tidy and not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()) + "-clang-tidy"):
+                findings.append((guard.correct_by_construction,
+                                 "no run of `test/clang_tidy.sh all` passed for the files as they stand in this commit"))
             changed = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *guard.paths_that_the_tests_cover).strip()
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()
             if changed and (dirty or not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()))):

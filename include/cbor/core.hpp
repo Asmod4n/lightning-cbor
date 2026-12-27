@@ -128,6 +128,7 @@ constexpr bool is_an_unassigned_simple_value(std::uint8_t number) noexcept
     return number < rfc8949::information_of_false ||
            number >= rfc8949::least_simple_value_in_a_following_byte;
 }
+struct fills_a_simple_value;
 } // namespace detail
 
 /// A simple value that RFC 8949, section 3.3, leaves unassigned: a number from 0 to 19 or from 32 to 255. The
@@ -150,10 +151,18 @@ class simple_value
 
   private:
     std::uint8_t number_ = 0;
+    friend struct detail::fills_a_simple_value;
 };
 
 namespace detail
 {
+
+struct fills_a_simple_value {
+    static constexpr void with(simple_value &destination, std::uint8_t number) noexcept
+    {
+        destination.number_ = number;
+    }
+};
 
 using rfc8949::major_type;
 
@@ -960,6 +969,12 @@ constexpr bool takes(const head &found) noexcept
                std::tuple_size_v<std::remove_cvref_t<decltype(cbor::describe_members<T>::elements)>>;
 }
 
+template <std::ranges::contiguous_range R>
+constexpr auto &element_at(R &elements, std::size_t index) noexcept
+{
+    return std::span{elements}.subspan(index).front();
+}
+
 struct binary_format {
     unsigned bits_of_exponent;
     unsigned bits_of_significand;
@@ -1406,7 +1421,7 @@ template <byte B, simple T> constexpr cursor<B> read(cursor<B> at, T &value) noe
     cursor<B> next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    value = T{saturating_cast<std::uint8_t>(found.argument)};
+    fills_a_simple_value::with(value, saturating_cast<std::uint8_t>(found.argument));
     return next;
 }
 
@@ -3076,7 +3091,8 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
         const bool is_negative = value < 0;
         sink.put_head(
             head_in_shortest_form(is_negative ? major_type::negative_integer : major_type::unsigned_integer,
-                                  static_cast<argument>(is_negative ? ~value : value)));
+                                  static_cast<argument>(is_negative ? ~static_cast<std::uint64_t>(value)
+                                                                    : static_cast<std::uint64_t>(value))));
     } else if constexpr (std::same_as<T, double>) {
         sink.put_head(float_in_shortest_form(std::bit_cast<std::uint64_t>(value)));
     } else if constexpr (std::same_as<T, float>) {

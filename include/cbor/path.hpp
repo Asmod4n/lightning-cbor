@@ -613,25 +613,26 @@ inline constexpr auto tree_of_the_paths = [] {
     const std::array<std::string_view, count_of_paths> texts{paths.view()...};
     const std::array<std::span<const segment>, count_of_paths> steps{paths.steps()...};
     for (std::size_t path = 0; path < count_of_paths && tree.fault == fault_of_several_paths::none; ++path) {
-        if (steps[path].empty())
+        const std::span<const segment> of_the_path = element_at(steps, path);
+        if (of_the_path.empty())
             tree.fault = fault_of_several_paths::a_path_names_the_root;
         std::size_t node = 0;
-        for (std::size_t k = 0; k < steps[path].size() && tree.fault == fault_of_several_paths::none; ++k) {
-            const segment &step = steps[path][k];
-            const bool is_the_last = k + 1 == steps[path].size();
+        for (std::size_t k = 0; k < of_the_path.size() && tree.fault == fault_of_several_paths::none; ++k) {
+            const segment &step = element_at(of_the_path, k);
+            const bool is_the_last = k + 1 == of_the_path.size();
             if (step.is_a_slice) {
                 tree.fault = fault_of_several_paths::a_path_selects_several_items;
             } else if (step.takes_an_argument) {
                 tree.fault = fault_of_several_paths::a_path_takes_an_argument;
             } else {
-                auto &here = tree.nodes[node];
-                std::size_t found = no_place_in_the_tree;
-                for (std::size_t c = 0; c < here.count; ++c)
-                    if (is_the_same_selector(here.children[c], texts[here.children[c].path_with_the_name],
-                                             step, texts[path]))
-                        found = c;
-                if (found != no_place_in_the_tree) {
-                    const child_of_a_node &child = here.children[found];
+                auto &here = element_at(tree.nodes, node);
+                const auto found = std::ranges::find_if(
+                    std::span{here.children}.first(here.count), [&](const child_of_a_node &child) {
+                        return is_the_same_selector(child, element_at(texts, child.path_with_the_name), step,
+                                                    element_at(texts, path));
+                    });
+                if (found != std::span{here.children}.first(here.count).end()) {
+                    const child_of_a_node &child = *found;
                     if (is_the_last && child.destination != no_place_in_the_tree)
                         tree.fault = fault_of_several_paths::two_paths_name_the_same_item;
                     else if (is_the_last || child.destination != no_place_in_the_tree)
@@ -639,7 +640,7 @@ inline constexpr auto tree_of_the_paths = [] {
                     else
                         node = child.node;
                 } else {
-                    child_of_a_node &child = here.children[here.count++];
+                    child_of_a_node &child = element_at(here.children, here.count++);
                     child.is_a_name = step.is_a_name;
                     child.path_with_the_name = path;
                     child.start_of_the_name = step.start_of_the_name;
@@ -669,9 +670,9 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
 
     template <std::size_t I> constexpr cursor<B> read_the_destination(cursor<B> at)
     {
-        place_of[I] = place_in(encoded, at);
+        std::get<I>(place_of) = place_in(encoded, at);
         at = read(std::move(at), std::get<I>(destinations));
-        is_filled[I] = bool{at};
+        std::get<I>(is_filled) = bool{at};
         if (at)
             --count_of_open_destinations;
         return at;
@@ -695,7 +696,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
 
     template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
     {
-        const node_of_several_paths<Paths> &node = tree.nodes[Node];
+        const node_of_several_paths<Paths> &node = std::get<Node>(tree.nodes);
+        const std::span<const child_of_a_node> children = std::span{node.children}.first(node.count);
         no_report report;
         head container{};
         at = read_head(std::move(at), container);
@@ -716,21 +718,23 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     front_and_rest<B> content = split_at(std::move(at), key.argument);
                     if (!content.rest()) [[unlikely]]
                         return {};
-                    for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c) {
-                        const child_of_a_node &child = node.children[c];
-                        if (!is_found[c] && child.is_a_name &&
-                            is_the_name(content.front(),
-                                        std::span<const char>{texts[child.path_with_the_name]}.subspan(
-                                            child.start_of_the_name, child.size_of_the_name)))
+                    for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
+                        const child_of_a_node &child = element_at(children, c);
+                        if (!element_at(is_found, c) && child.is_a_name &&
+                            is_the_name(
+                                content.front(),
+                                std::span<const char>{element_at(texts, child.path_with_the_name)}.subspan(
+                                    child.start_of_the_name, child.size_of_the_name)))
                             matched = c;
                     }
                     at = content.rest();
                 } else if (key.major == major_type::unsigned_integer ||
                            key.major == major_type::negative_integer) {
-                    for (std::size_t c = 0; c < node.count && matched == no_place_in_the_tree; ++c)
-                        if (!is_found[c] && !node.children[c].is_a_name &&
-                            is_the_integer(key, node.children[c].index))
+                    for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
+                        const child_of_a_node &child = element_at(children, c);
+                        if (!element_at(is_found, c) && !child.is_a_name && is_the_integer(key, child.index))
                             matched = c;
+                    }
                 } else {
                     at = skip_data_items(at_the_key, 1, encoded, report);
                     if (!at) [[unlikely]]
@@ -739,8 +743,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                 if (matched == no_place_in_the_tree) {
                     at = skip_data_items(std::move(at), 1, encoded, report);
                 } else {
-                    is_found[matched] = true;
-                    at = take_the_child(std::move(at), node.children[matched]);
+                    element_at(is_found, matched) = true;
+                    at = take_the_child(std::move(at), element_at(children, matched));
                 }
                 if (!at) [[unlikely]]
                     return {};
@@ -750,20 +754,23 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
             return at;
         }
         if (container.major == major_type::array) {
-            for (std::size_t c = 0; c < node.count; ++c)
-                if (!node.children[c].is_a_name && node.children[c].index < 0) [[unlikely]]
+            for (const child_of_a_node &child : children)
+                if (!child.is_a_name && child.index < 0) [[unlikely]]
                     return {};
             std::uint64_t elements_passed = 0;
             for (;;) {
                 std::size_t next = no_place_in_the_tree;
-                for (std::size_t c = 0; c < node.count; ++c)
-                    if (!is_found[c] && !node.children[c].is_a_name &&
-                        (next == no_place_in_the_tree || node.children[c].index < node.children[next].index))
+                for (std::size_t c = 0; c < children.size(); ++c) {
+                    const child_of_a_node &child = element_at(children, c);
+                    if (!element_at(is_found, c) && !child.is_a_name &&
+                        (next == no_place_in_the_tree || child.index < element_at(children, next).index))
                         next = c;
+                }
                 if (next == no_place_in_the_tree)
                     break;
-                is_found[next] = true;
-                const auto place_of_the_element = static_cast<std::uint64_t>(node.children[next].index);
+                element_at(is_found, next) = true;
+                const child_of_a_node &child = element_at(children, next);
+                const auto place_of_the_element = static_cast<std::uint64_t>(child.index);
                 if (place_of_the_element >= container.argument)
                     continue;
                 const std::uint64_t between = place_of_the_element - elements_passed;
@@ -773,7 +780,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                 at = skip_data_items(std::move(at), between, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
-                at = take_the_child(std::move(at), node.children[next]);
+                at = take_the_child(std::move(at), child);
                 if (!at) [[unlikely]]
                     return {};
                 if (count_of_open_destinations == 0 && !passes_the_whole_item)
@@ -839,15 +846,14 @@ constexpr cursor<B> fill_in_one_pass(cursor<B> at, std::span<const B> encoded, b
     walk_of_several_paths<B, tree, count, Ts...> walk{encoded, {paths.view()...}, std::tie(values...)};
     walk.passes_the_whole_item = passes_the_whole_item;
     cursor<B> end = walk.template pass_the_node<0>(std::move(at));
-    constexpr std::array<bool, count> may_be_absent{optional_item<Ts>...};
-    bool every_value_is_settled = bool{end};
-    for (std::size_t i = 0; i < count; ++i)
-        every_value_is_settled = every_value_is_settled && (walk.is_filled[i] || may_be_absent[i]);
+    const bool every_value_is_settled = [&]<std::size_t... I>(std::index_sequence<I...>) {
+        return bool{end} && ((std::get<I>(walk.is_filled) || optional_item<Ts>) && ...);
+    }(std::index_sequence_for<Ts...>{});
     if (!every_value_is_settled) [[unlikely]]
         return {};
     const auto empty_the_absent = [&]<std::size_t I>(std::in_place_index_t<I>) {
         if constexpr (optional_item<std::tuple_element_t<I, std::tuple<Ts...>>>) {
-            if (!walk.is_filled[I])
+            if (!std::get<I>(walk.is_filled))
                 std::get<I>(walk.destinations).reset();
         }
     };
