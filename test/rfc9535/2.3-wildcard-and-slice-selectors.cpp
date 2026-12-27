@@ -40,5 +40,16 @@ TEST_CASE("a wildcard and a slice select the elements that RFC 9535 states")
     CHECK(numbers == std::vector<int>{5, 3, 5, 3});
     CHECK(at_path<"$[*]">(table_6, add).ec == errc::incorrect_type);
     CHECK(at_path<"$.o[*]">(table_6, add).ec == errc::incorrect_type);
+    // A name on an array is an item that is not there; a name on a number is an item of another kind.
+    CHECK(at_path<"$.a.b[*]">(table_6, add).ec == errc::path_not_found);
+    CHECK(at_path<"$.o.j.b[*]">(table_6, add).ec == errc::incorrect_type);
+    CHECK(numbers.size() == 4);
+
+    // A vector with no bytes holds no data item. Its data() is a null pointer, which a cursor must not take
+    // for an error that was reported already.
+    CHECK(at_path<"$[*]">(bytes{}, add).ec == errc::unexpected_end);
+    CHECK(at_path<"$[1:3]">(bytes{}, add).ec == errc::unexpected_end);
+    CHECK(at_path<"$[*][*]">(bytes{}, add).ec == errc::unexpected_end);
+    CHECK(at_path<"$.a[*]">(bytes{}, add).ec == errc::unexpected_end);
     CHECK(numbers.size() == 4);
 }

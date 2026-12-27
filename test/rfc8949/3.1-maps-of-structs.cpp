@@ -42,6 +42,18 @@ TEST_CASE("a struct passes a key that no member has, and refuses a missing and a
     structs_refuse<only_b>(encoded(std::vector<std::string>{"b", "B"}), errc::incorrect_type, 0);
 }
 
+// A struct with no member is the empty map. Its functions get an empty list of members, and a parameter that
+// no member uses is a warning, which this build turns into an error.
+struct with_no_member {
+    bool operator==(const with_no_member &) const = default;
+};
+
+TEST_CASE("a struct with no member is the empty map")
+{
+    CHECK(every_way_of_structs(with_no_member{}) == encoded(map_of_texts{}));
+    structs_read(encoded(map_of_texts{{"a", "A"}}), with_no_member{});
+}
+
 // A peer may send a key of any type, and a value of any type under it.
 TEST_CASE("a struct passes a pair of any type, and each cut inside such a pair is the end of the bytes")
 {

@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -47,6 +48,12 @@ struct one_text {
     std::string first;
     bool operator==(const one_text &) const = default;
 };
+struct with_a_large_array {
+    std::uint32_t id = 0;
+    std::array<std::byte, 40000> data{};
+    std::uint16_t end = 0;
+    bool operator==(const with_a_large_array &) const = default;
+};
 // Members of every size in an order that is not the order of the wire.
 struct mixed {
     std::string name;
@@ -77,6 +84,7 @@ CBOR_DEFINE_TYPE(nested, 2204);
 CBOR_DEFINE_TYPE(two_texts, 2205);
 CBOR_DEFINE_TYPE(one_text, 2205);
 CBOR_DEFINE_TYPE(mixed, 2206);
+CBOR_DEFINE_TYPE(with_a_large_array, 2207);
 template <class Number> struct cbor::describe_members<before_a_number<Number>> {
     static constexpr std::uint64_t tag{2207};
 };
@@ -159,6 +167,27 @@ TEST_CASE_TEMPLATE("the bytes stand in a vector of each type of byte", B, char, 
 
 // The message is CBOR that every reader takes: here the reader of cbor::structs reads it as the arrays that
 // it is.
+TEST_CASE("a struct with a large array of bytes comes back, and a wrong byte of its heads is refused")
+{
+    // The read compares the layout in words. An expression over every word of this struct is deeper than the
+    // limit of a compiler.
+    const auto value = std::make_unique<with_a_large_array>();
+    value->id = 7;
+    value->data.front() = std::byte{1};
+    value->data.back() = std::byte{2};
+    value->end = 9;
+    const bytes message = ways::encoded_by_schema(*value);
+    const auto read = std::make_unique<with_a_large_array>();
+    CHECK(cbor::schema::decode(message, *read));
+    CHECK(*read == *value);
+    const std::size_t size_of_the_last_member = 1 + sizeof(value->end);
+    const std::size_t place_of_the_last_head = message.size() - size_of_the_last_member;
+    const auto refused =
+        cbor::schema::decode(ways::changed(message, place_of_the_last_head, ways::encoded(false)), *read);
+    CHECK(refused.ec == errc::incorrect_type);
+    CHECK(refused.offset == place_of_the_last_head);
+}
+
 TEST_CASE("the message of cbor::schema is a tagged array with a table of the places")
 {
     using table = std::pair<std::uint32_t, std::uint32_t>;

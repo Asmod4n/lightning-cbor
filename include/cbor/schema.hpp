@@ -1304,6 +1304,7 @@ inline constexpr bits_of_a_layout<N> bits_of_the_layout_of = [] {
 
 inline constexpr std::size_t bytes_of_a_compared_word = sizeof(std::uint64_t);
 inline constexpr std::size_t least_size_of_a_layout_that_is_compared_in_words = 12;
+inline constexpr std::size_t largest_size_of_a_layout_that_is_compared_in_words = 16000;
 
 template <std::size_t N, std::size_t W>
 inline constexpr std::size_t place_of_the_compared_word =
@@ -1320,7 +1321,8 @@ constexpr std::uint64_t word_at(std::span<const B, N> all) noexcept
 template <class T, byte B, std::size_t N>
 constexpr bool the_layout_is_the_one_of(std::span<const B, N> all) noexcept
 {
-    if constexpr (N >= least_size_of_a_layout_that_is_compared_in_words) {
+    if constexpr (N >= least_size_of_a_layout_that_is_compared_in_words &&
+                  N <= largest_size_of_a_layout_that_is_compared_in_words) {
         constexpr const bits_of_a_layout<N> &table = bits_of_the_layout_of<T, N>;
         const std::uint64_t differing = [&]<std::size_t... W>(std::index_sequence<W...>) {
             return (((word_at<place_of_the_compared_word<N, W>>(all) &

@@ -98,7 +98,8 @@ template <structure T, byte B, std::size_t... I>
 constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_sequence<I...>) noexcept
 {
     std::size_t index = sizeof...(I);
-    std::ignore = ((is_the_name_of_the_member<T, I>(key) ? (index = I, true) : false) || ...);
+    if constexpr (sizeof...(I) != 0)
+        std::ignore = ((is_the_name_of_the_member<T, I>(key) ? (index = I, true) : false) || ...);
     return index;
 }
 
@@ -317,7 +318,10 @@ template <structure T, std::size_t... I>
 constexpr bool every_member_that_must_come_was_seen(std::span<const bool, sizeof...(I)> seen,
                                                     std::index_sequence<I...>) noexcept
 {
-    return ((seen[I] || is_an_optional<type_of_member<I, T>>) && ...);
+    if constexpr (sizeof...(I) == 0)
+        return true;
+    else
+        return ((seen[I] || is_an_optional<type_of_member<I, T>>) && ...);
 }
 
 template <structure T, std::size_t... I>
@@ -330,7 +334,8 @@ constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const b
                 one.reset();
         }
     };
-    (empty(member<I>(value), seen[I]), ...);
+    if constexpr (sizeof...(I) != 0)
+        (empty(member<I>(value), seen[I]), ...);
 }
 
 template <structure T, byte B, class Report>

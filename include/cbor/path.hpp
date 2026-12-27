@@ -476,6 +476,8 @@ constexpr decode_result
 call_for_each_item_at_the_path(std::string_view text, std::span<const segment> segments,
                                std::span<const path_argument> arguments, std::span<const B> encoded, F &each)
 {
+    if (encoded.empty()) [[unlikely]]
+        return {0, errc::unexpected_end};
     walk_over_plain_cbor<B, parameter_of<F>, F> walk{text, encoded, each};
     const cursor<B> end =
         walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
@@ -1030,10 +1032,11 @@ constexpr decode_result at_path(R encoded CBOR_CAPTURED_BY(values), Ts &...value
 /// takes one parameter, whose type says as what each item is read; the reference that it gets is valid during
 /// the call only, and what `each` returns is ignored. An element that does not hold the item that the rest of
 /// `path` names gives no call and no error. An item of another kind than `path` states is an error, where RFC
-/// 9535 selects nothing: a selector on an item that is no array, a name on an item that is no map, and an
-/// item that is not of the type of the parameter; so a wildcard on a map is an error. The call ends at the
-/// first error, after the calls for the items before it. After a success, the offset of the result is the
-/// place of the first array that a selector stands on.
+/// 9535 selects nothing: a selector on an item that is no array, a name on an item that is no map and no
+/// array, and an item that is not of the type of the parameter; so a wildcard on a map is an error. A name on
+/// an array is an item that is not there. The call ends at the first error, after the calls for the items
+/// before it. After a success, the offset of the result is the place of the first array that a selector
+/// stands on.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
             detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
