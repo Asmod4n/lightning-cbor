@@ -820,7 +820,8 @@ constexpr void store(std::span<std::byte, N> out, const T &value)
         using argument = std::make_unsigned_t<T>;
         put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
                                      value < 0 ? major_type::negative_integer : major_type::unsigned_integer,
-                                     static_cast<argument>(value < 0 ? ~value : value));
+                                     static_cast<argument>(value < 0 ? ~static_cast<std::uint64_t>(value)
+                                                                     : static_cast<std::uint64_t>(value)));
     } else if constexpr (std::same_as<T, float>) {
         put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
                                      major_type::simple_or_float, std::bit_cast<std::uint32_t>(value));
@@ -2347,8 +2348,9 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
 template <class T, path_expression Path, std::size_t K>
 inline constexpr std::size_t index_of_the_member_at_the_segment = [] {
     const std::array<std::string_view, count_of_members<T>> names = names_of_members<T>();
-    const std::string_view name =
-        Path.view().substr(Path.segments[K].start_of_the_name, Path.segments[K].size_of_the_name);
+    const segment &step = std::get<K>(Path.segments);
+    const std::string_view name{
+        std::span<const char>{Path.view()}.subspan(step.start_of_the_name, step.size_of_the_name)};
     return static_cast<std::size_t>(std::ranges::distance(names.begin(), std::ranges::find(names, name)));
 }();
 
@@ -2370,13 +2372,13 @@ template <class Current, path_expression Path, std::size_t K>
 struct type_at_the_schema_path<Current, Path, K>
     : type_at_the_schema_path<typename Current::value_type, Path, K> {};
 template <structure Current, path_expression Path, std::size_t K>
-    requires(K < Path.count && Path.segments[K].is_a_name &&
+    requires(K < Path.count && std::get<K>(Path.segments).is_a_name &&
              index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current>)
 struct type_at_the_schema_path<Current, Path, K>
     : type_at_the_schema_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>,
                               Path, K + 1> {};
 template <class Current, path_expression Path, std::size_t K>
-    requires(K < Path.count && !Path.segments[K].is_a_name &&
+    requires(K < Path.count && !std::get<K>(Path.segments).is_a_name &&
              (is_a_sequence_of_any_count<Current> || is_a_std_array<Current>) && !byte_string<Current> &&
              !byte_string_of_fixed_size<Current>)
 struct type_at_the_schema_path<Current, Path, K>
@@ -2439,15 +2441,15 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K,
                                        typename Current::value_type>(item, encoded, arguments, value);
     } else if constexpr (is_a_pair_or_a_tuple<Current>) {
-        static_assert(!Path.segments[K].is_a_name,
+        static_assert(!std::get<K>(Path.segments).is_a_name,
                       "cbor: an index of the path selects an element of a std::pair or of a std::tuple");
         static_assert(
-            !Path.segments[K].takes_an_argument && !Path.segments[K].is_a_slice,
+            !std::get<K>(Path.segments).takes_an_argument && !std::get<K>(Path.segments).is_a_slice,
             "cbor: the index of an element of a std::pair or of a std::tuple is written in the path, "
             "because the type of the element follows from it");
         constexpr std::size_t count_of_the_elements = count_of_members<Current>;
         constexpr std::size_t I =
-            std::size_t{count_of_elements_before(Path.segments[K].index, count_of_the_elements)};
+            std::size_t{count_of_elements_before(std::get<K>(Path.segments).index, count_of_the_elements)};
         static_assert(I < count_of_the_elements,
                       "cbor: the std::pair or the std::tuple has no element at the index of the path");
         cursor<B> next =
@@ -2462,7 +2464,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         return read_at_the_schema_path<types_are_checked, goes_forward_only, Path, K + 1,
                                        type_of_member<I, Current>>(next.remaining_bytes(), encoded, arguments,
                                                                    value);
-    } else if constexpr (Path.segments[K].is_a_name) {
+    } else if constexpr (std::get<K>(Path.segments).is_a_name) {
         static_assert(structure<Current>, "cbor: a name of the path selects a member of a struct");
         constexpr std::size_t I = index_of_the_member_at_the_segment<Current, Path, K>;
         static_assert(I < count_of_members<Current>,
@@ -2493,14 +2495,14 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
             "cbor: an index or a selector of the path selects from a std::vector, a std::deque, a std::list, "
             "a std::span or a std::array; a byte string has no elements");
         using E = std::ranges::range_value_t<Current>;
-        constexpr bool takes_an_argument = Path.segments[K].takes_an_argument;
-        constexpr bool is_a_slice = Path.segments[K].is_a_slice;
+        constexpr bool takes_an_argument = std::get<K>(Path.segments).takes_an_argument;
+        constexpr bool is_a_slice = std::get<K>(Path.segments).is_a_slice;
         const auto count_before_the_index = [&](std::uint64_t count) -> std::uint64_t {
             if constexpr (takes_an_argument)
                 return count_of_elements_before_an_argument(
                     std::get<Path.count_of_arguments_before(K)>(arguments), count);
             else
-                return count_of_elements_before(Path.segments[K].index, count);
+                return count_of_elements_before(std::get<K>(Path.segments).index, count);
         };
         const auto read_what_the_segment_selects = [&](std::uint64_t count, std::size_t &end_of_the_reads,
                                                        const auto &read_the_element) -> decode_result {
@@ -2516,10 +2518,11 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     value.an_array_was_entered = true;
                     value.place_of_the_first_array = place;
                 }
-                const std::uint64_t lower = bound_of_a_slice(Path.segments[K].index, count);
-                const std::uint64_t upper =
-                    Path.segments[K].has_an_end ? bound_of_a_slice(Path.segments[K].end, count) : count;
-                const std::uint64_t step = static_cast<std::uint64_t>(Path.segments[K].step);
+                const std::uint64_t lower = bound_of_a_slice(std::get<K>(Path.segments).index, count);
+                const std::uint64_t upper = std::get<K>(Path.segments).has_an_end
+                                                ? bound_of_a_slice(std::get<K>(Path.segments).end, count)
+                                                : count;
+                const std::uint64_t step = static_cast<std::uint64_t>(std::get<K>(Path.segments).step);
                 if (step == 0 || lower >= upper)
                     return {end_of_the_reads, errc{}};
                 for (std::uint64_t before = lower;; before += step) {
@@ -2561,10 +2564,11 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
         if constexpr (has_a_fixed_size<Current>) {
             count = std::tuple_size_v<Current>;
             static_assert(std::in_range<std::uint32_t>(std::tuple_size_v<Current>));
-            static_assert(takes_an_argument || is_a_slice ||
-                              count_of_elements_before(Path.segments[K].index, std::tuple_size_v<Current>) <
-                                  std::tuple_size_v<Current>,
-                          "cbor: the std::array has no element at the index of the path");
+            static_assert(
+                takes_an_argument || is_a_slice ||
+                    count_of_elements_before(std::get<K>(Path.segments).index, std::tuple_size_v<Current>) <
+                        std::tuple_size_v<Current>,
+                "cbor: the std::array has no element at the index of the path");
             constexpr std::size_t size = encoded_size_of<Current>();
             if (item.size() < size) [[unlikely]]
                 return reset_and_give(value, {encoded.size(), errc::unexpected_end});
@@ -2653,7 +2657,7 @@ struct item_at_the_path<Current, Path, K> : std::type_identity<Current> {
 };
 template <structure Current, path_expression Path, std::size_t K>
     requires(
-        K < Path.count && Path.segments[K].is_a_name &&
+        K < Path.count && std::get<K>(Path.segments).is_a_name &&
         index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> &&
         has_a_fixed_size<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>> &&
         requires {
@@ -2670,15 +2674,15 @@ struct item_at_the_path<Current, Path, K>
                          K + 1>::place;
 };
 template <class E, std::size_t N, path_expression Path, std::size_t K>
-    requires(K < Path.count && !Path.segments[K].is_a_name && !Path.segments[K].takes_an_argument &&
-             !Path.segments[K].is_a_slice && !typed_std_array<std::array<E, N>> &&
-             !byte_string_of_fixed_size<std::array<E, N>> &&
-             count_of_elements_before(Path.segments[K].index, N) < N &&
+    requires(K < Path.count && !std::get<K>(Path.segments).is_a_name &&
+             !std::get<K>(Path.segments).takes_an_argument && !std::get<K>(Path.segments).is_a_slice &&
+             !typed_std_array<std::array<E, N>> && !byte_string_of_fixed_size<std::array<E, N>> &&
+             count_of_elements_before(std::get<K>(Path.segments).index, N) < N &&
              requires { typename item_at_the_path<E, Path, K + 1>::type; })
 struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
     static constexpr std::size_t place =
         offset_of_the_element<std::array<E, N>,
-                              std::size_t{count_of_elements_before(Path.segments[K].index, N)}>() +
+                              std::size_t{count_of_elements_before(std::get<K>(Path.segments).index, N)}>() +
         item_at_the_path<E, Path, K + 1>::place;
 };
 
@@ -2696,8 +2700,8 @@ constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
                visit_the_heads_on_the_way<type_of_member<I, Current>, Path, K + 1,
                                           At + offset_of_the_member<Current, I>()>(give);
     } else {
-        constexpr std::size_t I =
-            std::size_t{count_of_elements_before(Path.segments[K].index, std::tuple_size_v<Current>)};
+        constexpr std::size_t I = std::size_t{
+            count_of_elements_before(std::get<K>(Path.segments).index, std::tuple_size_v<Current>)};
         return give(heads_on_the_wire<heads_of<Current>>{}, place_at<At>{}) &&
                visit_the_heads_on_the_way<typename Current::value_type, Path, K + 1,
                                           At + offset_of_the_element<Current, I>()>(give);

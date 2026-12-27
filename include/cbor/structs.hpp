@@ -62,26 +62,27 @@ struct views_in<T> : std::conditional_t<holds_itself<T>::value, std::false_type,
 };
 
 template <structure T>
-constexpr std::array<std::size_t, count_of_members<T>> members_in_the_order_of_their_keys()
+consteval std::array<std::size_t, count_of_members<T>> members_in_the_order_of_their_keys()
 {
     const auto names = names_of_members<T>();
+    const auto name_of = [&](std::size_t place) { return std::span{names}.subspan(place).front(); };
     std::array<std::size_t, count_of_members<T>> order{};
     std::ranges::iota(order, std::size_t{0});
     std::ranges::sort(order, [&](std::size_t left, std::size_t right) {
-        const std::string_view a = std::span{names}[left];
-        const std::string_view b = std::span{names}[right];
+        const std::string_view a = name_of(left);
+        const std::string_view b = name_of(right);
         return a.size() != b.size() ? a.size() < b.size() : a < b;
     });
     return order;
 }
 
 template <structure T, std::size_t I>
-inline constexpr std::size_t size_of_the_name = names_of_members<T>()[I].size();
+inline constexpr std::size_t size_of_the_name = std::get<I>(names_of_members<T>()).size();
 
 template <structure T, std::size_t I, byte B>
 inline constexpr std::array<B, size_of_the_name<T, I>> name_in_bytes = [] {
     std::array<B, size_of_the_name<T, I>> bytes{};
-    std::ranges::transform(names_of_members<T>()[I], bytes.begin(), cast_to<B>);
+    std::ranges::transform(std::get<I>(names_of_members<T>()), bytes.begin(), cast_to<B>);
     return bytes;
 }();
 
@@ -320,17 +321,17 @@ consteval std::size_t least_size_of_a_structure() noexcept
 }
 
 template <structure T, std::size_t... I>
-constexpr bool every_member_that_must_come_was_seen(std::span<const bool, sizeof...(I)> seen,
+constexpr bool every_member_that_must_come_was_seen(const std::array<bool, sizeof...(I)> &seen,
                                                     std::index_sequence<I...>) noexcept
 {
     if constexpr (sizeof...(I) == 0)
         return true;
     else
-        return ((seen[I] || is_an_optional<type_of_member<I, T>>) && ...);
+        return ((std::get<I>(seen) || is_an_optional<type_of_member<I, T>>) && ...);
 }
 
 template <structure T, std::size_t... I>
-constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const bool, sizeof...(I)> seen,
+constexpr void empty_each_optional_that_did_not_come(T &value, const std::array<bool, sizeof...(I)> &seen,
                                                      std::index_sequence<I...>) noexcept
 {
     const auto empty = [](auto &one, bool was_seen) {
@@ -340,7 +341,7 @@ constexpr void empty_each_optional_that_did_not_come(T &value, std::span<const b
         }
     };
     if constexpr (sizeof...(I) != 0)
-        (empty(member<I>(value), seen[I]), ...);
+        (empty(member<I>(value), std::get<I>(seen)), ...);
 }
 
 template <structure T, byte B, class Report>
@@ -433,7 +434,7 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
                 return {};
             continue;
         }
-        bool &was_seen = std::span{seen}[which];
+        bool &was_seen = std::span{seen}.subspan(which).front();
         if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
             return {};
         was_seen = true;
@@ -447,11 +448,11 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         if (!at) [[unlikely]]
             return {};
     }
-    if (!every_member_that_must_come_was_seen<T>(std::span<const bool, count>{seen}, indices)) [[unlikely]] {
+    if (!every_member_that_must_come_was_seen<T>(seen, indices)) [[unlikely]] {
         report(errc::key_not_found, place_of_the_map);
         return {};
     }
-    empty_each_optional_that_did_not_come(value, std::span<const bool, count>{seen}, indices);
+    empty_each_optional_that_did_not_come(value, seen, indices);
     return at;
 }
 
@@ -506,7 +507,8 @@ template <class S, structure T> constexpr void append_the_content_of_a_structure
         sink.put(head_in_shortest_form(major_type::map, count_of_the_members_that_are_written(value, indices))
                      .used());
         [&]<std::size_t... K>(std::index_sequence<K...>) {
-            (append_the_key_and_the_item_of_the_member<S, T, order_of_the_keys<T>[K]>(sink, value), ...);
+            (append_the_key_and_the_item_of_the_member<S, T, std::get<K>(order_of_the_keys<T>)>(sink, value),
+             ...);
         }(indices);
     }
 }

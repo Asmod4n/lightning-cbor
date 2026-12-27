@@ -10,9 +10,25 @@ measure_and_say_what_was_checked = guard.measure_do_not_guess
 the_branches_of_this_repository = 12
 command = guard.the_event().get("tool_input", {}).get("command", "")
 findings = []
+paths_that_clang_tidy_reads = ("include", "src", "test/install", "test/clang_tidy.sh", ".clang-tidy")
+
+
+def take_no_finding_of_clang_tidy(*changed):
+    """clang-tidy reads the whole library in some seconds. It runs where the step saves or pushes a change of it."""
+    if not guard.git("diff", "--name-only", *changed, "--", *paths_that_clang_tidy_reads).strip():
+        return
+    lint = subprocess.run([os.path.join(guard.repository, "test", "clang_tidy.sh")], capture_output=True, text=True)
+    if lint.returncode != 0:
+        findings.append((guard.correct_by_construction,
+                         "clang-tidy has findings in the library, and no step is saved or pushed with one "
+                         "(test/clang_tidy.sh). Repair each one, or prove that it is no fault:\n" +
+                         "\n".join((lint.stdout + lint.stderr).splitlines()[-20:])))
+
 
 for step in re.split(r"&&|\|\||;|\n", command):
     words = step.split()
+    if words[:2] == ["git", "commit"]:
+        take_no_finding_of_clang_tidy("HEAD")
     if "push" in words and words[:1] == ["git"]:
         arguments = [w for w in words[words.index("push") + 1:] if w not in ("-q", "-u", "--quiet", "--set-upstream")]
         for end in ("2>&1", "|", ")"):
@@ -22,12 +38,10 @@ for step in re.split(r"&&|\|\||;|\n", command):
                              "the session pushes dev and state; every other push is a decision of the owner. This one is: "
                              "git push " + " ".join(arguments)))
             if arguments[-1:] and arguments[-1].split(":")[-1] in ("main", "refs/heads/main"):
-                lint = subprocess.run([os.path.join(guard.repository, "test", "clang_tidy.sh")], capture_output=True, text=True)
-                if lint.returncode != 0:
-                    findings.append((guard.correct_by_construction,
-                                     "clang-tidy has findings in the library, and main takes none (test/clang_tidy.sh): " +
-                                     " ".join((lint.stdout + lint.stderr).splitlines()[-1:])))
+                tree_of_no_file = guard.git("hash-object", "-t", "tree", "/dev/null").strip()
+                take_no_finding_of_clang_tidy(tree_of_no_file)
         elif arguments == ["origin", "dev"]:
+            take_no_finding_of_clang_tidy("origin/dev")
             changed = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *guard.paths_that_the_tests_cover).strip()
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()
             if changed and (dirty or not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()))):

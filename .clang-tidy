@@ -1,6 +1,6 @@
 # The checks of the C++ Core Guidelines, the checks for common bugs and the static analyzer of clang.
-# test/clang_tidy.sh runs them. A check that is off contradicts a decision of this library, or cannot see what
-# makes the code right:
+# test/clang_tidy.sh runs them. A check that is off contradicts a decision of this library, or its one finding is
+# proven to be no fault:
 # - macro-usage: CBOR_DEFINE_TYPE is a macro, because a description stands outside every namespace.
 # - macro-parentheses: the macros take types and names of members, and C++ allows no parentheses around them.
 # - invalid-enum-default-initialization: errc{} is the success, as std::errc{} is.
@@ -8,15 +8,10 @@
 # - avoid-const-or-ref-data-members: a sink and a guard point at the destination for one call only.
 # - avoid-c-arrays, explicit-constructor: a string literal is a template argument.
 # - easily-swappable-parameters: the types of the parameters of the public API are what the caller has.
-# - avoid-unchecked-container-access: _GLIBCXX_ASSERTIONS, which the CMake target of the library sets for every
-#   user, checks each operator[] at run time. The parser of a path runs at compile time only, where the compiler
-#   checks each one.
-# - signed-bitwise: a signed integer is two's complement since C++20, so ~ of it has one meaning.
 # - std-exception-baseclass: the one throw of a value that is no exception stands in a consteval function. It
 #   stops the compile, and the compiler prints the name of the fault.
-# - pro-type-reinterpret-cast: view_as in core.hpp is the one place, between types of bytes. The guard of an edit
-#   refuses every other one in include/.
-# - avoid-do-while: a data item has at least one head, so its loop runs once before its condition has a meaning.
+# - pro-type-reinterpret-cast: view_as in core.hpp is the one place, between char, unsigned char and std::byte,
+#   which may stand for the bytes of any object. The guard of an edit refuses every other one in include/.
 Checks: >
   -*,
   bugprone-*,
@@ -25,19 +20,14 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -bugprone-invalid-enum-default-initialization,
   -bugprone-macro-parentheses,
-  -bugprone-signed-bitwise,
   -bugprone-std-exception-baseclass,
   -cppcoreguidelines-avoid-c-arrays,
   -cppcoreguidelines-avoid-const-or-ref-data-members,
-  -cppcoreguidelines-avoid-do-while,
   -cppcoreguidelines-explicit-constructor,
   -cppcoreguidelines-macro-usage,
   -cppcoreguidelines-missing-std-forward,
-  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -cppcoreguidelines-pro-type-reinterpret-cast
 CheckOptions:
-  # The main of the example lets an exception end the program.
-  bugprone-exception-escape.CheckMain: false
   # std::variant::emplace reads the value that it just made, so its access cannot fail.
   bugprone-exception-escape.IgnoredExceptions: 'std::bad_variant_access,bad_variant_access'
   # A deleted copy leaves no move behind.

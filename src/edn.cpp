@@ -41,8 +41,12 @@ void append_the_characters_of(std::string &text, Number number, Format... format
 
 constexpr void append_the_hexadecimal_digits_of(std::string &text, std::uint8_t octet)
 {
-    text.push_back(hexadecimal_digits[octet >> bits_of_a_hexadecimal_digit]);
-    text.push_back(hexadecimal_digits[octet & mask_of_a_hexadecimal_digit]);
+    static_assert(hexadecimal_digits.size() == std::size_t{1} << bits_of_a_hexadecimal_digit);
+    static_assert(hexadecimal_digits.size() == std::size_t{mask_of_a_hexadecimal_digit} + 1);
+    static_assert(std::numeric_limits<std::uint8_t>::digits == 2 * bits_of_a_hexadecimal_digit);
+    const std::span<const char> digits{hexadecimal_digits};
+    text.push_back(digits.subspan(unsigned{octet} >> bits_of_a_hexadecimal_digit).front());
+    text.push_back(digits.subspan(unsigned{octet} & mask_of_a_hexadecimal_digit).front());
 }
 
 template <byte B>
@@ -280,7 +284,7 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
 {
     std::array<open_container, greatest_count_of_open_containers> containers{};
     std::size_t count_of_open_containers = 0;
-    do {
+    for (;;) {
         const std::size_t place_of_the_head = place_in(encoded, at);
         head found{};
         at = read_head_or_report(std::move(at), found, encoded, report);
@@ -348,8 +352,9 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
             text.push_back(character_that_closes(innermost.major));
             --count_of_open_containers;
         }
-    } while (count_of_open_containers != 0);
-    return at;
+        if (count_of_open_containers == 0)
+            return at;
+    }
 }
 
 template <byte B>

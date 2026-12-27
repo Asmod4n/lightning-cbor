@@ -79,86 +79,85 @@ constexpr bool is_a_name_first(char c) noexcept
 inline constexpr std::int64_t greatest_integer_of_a_query = 9007199254740991;
 inline constexpr std::int64_t base_of_decimal = 10;
 
-constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segment> segments,
+consteval fault_of_a_path parse_segments(std::string_view text, std::span<segment> segments,
                                          std::size_t &count) noexcept
 {
     count = 0;
-    if (text.empty() || text.front() != '$')
-        return fault_of_a_path::no_root_identifier;
-    std::size_t at = 1;
-    const auto skip_blanks = [&] {
-        while (at < text.size() && is_a_blank(text[at]))
-            ++at;
+    std::string_view rest = text;
+    const auto the_character_was_taken = [&](char character) {
+        if (!rest.starts_with(character))
+            return false;
+        rest.remove_prefix(1);
+        return true;
     };
+    const auto take_the_characters_that_are = [&](auto wanted) {
+        const std::string_view taken{rest.begin(), std::ranges::find_if_not(rest, wanted)};
+        rest.remove_prefix(taken.size());
+        return taken;
+    };
+    const auto name_that_was_taken = [&](std::string_view name) {
+        return segment{true, text.size() - rest.size() - name.size(), name.size(), 0};
+    };
+    const auto skip_blanks = [&] { take_the_characters_that_are(is_a_blank); };
+    if (!the_character_was_taken('$'))
+        return fault_of_a_path::no_root_identifier;
     for (;;) {
         skip_blanks();
-        if (at == text.size())
+        if (rest.empty())
             return fault_of_a_path::none;
         if (count == segments.size())
             return fault_of_a_path::not_a_segment;
-        segment &found = segments[count];
-        if (text[at] == '.') {
-            ++at;
-            const std::size_t start = at;
-            if (at < text.size() && text[at] == '.')
+        segment &found = segments.subspan(count).front();
+        if (the_character_was_taken('.')) {
+            if (rest.starts_with('.'))
                 return fault_of_a_path::selector_is_not_read_yet;
-            if (at < text.size() && text[at] == '*') {
-                ++at;
+            if (the_character_was_taken('*')) {
                 found = {false, 0, 0, 0};
                 found.is_a_slice = true;
             } else {
-                if (at == text.size() || !is_a_name_first(text[at]))
+                const std::string_view name = take_the_characters_that_are(
+                    [](char character) { return is_a_name_first(character) || is_a_digit(character); });
+                if (name.empty() || is_a_digit(name.front()))
                     return fault_of_a_path::empty_member_name;
-                while (at < text.size() && (is_a_name_first(text[at]) || is_a_digit(text[at])))
-                    ++at;
-                found = {true, start, at - start, 0};
+                found = name_that_was_taken(name);
             }
-        } else if (text[at] == '[') {
-            ++at;
+        } else if (the_character_was_taken('[')) {
             skip_blanks();
-            if (at == text.size())
+            if (rest.empty())
                 return fault_of_a_path::bracket_has_no_end;
-            if (text[at] == '\'' || text[at] == '"') {
-                const char quote = text[at];
-                const std::size_t start = ++at;
-                while (at < text.size() && text[at] != quote) {
-                    if (text[at] == '\\')
-                        return fault_of_a_path::escape_is_not_read_yet;
-                    ++at;
-                }
-                if (at == text.size())
+            if (rest.starts_with('\'') || rest.starts_with('"')) {
+                const char quote = rest.front();
+                rest.remove_prefix(1);
+                const std::string_view name = take_the_characters_that_are(
+                    [quote](char character) { return character != quote && character != '\\'; });
+                if (rest.starts_with('\\'))
+                    return fault_of_a_path::escape_is_not_read_yet;
+                found = name_that_was_taken(name);
+                if (!the_character_was_taken(quote))
                     return fault_of_a_path::string_has_no_end;
-                found = {true, start, at - start, 0};
-                ++at;
-            } else if (text[at] == '{') {
-                ++at;
-                if (at == text.size() || text[at] != '}')
+            } else if (the_character_was_taken('{')) {
+                if (!the_character_was_taken('}'))
                     return fault_of_a_path::braces_are_not_empty;
-                ++at;
                 found = {false, 0, 0, 0, true};
-            } else if (text[at] == '*') {
-                ++at;
+            } else if (the_character_was_taken('*')) {
                 found = {false, 0, 0, 0};
                 found.is_a_slice = true;
             } else {
                 const auto an_integer_starts = [&] {
-                    return at < text.size() && (text[at] == '-' || is_a_digit(text[at]));
+                    return !rest.empty() && (rest.front() == '-' || is_a_digit(rest.front()));
                 };
                 const auto read_an_integer = [&](std::int64_t &integer) {
-                    const bool is_negative = text[at] == '-';
-                    if (is_negative)
-                        ++at;
-                    const std::size_t start = at;
+                    const bool is_negative = the_character_was_taken('-');
+                    const std::string_view digits = take_the_characters_that_are(is_a_digit);
                     std::int64_t value = 0;
-                    while (at < text.size() && is_a_digit(text[at])) {
-                        value = value * base_of_decimal + (text[at] - '0');
+                    for (const char digit : digits) {
+                        value = value * base_of_decimal + (digit - '0');
                         if (value > greatest_integer_of_a_query)
                             return fault_of_a_path::integer_out_of_range;
-                        ++at;
                     }
-                    const bool has_a_leading_zero = at - start > 1 && text[start] == '0';
+                    const bool has_a_leading_zero = digits.size() > 1 && digits.starts_with('0');
                     const bool is_minus_zero = is_negative && value == 0;
-                    if (at == start || has_a_leading_zero || is_minus_zero)
+                    if (digits.empty() || has_a_leading_zero || is_minus_zero)
                         return fault_of_a_path::not_an_integer;
                     integer = is_negative ? -value : value;
                     return fault_of_a_path::none;
@@ -171,9 +170,8 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                         return fault;
                     skip_blanks();
                 }
-                if (at < text.size() && text[at] == ':') {
+                if (the_character_was_taken(':')) {
                     found.is_a_slice = true;
-                    ++at;
                     skip_blanks();
                     if (an_integer_starts()) {
                         const fault_of_a_path fault = read_an_integer(found.end);
@@ -182,8 +180,7 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                         found.has_an_end = true;
                         skip_blanks();
                     }
-                    if (at < text.size() && text[at] == ':') {
-                        ++at;
+                    if (the_character_was_taken(':')) {
                         skip_blanks();
                         if (an_integer_starts()) {
                             const fault_of_a_path fault = read_an_integer(found.step);
@@ -198,11 +195,10 @@ constexpr fault_of_a_path parse_segments(std::string_view text, std::span<segmen
                 }
             }
             skip_blanks();
-            if (at == text.size())
+            if (rest.empty())
                 return fault_of_a_path::bracket_has_no_end;
-            if (text[at] != ']')
+            if (!the_character_was_taken(']'))
                 return fault_of_a_path::selector_is_not_read_yet;
-            ++at;
         } else {
             return fault_of_a_path::not_a_segment;
         }
@@ -221,7 +217,7 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
 {
     if (index >= 0)
         return key.major == major_type::unsigned_integer && key.argument == static_cast<std::uint64_t>(index);
-    return key.major == major_type::negative_integer && key.argument == static_cast<std::uint64_t>(~index);
+    return key.major == major_type::negative_integer && key.argument == ~static_cast<std::uint64_t>(index);
 }
 
 constexpr std::uint64_t count_of_elements_before(std::int64_t index, std::uint64_t count) noexcept
@@ -443,7 +439,7 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
             an_array_was_entered = true;
             place_of_the_first_array = place;
         }
-        const segment &slice = segments[before_the_slice];
+        const segment &slice = segments.subspan(before_the_slice).front();
         const std::uint64_t count = container.argument;
         const std::uint64_t lower = bound_of_a_slice(slice.index, count);
         const std::uint64_t upper = slice.has_an_end ? bound_of_a_slice(slice.end, count) : count;

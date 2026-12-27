@@ -971,7 +971,7 @@ struct binary_format {
     {
         return (std::uint64_t{1} << bits_of_significand) - 1;
     }
-    constexpr std::uint64_t bias() const noexcept { return greatest_exponent() >> 1; }
+    constexpr std::uint64_t bias() const noexcept { return greatest_exponent() >> 1U; }
 };
 inline constexpr binary_format binary16{5, 10};
 inline constexpr binary_format binary32{8, 23};
@@ -1174,7 +1174,8 @@ template <byte B> constexpr std::size_t place_in(std::span<const B> encoded, cur
 
 constexpr std::size_t count_of_following_bytes(std::uint8_t additional_information) noexcept
 {
-    return std::size_t{1} << (additional_information - rfc8949::least_information_with_following_bytes);
+    return std::size_t{1} << (unsigned{additional_information} -
+                              rfc8949::least_information_with_following_bytes);
 }
 
 constexpr bool is_a_reserved_two_byte_encoding_of_a_simple_value(const head &found) noexcept
@@ -1611,12 +1612,13 @@ template <byte B> constexpr character_and_its_octets first_character_of(std::spa
     if (count == 0 || count > content.size()) [[unlikely]]
         return {};
     const std::uint8_t bits_of_the_first_octet =
-        count == 1 ? first
-                   : static_cast<std::uint8_t>(first & (rfc3629::bits_of_a_tail_octet >> (count - 1)));
+        count == 1
+            ? first
+            : static_cast<std::uint8_t>(first & (unsigned{rfc3629::bits_of_a_tail_octet} >> (count - 1)));
     char32_t scalar_value = bits_of_the_first_octet;
     for (const B octet : content.first(count).subspan(1)) {
         const std::uint8_t tail = to_uint8(octet);
-        if ((tail & ~rfc3629::bits_of_a_tail_octet) != rfc3629::tail_octet) [[unlikely]]
+        if ((tail & ~unsigned{rfc3629::bits_of_a_tail_octet}) != rfc3629::tail_octet) [[unlikely]]
             return {};
         scalar_value = (scalar_value << rfc3629::count_of_bits_of_a_tail_octet) |
                        static_cast<char32_t>(tail & rfc3629::bits_of_a_tail_octet);
@@ -2879,7 +2881,8 @@ put_the_head_in_native_width(std::span<std::byte, rfc8949::size_of_initial_byte 
 template <signed_integer T> constexpr auto data_item_of(T value) noexcept
 {
     using argument = std::make_unsigned_t<T>;
-    return value < 0 ? head_in_native_width(major_type::negative_integer, static_cast<argument>(~value))
+    return value < 0 ? head_in_native_width(major_type::negative_integer,
+                                            static_cast<argument>(~static_cast<std::uint64_t>(value)))
                      : head_in_native_width(major_type::unsigned_integer, static_cast<argument>(value));
 }
 

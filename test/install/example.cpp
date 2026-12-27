@@ -6,6 +6,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <memory_resource>
 #include <new>
 #include <print>
@@ -29,7 +31,7 @@ struct sample {
 CBOR_DEFINE_TYPE(sample, 40100);
 
 int main()
-{
+try {
     const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}};
     std::vector<std::byte> message;
     cbor::structs::encode(message, boiler);
@@ -67,4 +69,7 @@ int main()
         return 1;
     std::println("the sample was taken at {}", time);
     return 0;
+} catch (const std::exception &error) {
+    std::fputs(error.what(), stderr);
+    return 1;
 }
