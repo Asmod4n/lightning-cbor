@@ -4,7 +4,8 @@
 // encode writes into one std::vector that keeps its memory. decode reads the whole struct into one value that
 // keeps its memory. at_path reads one member: the time of the sample, the second place of the sensor.
 // glaze, jsoncons and nlohmann: the same two structs with Glaze 9.1.0, jsoncons 1.5.0 and nlohmann/json 3.11.3, each
-// with its defaults and with the call for a struct that its documentation shows.
+// with its defaults and with the call for a struct that its documentation shows. jsoncons runs on clang++ only: its
+// headers give a warning on g++ -O2, and a warning is an error here.
 // Each row handles count_of_messages messages in one iteration; a row that reads takes each from a block of its own.
 #include "memory_probe.hpp"
 
@@ -253,10 +254,12 @@ BENCHMARK(encode_with<glaze_library, sample>)->Name("glaze_sample_encode");
 BENCHMARK(decode_with<glaze_library, sample>)->Name("glaze_sample_decode");
 BENCHMARK(encode_with<glaze_library, sensor>)->Name("glaze_sensor_encode");
 BENCHMARK(decode_with<glaze_library, sensor>)->Name("glaze_sensor_decode");
+#ifdef __clang__
 BENCHMARK(encode_with<jsoncons_library, sample>)->Name("jsoncons_sample_encode");
 BENCHMARK(decode_with<jsoncons_library, sample>)->Name("jsoncons_sample_decode");
 BENCHMARK(encode_with<jsoncons_library, sensor>)->Name("jsoncons_sensor_encode");
 BENCHMARK(decode_with<jsoncons_library, sensor>)->Name("jsoncons_sensor_decode");
+#endif
 BENCHMARK(encode_with<nlohmann_library, sample>)->Name("nlohmann_sample_encode");
 BENCHMARK(decode_with<nlohmann_library, sample>)->Name("nlohmann_sample_decode");
 BENCHMARK(encode_with<nlohmann_library, sensor>)->Name("nlohmann_sensor_encode");
