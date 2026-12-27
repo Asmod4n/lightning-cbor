@@ -9,6 +9,18 @@
 #include <mustache/mustache.hpp>
 #include <stdexcept>
 
+std::vector<std::string> parts_of(std::string_view name)
+{
+    constexpr std::string_view scope = "::";
+    std::vector<std::string> parts;
+    for (std::size_t end = name.find(scope); end != name.npos; end = name.find(scope)) {
+        parts.emplace_back(name.substr(0, end + scope.size()));
+        name.remove_prefix(end + scope.size());
+    }
+    parts.emplace_back(name);
+    return parts;
+}
+
 struct piece {
     bool is_code;
     bool is_argument;
@@ -52,6 +64,8 @@ struct function {
     std::vector<named_text> errors;
     std::string standards;
     std::optional<::example> example;
+    // The name in parts that end with "::", so that a small screen breaks it only there.
+    std::vector<std::string> parts = parts_of(qualified);
     bool has_throws = !throws.empty();
     bool has_errors = !errors.empty();
 };
