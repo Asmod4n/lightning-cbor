@@ -17,6 +17,7 @@ while [ "$#" -ge 2 ]; do
 	flags=""
 	[ "$cxx" = g++-16 ] && flags=-freflection
 	if cmake -S /w -B "/tmp/lib-$cxx" -G Ninja -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_INSTALL_PREFIX="/tmp/prefix-$cxx" -DBUILD_TESTING=OFF > "/tmp/lib-$cxx.log" 2>&1 \
+		&& cmake --build "/tmp/lib-$cxx" >> "/tmp/lib-$cxx.log" 2>&1 \
 		&& cmake --install "/tmp/lib-$cxx" >> "/tmp/lib-$cxx.log" 2>&1 \
 		&& cmake -S /w/test/install -B "/tmp/example-$cxx" -G Ninja -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_CXX_STANDARD="$std" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_PREFIX_PATH="/tmp/prefix-$cxx" >> "/tmp/lib-$cxx.log" 2>&1 \
 		&& cmake --build "/tmp/example-$cxx" >> "/tmp/lib-$cxx.log" 2>&1 \

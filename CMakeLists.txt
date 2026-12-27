@@ -1,12 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
 project(lightning-cbor VERSION 0.1.0 LANGUAGES CXX)
 
-add_library(cbor INTERFACE)
+add_library(cbor STATIC src/edn.cpp)
 add_library(lightning-cbor::cbor ALIAS cbor)
-target_include_directories(cbor INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                                          $<INSTALL_INTERFACE:include>)
-target_compile_features(cbor INTERFACE cxx_std_23)
-target_compile_definitions(cbor INTERFACE _GLIBCXX_ASSERTIONS)
+set_target_properties(cbor PROPERTIES OUTPUT_NAME lightning-cbor CXX_SCAN_FOR_MODULES OFF)
+target_include_directories(cbor PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+                                       $<INSTALL_INTERFACE:include>)
+target_compile_features(cbor PUBLIC cxx_std_23)
+target_compile_definitions(cbor PUBLIC _GLIBCXX_ASSERTIONS)
 
 option(WITH_UTF8CHECKS "A std::u8string is checked to be UTF-8 at the read and at the write, by simdutf" OFF)
 if(WITH_UTF8CHECKS)
@@ -20,14 +21,14 @@ if(WITH_UTF8CHECKS)
     target_compile_definitions(cbor_simdutf PUBLIC SIMDUTF_FEATURE_UTF8=1 SIMDUTF_FEATURE_UTF16=0 SIMDUTF_FEATURE_UTF32=0
                                                    SIMDUTF_FEATURE_ASCII=0 SIMDUTF_FEATURE_LATIN1=0 SIMDUTF_FEATURE_BASE64=0
                                                    SIMDUTF_FEATURE_DETECT_ENCODING=0)
-    target_link_libraries(cbor INTERFACE cbor_simdutf)
-    target_compile_definitions(cbor INTERFACE WITH_UTF8CHECKS)
+    target_link_libraries(cbor PUBLIC cbor_simdutf)
+    target_compile_definitions(cbor PUBLIC WITH_UTF8CHECKS)
 endif()
 
 option(WITH_GMP "The mpz_class of GMP is a data item: a basic integer or a bignum" OFF)
 if(WITH_GMP)
-    target_compile_definitions(cbor INTERFACE WITH_GMP)
-    target_link_libraries(cbor INTERFACE gmpxx gmp)
+    target_compile_definitions(cbor PUBLIC WITH_GMP)
+    target_link_libraries(cbor PUBLIC gmpxx gmp)
 endif()
 
 include(GNUInstallDirs)
@@ -69,6 +70,10 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     if(the_compiler_has_lifetime_safety)
         list(APPEND warnings -Wlifetime-safety -Wno-lifetime-safety-invalidation)
     endif()
+    target_compile_options(cbor PRIVATE ${warnings})
+    target_precompile_headers(cbor PRIVATE <algorithm> <array> <charconv> <chrono> <cmath> <deque> <functional> <list> <memory>
+                                           <numeric> <optional> <ranges> <set> <span> <stdexcept> <string> <string_view> <tuple>
+                                           <unordered_set> <variant> <vector>)
     find_package(doctest REQUIRED)
 
     # A run builds the test files that the change touches. CBOR_TESTS lists them, or is "all".
