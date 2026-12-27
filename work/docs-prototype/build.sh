@@ -15,8 +15,9 @@ for e in encode decode at_path doc_end; do
 	out/bin/native messages < examples/$e.cpp > out/$e.messages
 	cmp out/$e.printed out/$e.interpreted && echo "$e: compiler and interpreter print the same"
 done
+node highlight/write_words.mjs examples out
 g++-16 -std=c++26 -freflection -O1 $C src/write_pages.cpp -o out/bin/write_pages
 out/bin/write_pages out examples "$1" "$2"
 for m in out/man3/*; do mandoc -T lint -W warning "$m" || true; done
-cp site/style.css site/site.js out/site/
+cp site/style.css site/site.js vendor/highlight.js out/site/
 ls -l out/site out/man3

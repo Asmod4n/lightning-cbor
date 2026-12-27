@@ -57,8 +57,16 @@ const server = http.createServer((q, r) => {
   await put('7, "boiler"', '9, "Kühlschrank 😀"');
   await shown();
   await p.click('text=Reset');
+  await put('std::string name;', 'std::string title;');
+  console.log('struct changed:', await p.textContent('.status'), await p.$eval('textarea', a => a.value.includes('std::string name;')));
+  await put('int main()', 'struct mine { int a; };\n\nint main()');
+  console.log('struct written:', await p.textContent('.status'), '|', await p.textContent('.squiggle'));
+  await p.waitForTimeout(1500);
+  console.log('coloured after a change:', await p.$$eval('.source [class*=light]', all => all.length));
+  await p.click('text=Reset');
   await put('int main()', 'enco');
   console.log('words:', await words());
+  await p.waitForTimeout(300);
   await p.goto(at + 'examples.html');
   const t = Date.now();
   await p.click('#run-all + .bar button');

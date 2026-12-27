@@ -1,7 +1,4 @@
 // Every page is complete without this file. It turns the examples into editors that run the library.
-const bytes = await (await fetch('interpreter.wasm')).arrayBuffer();
-const module = await WebAssembly.compile(bytes);
-const imports = {};
 // The system of the module: it has no files and an empty environment.
 const no_such_file = 8;
 const system = {
@@ -14,10 +11,19 @@ const system = {
   },
   environ_get: () => 0,
 };
-for (const {module: from, name} of WebAssembly.Module.imports(module))
-  (imports[from] ??= {})[name] = system[name] ?? (() => no_such_file);
-const {exports: wasm} = await WebAssembly.instantiate(module, imports);
-wasm._initialize?.();
+let wasm = null;
+async function load_the_interpreter() {
+  const module = await WebAssembly.compileStreaming(fetch('interpreter.wasm', {priority: 'low'}));
+  const imports = {};
+  for (const {module: from, name} of WebAssembly.Module.imports(module))
+    (imports[from] ??= {})[name] = system[name] ?? (() => no_such_file);
+  wasm = (await WebAssembly.instantiate(module, imports)).exports;
+  wasm._initialize?.();
+}
+// The interpreter comes last: the browser has drawn the page and holds all of its files.
+const page_is_complete = new Promise(done => document.readyState === 'complete' ? done() : addEventListener('load', done, {once: true}));
+const page_is_drawn = page_is_complete.then(() => new Promise(done => requestAnimationFrame(() => setTimeout(done))));
+const ready = page_is_drawn.then(load_the_interpreter);
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 function ask(question, source) {
@@ -36,6 +42,39 @@ function run(source) {
     else result[kind] = a;
   }
   return result;
+}
+
+// Shiki with the grammar and the colours of Visual Studio Code.
+// It works in a thread of its own, because its first answer takes long, and it is loaded when the reader taps a source.
+let highlighter = null;
+const waiting = new Map();
+function load_the_highlighter() {
+  if (highlighter) return;
+  highlighter = new Worker('highlight.js', {type: 'module'});
+  highlighter.addEventListener('message', ({data: {source, words}}) => {
+    waiting.get(source)?.(words);
+    waiting.delete(source);
+  });
+}
+function colours_for(source) {
+  load_the_highlighter();
+  return new Promise(done => { waiting.set(source, done); highlighter.postMessage(source); });
+}
+// The words of a changed source until the highlighter answers: what did not change keeps its colours.
+function carried_over(words, before, now) {
+  const least = Math.min(before.length, now.length);
+  let head = 0, tail = 0;
+  while (head < least && before[head] === now[head]) head += 1;
+  while (tail < least - head && before.at(-1 - tail) === now.at(-1 - tail)) tail += 1;
+  const cut = (from, to) => {
+    let place = 0;
+    return words.flatMap(([kind, text]) => {
+      const part = text.slice(Math.max(0, from - place), Math.max(0, to - place));
+      place += text.length;
+      return part ? [[kind, part]] : [];
+    });
+  };
+  return [...cut(0, head), ['', now.slice(head, now.length - tail)], ...cut(before.length - tail, before.length)];
 }
 
 const pause = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
@@ -65,6 +104,17 @@ function editor(example) {
   list.setAttribute('role', 'listbox');
   box.append(list);
   let playing = 0, words = [], typed = '', chosen = 0;
+  // The page came with the colours of the example.
+  const coloured = [...source.querySelector('code').childNodes].map(node => [node.className ?? '', node.textContent]);
+  let known = {source: original, words: coloured};
+  const words_now = () => {
+    if (area.value === original) return coloured;
+    if (area.value !== known.source) known = {source: area.value, words: carried_over(known.words, known.source, area.value)};
+    return known.words;
+  };
+  // The struct is compiled into the module, so its lines stay as they are.
+  const fixed = original.match(/struct \w+ \{[^}]*\};/)?.[0] ?? '';
+  let last = original;
 
   // Draws the source again: the colours, the wavy line and an empty mark at the caret.
   function draw(error, caret = -1) {
@@ -90,9 +140,13 @@ function editor(example) {
         }
       });
     };
-    for (const [kind, text] of ask('tokens', area.value)) add(text, kind);
+    for (const [kind, text] of words_now()) add(text, kind);
     if (caret === place && !mark) lines.at(-1).append(mark = make('span'));
     source.replaceChildren(...lines);
+    if (fixed) {
+      const first = area.value.slice(0, area.value.indexOf(fixed)).split('\n').length - 1;
+      lines.slice(first, first + fixed.split('\n').length).forEach(line => line.classList.add('fixed'));
+    }
     return mark;
   }
   const line_of = place => decoder.decode(encoder.encode(area.value).slice(0, place)).split('\n').length;
@@ -112,6 +166,8 @@ function editor(example) {
   // The interpreter ran the source; the page then shows each line with what it printed.
   async function play() {
     close();
+    if (!wasm) say('The interpreter is loading.');
+    await ready;
     const turn = ++playing, result = run(area.value);
     draw(null);
     printed.textContent = messages.textContent = '';
@@ -155,7 +211,22 @@ function editor(example) {
     close();
     typing();
   }
-  function typing() {
+  async function typing() {
+    if (!area.value.includes(fixed)) {
+      const place = area.selectionStart;
+      area.value = last;
+      area.setSelectionRange(place, place);
+      close();
+      return say('A struct cannot be written by hand here. Change the values in main.', 'wrong');
+    }
+    last = area.value;
+    await ready;
+    if (area.value !== original)
+      colours_for(area.value).then(words => {
+        if (area.value !== last) return;
+        known = {source: last, words};
+        draw(run(last).error);
+      });
     const result = check();
     const head = area.value.slice(0, area.selectionStart);
     const caret = encoder.encode(head).length;
@@ -179,6 +250,7 @@ function editor(example) {
     choose(0);
   }
   area.addEventListener('input', typing);
+  area.addEventListener('focus', load_the_highlighter);
   area.addEventListener('blur', close);
   area.addEventListener('keydown', event => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); play(); return; }
@@ -191,7 +263,7 @@ function editor(example) {
     event.preventDefault();
   });
   start.addEventListener('click', play);
-  reset.addEventListener('click', () => { area.value = original; draw(null); check(); });
+  reset.addEventListener('click', () => { area.value = last = original; draw(null); ready.then(check); });
   draw(null);
   return {play, reset};
 }

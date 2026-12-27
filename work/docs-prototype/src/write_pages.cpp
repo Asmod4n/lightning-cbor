@@ -1,13 +1,39 @@
 // Writes the web pages and the man pages. The same data goes into both sets of templates. The templates are
 // compiled at compile time, so a template that names no member does not compile.
 // usage: write_pages <output directory> <directory of the examples> <commit> <date>
-#include "tokens.hpp"
-
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <mustache/mustache.hpp>
+#include <optional>
+#include <ranges>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// A word of a source with the classes of its colours.
+struct word {
+    std::optional<std::string> kind;
+    std::string text;
+};
+
+// highlight/write_words.mjs ends each field with U+001F or U+001E.
+std::vector<word> words_of(std::string_view written)
+{
+    std::vector<word> words;
+    for (const auto record : std::views::split(written, '\x1e')) {
+        const std::string_view fields{record};
+        const std::size_t end_of_the_kind = fields.find('\x1f');
+        if (end_of_the_kind == fields.npos)
+            continue;
+        const std::string_view kind = fields.substr(0, end_of_the_kind);
+        words.push_back({kind.empty() ? std::nullopt : std::optional<std::string>{kind},
+                         std::string{fields.substr(end_of_the_kind + 1)}});
+    }
+    return words;
+}
 
 std::vector<std::string> parts_of(std::string_view name)
 {
@@ -46,7 +72,7 @@ struct parameter {
 struct example {
     std::string id;
     std::string source;
-    std::vector<token> tokens;
+    std::vector<word> words;
     std::string printed;
     std::string messages;
 };
@@ -64,6 +90,7 @@ struct function {
     std::vector<named_text> errors;
     std::string standards;
     std::optional<::example> example;
+    std::vector<word> synopsis{};
     // The name in parts that end with "::", so that a small screen breaks it only there.
     std::vector<std::string> parts = parts_of(qualified);
     bool has_throws = !throws.empty();
@@ -116,6 +143,9 @@ constexpr char web_navigation[] = {
 };
 constexpr char web_footer[] = {
 #embed "../templates/web/footer.mustache" suffix(, 0)
+};
+constexpr char web_word[] = {
+#embed "../templates/web/word.mustache" suffix(, 0)
 };
 constexpr char web_text[] = {
 #embed "../templates/web/text.mustache" suffix(, 0)
@@ -174,7 +204,8 @@ template <mustache::fixed_string Body, class Page> auto as_html(const Page &page
     using mustache::static_partial;
     return mustache::render<Body, static_partial<"page", web_page>, static_partial<"header", web_header>,
                             static_partial<"navigation", web_navigation>, static_partial<"footer", web_footer>,
-                            static_partial<"text", web_text>, static_partial<"parameters", web_parameters>,
+                            static_partial<"text", web_text>, static_partial<"word", web_word>,
+static_partial<"parameters", web_parameters>,
                             static_partial<"example", web_example>, static_partial<"element", web_element>,
                             static_partial<"cases", web_cases>>(page);
 }
@@ -189,8 +220,9 @@ int main(int, char **arguments)
     std::vector<link> pages{{"index.html", "Home", false}};
     for (function &f : functions) {
         const std::string source = read(examples / (f.id + ".cpp"));
-        f.example = example{f.id, source, tokens_of(source), read(out / (f.id + ".printed")),
-                            read(out / (f.id + ".messages"))};
+        f.example = example{f.id, source, words_of(read(out / (f.id + ".example.words"))),
+                            read(out / (f.id + ".printed")), read(out / (f.id + ".messages"))};
+        f.synopsis = words_of(read(out / (f.id + ".declaration.words")));
         pages.push_back({f.id + ".html", f.id, false});
     }
     pages.push_back({"examples.html", "All examples", false});

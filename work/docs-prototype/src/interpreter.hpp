@@ -428,7 +428,7 @@ class program
     void check_the_struct()
     {
         if (name() != "sensor")
-            refuse("the browser knows only the struct sensor; a compiler takes every struct");
+            refuse("a struct cannot be written by hand here; sensor is built in");
         expect("{");
         const sensor known{};
         boost::pfr::for_each_field_with_name(known, [&]<class T>(std::string_view called, const T &) {

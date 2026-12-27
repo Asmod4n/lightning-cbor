@@ -1,7 +1,6 @@
 // The module of the page. Each call reads the source from `input` and leaves a text in `output`: records that end
 // with U+001E, and fields that end with U+001F.
 #include "interpreter.hpp"
-#include "tokens.hpp"
 
 static std::string given, answer;
 
@@ -37,11 +36,5 @@ extern "C" {
     answer.clear();
     for (const std::string &c : interpreter::program::completions(given))
         add({c});
-}
-[[clang::export_name("tokens")]] void tokens()
-{
-    answer.clear();
-    for (const token &t : tokens_of(given))
-        add({t.kind.value_or(""), t.text});
 }
 }

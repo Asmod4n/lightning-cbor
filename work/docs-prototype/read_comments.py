@@ -52,8 +52,10 @@ def one(function, scope):
     cell = lambda pair: '{%s, %s}' % (literal(pair[0]), pieces(pair[1], arguments))
     in_order = [(t, elements[t]) for t in ORDER if t in elements]
     assert [e for e, _ in errors] == sorted(e for e, _ in errors), 'the errors stand in alphabetical order'
+    header = HEADERS.get(name, 'cbor/structs.hpp')
+    open(f'out/{name}.declaration', 'w').write(f'#include <{header}>\n\n{declared}')
     return '{' + ',\n '.join([
-        literal(name), literal(scope + name), literal(HEADERS.get(name, 'cbor/structs.hpp')),
+        literal(name), literal(scope + name), literal(header),
         listed('{%s, %s}' % (literal(p), flag(a)) for p, a in declaration), literal(summary),
         listed('{%s, %s, %s}' % (literal(p['param']), flag(p['direction'] == 'out'), pieces(said(p), arguments)) for p in params),
         listed(cell(x) for x in in_order if ORDER.index(x[0]) < ORDER.index('Returns')),
