@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CBOR phone bench</title>
+<meta name="claude:search" content="A benchmark that runs in the browser of a phone. It measures two versions of the C++ library lightning-cbor as WebAssembly and compares them row by row, with the old version measured twice as a control. The person taps Start, waits about half a minute and copies the result. Light and dark, one long scale for the ratios.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#101113,#f0f1f3);--soft:light-dark(#55585e,#a3a7ae);--line:light-dark(#c3c6cb,#34373c);--band:light-dark(#d5d8dc,#26282c);--point:light-dark(#d94300,#ff6a26)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+main{max-width:820px;margin:auto;padding:28px max(5vw,16px) 56px}
+h1{font-size:34px;line-height:1.05;font-weight:500;margin:0 0 10px}
+h2{font-size:20px;font-weight:600;margin:36px 0 6px}
+p{margin:0 0 12px;max-width:66ch}
+small,.soft{color:var(--soft);font-size:14px}
+button{font:600 17px Geist,system-ui,sans-serif;min-height:48px;padding:0 24px;border-radius:8px;border:1px solid var(--ink);background:none;color:var(--ink);touch-action:manipulation}
+#start{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.45}
+button:focus-visible{outline:3px solid var(--point);outline-offset:2px}
+.buttons{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0 12px}
+#progress{height:10px;background:var(--band);border-radius:5px;overflow:hidden}
+#done{height:100%;width:0;background:var(--point)}
+#state{min-height:3em;margin:8px 0 0}
+.scale{display:flex;justify-content:space-between;color:var(--soft);font-size:13px;margin-top:14px}
+.row{padding:12px 0;border-top:1px solid var(--line)}
+.head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.head b{font-weight:500}
+.bar{position:relative;height:26px;margin:6px 0 2px;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}
+.bar i{position:absolute;border-radius:3px}
+.bar .control{top:2px;height:22px;background:var(--band)}
+.bar .new{top:9px;height:8px;background:var(--ink)}
+.bar .mark{top:3px;height:20px;width:4px;margin-left:-2px;background:var(--point)}
+textarea{width:100%;height:120px;font:13px/1.4 ui-monospace,monospace;background:var(--band);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>CBOR phone bench</h1>
+<p id="what"></p>
+<p class="soft">Close other apps, turn off low power mode, and leave the phone alone while it runs.</p>
+<div class="buttons"><button id="start">Start</button><button id="copy" disabled>Copy result</button></div>
+<div id="progress"><div id="done"></div></div>
+<p id="state" role="status">Ready. One run takes about half a minute.</p>
+<h2>New version against old version</h2>
+<p class="soft">Orange is the median ratio, black its interval. Grey is the old version against itself: a difference inside it is noise. Left of the middle is faster.</p>
+<div class="scale"><span>30 % less time</span><span>equal</span><span>30 % more time</span></div>
+<div id="rows"></div>
+<h2>Result as text</h2>
+<p class="soft">If Copy does not work, select this text.</p>
+<textarea id="text" readonly aria-label="Result as text"></textarea>
+<h2>How it measures</h2>
+<p>Each sample starts and ends at a step of the clock and lasts at least 20 ms, because Safari gives the time in steps of about 1 ms. The three arms (old, old again, new) change their order in each round. A row holds 8 KiB of messages, which fits the level 1 data cache.</p>
+<p id="context" class="soft"></p>
+</main>
+<script>
+{
+const build = /*BUILD*/null;
+const arms = ['a', 'aa', 'b'];
+const roundsOfARun = 20, sampleMs = 20, warmUpMs = 100, chunkMs = 0.1, noiseFloor = 0.03, confidence = 0.95, halfOfTheScale = 0.3;
+const $ = id => document.getElementById(id);
+const now = () => performance.now();
+const pause = () => new Promise(go => setTimeout(go, 0));
+const bytesOf = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+let kernels = null, rows = [], rounds = [], dropped = 0, wasHidden = false, clockStep = null;
+
+async function load(text) {
+  const module = await WebAssembly.compile(bytesOf(text));
+  const imports = {};
+  for (const {module: from, name} of WebAssembly.Module.imports(module))
+    (imports[from] ??= {})[name] = name === 'proc_exit' ? code => { throw new Error('the kernel ended with ' + code); } : () => 8;
+  const {exports} = await WebAssembly.instantiate(module, imports);
+  exports._initialize();
+  return exports;
+}
+function textAt(kernel, at) {
+  const bytes = new Uint8Array(kernel.memory.buffer);
+  return new TextDecoder().decode(bytes.slice(at, bytes.indexOf(0, at)));
+}
+function nextStep() {
+  const before = now();
+  let time = before;
+  while (time === before) time = now();
+  return time;
+}
+function smallestStep() {
+  let least = Infinity;
+  for (let i = 0; i < 10; ++i) { const from = nextStep(); least = Math.min(least, nextStep() - from); }
+  return least;
+}
+function sample(kernel, row, passes, ms) {
+  const from = nextStep();
+  let count = 0, last = now(), time = last;
+  while (true) {
+    kernel.run_row(row.at, passes);
+    count += passes;
+    time = now();
+    if (time !== last && time - from >= ms) break;
+    last = time;
+  }
+  return (time - from) * 1e6 / (count * row.messages);
+}
+const median = values => {
+  const v = [...values].sort((x, y) => x - y), m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+function intervalOfTheMedian(values) {
+  const v = [...values].sort((x, y) => x - y), n = v.length;
+  let rank = 0, below = 0, term = 2 ** -n;
+  while (rank < n >> 1 && below + term <= (1 - confidence) / 2) { below += term; term = term * (n - rank) / (rank + 1); ++rank; }
+  return rank ? [v[rank - 1], v[n - rank]] : [v[0], v[n - 1]];
+}
+function summary(row) {
+  const ratios = arm => rounds.map(r => r[row.at][arm] / r[row.at].a);
+  const of = arm => ({median: median(ratios(arm)), interval: intervalOfTheMedian(ratios(arm))});
+  const control = of('aa'), fresh = of('b');
+  const noise = Math.max(noiseFloor, ...control.interval.map(x => Math.abs(x - 1)));
+  const [low, high] = fresh.interval;
+  const verdict = high < 1 - noise ? 'faster' : low > 1 + noise ? 'slower' : 'no difference';
+  return {name: row.name, ns: median(rounds.map(r => r[row.at].a)), control, fresh, verdict};
+}
+const place = ratio => 50 + 50 * Math.max(-1, Math.min(1, (ratio - 1) / halfOfTheScale));
+const range = ([low, high]) => `left:${place(low)}%;width:${Math.max(0.6, place(high) - place(low))}%`;
+const percent = ratio => (ratio >= 1 ? '+' : '\u2212') + Math.abs((ratio - 1) * 100).toFixed(1) + ' %';
+function draw() {
+  $('rows').innerHTML = rows.map(row => {
+    const name = row.name.replaceAll('_', ' ');
+    if (!rounds.length) return `<div class="row"><div class="head"><b>${name}</b><span class="soft">${row.size} bytes</span></div></div>`;
+    const s = summary(row);
+    return `<div class="row"><div class="head"><b>${name}</b><span>${percent(s.fresh.median)}, ${s.verdict}</span></div>` +
+      `<div class="bar"><i class="control" style="${range(s.control.interval)}"></i><i class="new" style="${range(s.fresh.interval)}"></i><i class="mark" style="left:${place(s.fresh.median)}%"></i></div>` +
+      `<small>old: ${s.ns.toFixed(1)} ns for a message of ${row.size} bytes; control ${percent(s.control.median)}</small></div>`;
+  }).join('');
+}
+function resultText() {
+  const round = x => Number(x.toFixed(4));
+  return JSON.stringify({
+    bench: 'webassembly', time: new Date().toISOString(), commit_a: build.commit_a, commit_b: build.commit_b,
+    compiler: build.compiler, flags: build.flags, browser: navigator.userAgent, clock_step_ms: round(clockStep),
+    rounds: rounds.length, dropped_rounds: dropped, sample_ms: sampleMs,
+    columns: ['row', 'bytes', 'ns_a', 'aa/a', 'low', 'high', 'b/a', 'low', 'high', 'verdict'],
+    rows: rows.map(row => { const s = summary(row); return [s.name, row.size, round(s.ns), round(s.control.median), ...s.control.interval.map(round), round(s.fresh.median), ...s.fresh.interval.map(round), s.verdict]; }),
+  });
+}
+async function prepare() {
+  const [a, aa, b] = await Promise.all([load(build.module_a), load(build.module_a), load(build.module_b)]);
+  kernels = {a, aa, b};
+  rows = Array.from({length: a.count_of_rows()}, (_, at) => ({at, name: textAt(a, a.name_of_row(at)), messages: a.messages_of_row(at), size: a.size_of_a_message_of_row(at)}));
+  for (const row of rows)
+    if (b.size_of_a_message_of_row(row.at) !== row.size || b.messages_of_row(row.at) !== row.messages)
+      throw new Error('the two versions write messages of other sizes in ' + row.name);
+  draw();
+}
+async function run() {
+  $('start').disabled = $('copy').disabled = true;
+  const steps = rows.length + roundsOfARun;
+  let step = 0;
+  const show = text => { $('state').textContent = text; $('done').style.width = 100 * step / steps + '%'; };
+  clockStep ??= smallestStep();
+  for (const row of rows) {
+    show('Warm-up: ' + row.name.replaceAll('_', ' '));
+    await pause();
+    for (const arm of arms) {
+      let passes = 1, took = 0;
+      const until = now() + warmUpMs;
+      while (now() < until) kernels[arm].run_row(row.at, passes);
+      while (took < 5) { passes *= 2; const from = nextStep(); kernels[arm].run_row(row.at, passes); took = now() - from; }
+      if (arm === 'a') row.passes = Math.max(1, Math.round(passes * chunkMs / took));
+    }
+    ++step;
+  }
+  for (let i = 0; i < roundsOfARun; ++i, ++step) {
+    show(`Round ${i + 1} of ${roundsOfARun}`);
+    await pause();
+    wasHidden = document.hidden;
+    const round = [];
+    for (const row of rows) {
+      const times = {};
+      for (let k = 0; k < arms.length; ++k) { const arm = arms[(k + i + row.at) % arms.length]; times[arm] = sample(kernels[arm], row, row.passes, sampleMs); }
+      round.push(times);
+    }
+    await pause();
+    if (wasHidden || document.hidden) ++dropped; else rounds.push(round);
+  }
+  if (!rounds.length) { show('The page was not visible, so no round counts. Start again.'); $('start').disabled = false; return; }
+  draw();
+  $('text').value = resultText();
+  const changed = rows.map(summary).filter(s => s.verdict !== 'no difference').length;
+  show(`Done: ${rounds.length} rounds. ${changed} of ${rows.length} rows differ beyond the noise. Another run adds rounds.`);
+  $('start').textContent = 'Add a run';
+  $('start').disabled = $('copy').disabled = false;
+}
+const fail = error => { $('state').textContent = 'Stopped: ' + error.message; };
+document.addEventListener('visibilitychange', () => { if (document.hidden) wasHidden = true; });
+$('what').textContent = `Two versions of lightning-cbor race on this device as WebAssembly: old ${build.commit_a}, new ${build.commit_b}.`;
+$('context').textContent = `${build.compiler}. ${build.flags}. Browser: ${navigator.userAgent}`;
+$('start').addEventListener('click', () => run().catch(fail));
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('text').value); $('state').textContent = 'Copied. Paste it into the chat.'; }
+  catch { $('text').focus(); $('text').select(); $('state').textContent = 'Copy was refused. The text below is selected.'; }
+});
+$('start').disabled = true;
+prepare().then(() => { $('start').disabled = false; }).catch(fail);
+}
+</script>
+</body>
+</html>
