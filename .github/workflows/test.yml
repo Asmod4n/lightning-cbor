@@ -10,9 +10,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          submodules: true
+      - name: The commit and its submodules, with no action
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1
       - name: The image of the compilers of Debian sid
         run: bash images/update.sh ci
       - name: Every test on g++-16 at C++26 and clang++-23 at C++23
@@ -36,9 +40,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          submodules: true
+      - name: The commit and its submodules, with no action
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1
       - name: The image of the oldest compilers that the library supports
         run: bash images/update.sh floor
       - name: Every test on g++-15 and clang++-21 at C++23

@@ -6,14 +6,33 @@ on:
 permissions:
   contents: read
 jobs:
+  actions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: The commit, with no action
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Each action is the release that it says it is
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/verify_the_actions.sh
   analyze:
+    needs: actions
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The commit, with no action
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp
