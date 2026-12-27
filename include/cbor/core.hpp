@@ -1632,17 +1632,28 @@ template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(
                [all](std::size_t i) { return all | std::views::drop(i * Size) | std::views::take(Size); });
 }
 
+template <std::size_t Size, class R, class B, class F>
+constexpr bool every_element_passes_with_its_bytes(R &&elements, std::span<B> bytes, F passes)
+{
+    for (auto &element : elements) {
+        if (bytes.size() < Size) [[unlikely]]
+            return false;
+        if (!passes(element, bytes.template first<Size>())) [[unlikely]]
+            return false;
+        bytes = bytes.subspan(Size);
+    }
+    return true;
+}
+
 template <std::ranges::range R, byte B>
 constexpr void fill_each_element_from_little_endian(std::span<const B> content, R &elements) noexcept
 {
     using E = std::ranges::range_value_t<R>;
-    std::span<const B> rest = content;
-    for (E &element : elements) {
-        if (rest.size() < sizeof(E)) [[unlikely]]
-            return;
-        element = from_little_endian<E>(rest.template first<sizeof(E)>());
-        rest = rest.subspan(sizeof(E));
-    }
+    std::ignore = every_element_passes_with_its_bytes<sizeof(E)>(
+        elements, content, [](E &element, std::span<const B, sizeof(E)> bytes) {
+            element = from_little_endian<E>(bytes);
+            return true;
+        });
 }
 
 template <class S, std::ranges::range R>
@@ -1737,13 +1748,11 @@ constexpr void fill_the_elements_in_the_order(std::span<const B> content, std::s
     if (order == order_of_a_typed_array::little_endian) [[likely]] {
         copy_the_elements_from(content, elements);
     } else {
-        std::span<const B> rest = content;
-        for (E &element : elements) {
-            if (rest.size() < sizeof(E)) [[unlikely]]
-                return;
-            element = from_big_endian<E>(rest.template first<sizeof(E)>());
-            rest = rest.subspan(sizeof(E));
-        }
+        std::ignore = every_element_passes_with_its_bytes<sizeof(E)>(
+            elements, content, [](E &element, std::span<const B, sizeof(E)> bytes) {
+                element = from_big_endian<E>(bytes);
+                return true;
+            });
     }
 }
 
