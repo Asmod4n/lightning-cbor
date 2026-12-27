@@ -34,6 +34,8 @@ node highlight/write_words.mjs examples out
 small_css() { cat "$@" | esbuild --loader=css --minify --target=esnext | tr -d '\n'; }
 small_css site/style.css out/colours.css > out/style.css
 small_css site/man.css > out/man.css
+small_css site/tables.css > out/tables.css
+python3 -I read_benchmarks.py benchmarks benchmarks/gxx.json benchmarks/clang.json > out/benchmarks.inc
 small_css site/editor.css out/all_colours.css > out/editor.css
 g++-16 -std=c++26 -freflection -O1 $C src/write_pages.cpp -o out/bin/write_pages
 out/bin/write_pages out examples "$1" "$2" man

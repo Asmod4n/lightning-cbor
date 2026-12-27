@@ -179,6 +179,23 @@ struct example_page {
     ::frame frame;
     std::optional<::example> example;
 };
+struct row {
+    std::string name;
+    bool is_ours;
+    std::vector<std::string> cells;
+    std::vector<std::string> parts = parts_of(name);
+};
+struct table {
+    std::string id;
+    std::string title;
+    std::string note;
+    std::vector<row> rows;
+};
+struct benchmarks_page {
+    ::frame frame;
+    std::vector<table> tables;
+    std::vector<std::string> method;
+};
 struct other {
     std::string qualified;
     bool is_last;
@@ -241,6 +258,9 @@ constexpr char web_examples[] = {
 };
 constexpr char web_repl[] = {
 #embed "../templates/web/repl.mustache" suffix(, 0)
+};
+constexpr char web_benchmarks[] = {
+#embed "../templates/web/benchmarks.mustache" suffix(, 0)
 };
 constexpr char man[] = {
 #embed "../templates/man/page.mustache" suffix(, 0)
@@ -312,6 +332,7 @@ int main(int, char **arguments)
             navigation.push_back({g.id + ".html", g.id, &g == of_the_group});
         navigation.push_back({"examples.html", "All examples", file == "examples.html"});
         navigation.push_back({"repl.html", "Try it", file == "repl.html"});
+        navigation.push_back({"benchmarks.html", "Benchmarks", file == "benchmarks.html"});
         if (of_the_group)
             for (const function &f : of_the_group->functions)
                 siblings.push_back({f.id + ".html", f.parts.back(), f.id + ".html" == file});
@@ -350,6 +371,11 @@ int main(int, char **arguments)
           as_html<web_repl>(example_page{
               frame_of("repl.html", "Try it", "A small C++ interpreter that knows lightning-cbor."),
               functions[1].example}));
+    frame measured = frame_of("benchmarks.html", "Benchmarks", "How fast each function of lightning-cbor is.");
+    measured.style += read(out / "tables.css");
+    write(site / "benchmarks.html", as_html<web_benchmarks>(benchmarks_page{std::move(measured),
+#include "../out/benchmarks.inc"
+                                    }));
     for (const function &f : functions) {
         write(site / (f.id + ".html"),
               as_html<web_function>(function_page{

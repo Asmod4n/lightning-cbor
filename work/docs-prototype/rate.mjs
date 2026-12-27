@@ -8,7 +8,7 @@ const types = {html: 'text/html', js: 'text/javascript', wasm: 'application/wasm
 const s = http.createServer((q, r) => { const f = root + q.url.slice(1); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, {'content-type': types[f.split('.').pop()]}); r.end(fs.readFileSync(f)); }).listen(0);
 const at = `http://127.0.0.1:${s.address().port}/`;
 { const b = await chromium.launch({args: ['--remote-debugging-port=9333']});
-  for (const f of ['index', 'structs', 'examples', 'repl', 'schema.at_path', 'schema.at_path.3']) {
+  for (const f of ['index', 'benchmarks', 'structs', 'examples', 'repl', 'schema.at_path', 'schema.at_path.3']) {
     const {lhr} = await lighthouse(at + f + '.html', {port: 9333, onlyCategories: ['accessibility', 'best-practices', 'seo'], logLevel: 'silent'});
     const low = Object.values(lhr.audits).filter(a => a.score !== null && a.score < 1 && a.scoreDisplayMode !== 'informative').map(a => a.id);
     console.log(f, Object.values(lhr.categories).map(c => `${c.title} ${Math.round(c.score * 100)}`).join(', '), low.join(' ')); }
