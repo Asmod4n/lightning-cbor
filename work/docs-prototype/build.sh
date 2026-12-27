@@ -3,13 +3,17 @@ set -e
 cd /docs
 mkdir -p out/site out/man3 out/bin
 C="-Iinclude -Imustache_include -I/usr/include"
-clang++-23 -std=c++26 $C -fsyntax-only -Wdocumentation -Werror=documentation -Wno-undefined-internal -Xclang -ast-dump=json -Xclang -ast-dump-filter=cbor src/documented.hpp -x c++ > out/ast.json
+clang++-23 -std=c++26 $C -fsyntax-only -Wdocumentation -Wno-undefined-internal -Xclang -ast-dump=json -Xclang -ast-dump-filter=cbor src/documented.hpp > out/ast.json 2> out/comments.log
+# clang++-23 says of a second declaration of a template that it is no template, and it reads \\tparam all the same
+if grep 'warning:\|error:' out/comments.log | grep -v 'tparam.*not attached to a template'; then exit 1; fi
 python3 -I read_comments.py out/ast.json src/documented.hpp > out/functions.inc
-for e in encode decode at_path doc_end; do g++-16 -std=c++26 -freflection -O1 $C examples/$e.cpp src/edn.cpp -o out/bin/$e & done
+ids=$(basename -s .cpp examples/*.cpp)
+g++-16 -std=c++26 -freflection -O0 $C -c src/edn.cpp -o out/bin/edn.o
+echo "$ids" | xargs -P 3 -I{} g++-16 -std=c++26 -freflection -O0 $C examples/{}.cpp out/bin/edn.o -o out/bin/{} &
 g++-16 -std=c++26 -freflection -O1 -Wall -Wextra $C src/native.cpp src/edn.cpp -o out/bin/native &
 clang++-23 --target=wasm32-wasip1 -mexec-model=reactor -std=c++26 -Oz -DNDEBUG -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false $C src/wasm.cpp src/edn.cpp -o out/site/interpreter.wasm -L/usr/lib/wasm32-wasi/eh -lunwind -Wl,--strip-all,--gc-sections &
 wait
-for e in encode decode at_path doc_end; do
+for e in $ids; do
 	out/bin/$e > out/$e.printed
 	out/bin/native printed < examples/$e.cpp > out/$e.interpreted
 	out/bin/native messages < examples/$e.cpp > out/$e.messages

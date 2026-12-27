@@ -22,7 +22,7 @@ extern "C" {
 
 [[clang::export_name("run")]] void run()
 {
-    const auto r = interpreter::program{given}.run();
+    const auto r = interpreter::run(given);
     answer.clear();
     add({"printed", r.printed});
     add({"messages", r.messages});
@@ -34,7 +34,7 @@ extern "C" {
 [[clang::export_name("complete")]] void complete()
 {
     answer.clear();
-    for (const std::string &c : interpreter::program::completions(given))
+    for (const std::string &c : interpreter::completions(given))
         add({c});
 }
 }

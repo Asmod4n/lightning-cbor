@@ -14,14 +14,14 @@ const server = http.createServer((q, r) => {
   const b = await chromium.launch(), at = 'http://127.0.0.1:8099/';
   const {defaultBrowserType, ...phone} = devices['iPhone 13'];
   let p = await (await b.newContext({...phone, javaScriptEnabled: false})).newPage();
-  await p.goto(at + 'decode.html');
+  await p.goto(at + 'structs.decode.html');
   await p.screenshot({path: shots + 'nojs.png', fullPage: true});
   p = await (await b.newContext(phone)).newPage();
   p.setDefaultTimeout(4000);
   const errors = [];
   p.on('pageerror', e => { errors.push(e.message); console.log('page error:', e.stack); });
   p.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  await p.goto(at + 'decode.html');
+  await p.goto(at + 'structs.decode.html');
   await p.click('.run');
   await p.waitForTimeout(1100);
   console.log('during:', await p.textContent('.status'));
@@ -67,6 +67,18 @@ const server = http.createServer((q, r) => {
   await put('int main()', 'enco');
   console.log('words:', await words());
   await p.waitForTimeout(300);
+  await p.goto(at + 'schema.at_path.html');
+  await p.waitForSelector('textarea');
+  await put('places[1]', 'name');
+  await p.click('.run');
+  await p.waitForSelector('.status.ok');
+  await shown();
+  await put('CBOR_DEFINE_TYPE(sensor, 40100);', '');
+  console.log('tag removed:', await p.textContent('.status'), await p.$eval('textarea', a => a.value.includes('CBOR_DEFINE_TYPE')));
+  const links = new Set();
+  for (const f of fs.readdirSync(root).filter(f => f.endsWith('.html')))
+    for (const [, to] of fs.readFileSync(root + f, 'utf8').matchAll(/href="([^":#]+)/g)) links.add(to);
+  console.log('links to nothing:', [...links].filter(to => !fs.existsSync(root + to)));
   await p.goto(at + 'examples.html');
   const t = Date.now();
   await p.click('#run-all + .bar button');
@@ -75,13 +87,13 @@ const server = http.createServer((q, r) => {
   await p.screenshot({path: shots + 'all.png'});
   for (const width of [360, 720, 1200]) {
     await p.setViewportSize({width, height: 800});
-    for (const f of ['index', 'encode', 'decode', 'at_path', 'doc_end', 'examples', 'repl', 'encode.3', 'decode.3', 'at_path.3', 'doc_end.3']) {
+    for (const f of fs.readdirSync(root).filter(f => f.endsWith('.html')).map(f => f.slice(0, -5))) {
       await p.goto(at + f + '.html');
       const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) console.log('too wide:', f, width, over);
     }
   }
-  await p.goto(at + 'decode.html');
+  await p.goto(at + 'structs.decode.html');
   await p.waitForSelector('.run');
   await p.screenshot({path: shots + 'desktop.png'});
   console.log('errors:', errors);

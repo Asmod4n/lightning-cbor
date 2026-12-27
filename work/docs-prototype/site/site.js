@@ -113,7 +113,7 @@ function editor(example) {
     return known.words;
   };
   // The struct is compiled into the module, so its lines stay as they are.
-  const fixed = original.match(/struct \w+ \{[^}]*\};/)?.[0] ?? '';
+  const fixed = original.match(/struct \w+ \{[^}]*\};(\n\nCBOR_DEFINE_TYPE\([^)]*\);)?/)?.[0] ?? '';
   let last = original;
 
   // Draws the source again: the colours, the wavy line and an empty mark at the caret.

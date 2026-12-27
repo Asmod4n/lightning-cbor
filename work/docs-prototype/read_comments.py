@@ -11,7 +11,7 @@ while (i := text.find('{', i)) >= 0:
 # The order in which the C++ standard describes a function ([structure.specifications], paragraph 3).
 ORDER = ['Constraints', 'Mandates', 'Preconditions', 'Effects', 'Synchronization', 'Postconditions', 'Returns', 'Throws',
          'Complexity', 'Remarks']
-HEADERS = {'doc_end': 'cbor/doc_end.hpp', 'at_path': 'cbor/path.hpp'}
+HEADERS = {'doc_end': 'cbor/doc_end.hpp', 'diagnose': 'cbor/edn.hpp', 'structs.at_path': 'cbor/path.hpp'}
 
 def literal(s): return 'R"~(' + s + ')~"'
 def flag(b): return 'true' if b else 'false'
@@ -30,10 +30,11 @@ def one(function, scope):
     comment = next(c for c in function['inner'] if c['kind'] == 'FullComment')['inner']
     params = [c for c in comment if c['kind'] == 'ParamCommandComment']
     arguments = {p['param'] for p in params}
+    of_the_template = [c for c in comment if c['kind'] == 'TParamCommandComment']
     b, e = function['range']['begin'], function['range']['end']
     declared = source[b['offset']:e['offset'] + e['tokLen']].decode()
     declared = re.sub(r'\s+', ' ', declared).removeprefix('constexpr ') + ';'
-    name = function['name']
+    name = (scope + function['name']).removeprefix('cbor::').replace('::', '.')
     declaration = [(p, p in arguments) for p in re.split(r'(\b(?:%s)\b)' % '|'.join(sorted(arguments)), declared) if p]
     elements, errors, throws = {}, [], []
     for c in comment:
@@ -52,12 +53,13 @@ def one(function, scope):
     cell = lambda pair: '{%s, %s}' % (literal(pair[0]), pieces(pair[1], arguments))
     in_order = [(t, elements[t]) for t in ORDER if t in elements]
     assert [e for e, _ in errors] == sorted(e for e, _ in errors), 'the errors stand in alphabetical order'
-    header = HEADERS.get(name, 'cbor/structs.hpp')
+    header = HEADERS.get(name, 'cbor/' + name.split('.')[0] + '.hpp')
     open(f'out/{name}.declaration', 'w').write(f'#include <{header}>\n\n{declared}')
     return '{' + ',\n '.join([
-        literal(name), literal(scope + name), literal(header),
+        literal(name), literal(scope + function['name']), literal(header),
         listed('{%s, %s}' % (literal(p), flag(a)) for p, a in declaration), literal(summary),
-        listed('{%s, %s, %s}' % (literal(p['param']), flag(p['direction'] == 'out'), pieces(said(p), arguments)) for p in params),
+        listed('{%s, %s, %s, %s}' % (literal(p['param']), flag(p.get('direction') == 'out'), flag('direction' not in p), pieces(said(p), arguments))
+               for p in of_the_template + params),
         listed(cell(x) for x in in_order if ORDER.index(x[0]) < ORDER.index('Returns')),
         listed([pieces(elements['Returns'], arguments)]),
         listed(cell(x) for x in throws),

@@ -96,6 +96,7 @@ struct named_text {
 struct parameter {
     std::string name;
     bool is_output;
+    bool is_of_the_template;
     std::vector<piece> pieces;
 };
 struct example {
@@ -135,6 +136,25 @@ struct frame {
     std::string description;
     std::string commit;
     std::vector<link> navigation;
+    // The functions of the group where the reader is.
+    std::vector<link> functions;
+    bool has_functions = !functions.empty();
+};
+// The functions of one namespace.
+struct group {
+    std::string id;
+    std::string name;
+    std::string summary;
+    std::vector<function> functions;
+};
+struct start_page {
+    ::frame frame;
+    std::vector<group> groups;
+    std::optional<::example> quick;
+};
+struct group_page {
+    ::frame frame;
+    ::group group;
 };
 struct function_page {
     ::frame frame;
@@ -149,7 +169,6 @@ struct man_view {
 struct functions_page {
     ::frame frame;
     std::vector<function> functions;
-    std::optional<::example> quick;
 };
 struct example_page {
     ::frame frame;
@@ -178,6 +197,12 @@ constexpr char web_navigation[] = {
 };
 constexpr char web_footer[] = {
 #embed "../templates/web/footer.mustache" suffix(, 0)
+};
+constexpr char web_group[] = {
+#embed "../templates/web/group.mustache" suffix(, 0)
+};
+constexpr char web_list[] = {
+#embed "../templates/web/list.mustache" suffix(, 0)
 };
 constexpr char web_man[] = {
 #embed "../templates/web/man.mustache" suffix(, 0)
@@ -243,6 +268,7 @@ template <mustache::fixed_string Body, class Page> auto as_html(const Page &page
     return mustache::render<Body, static_partial<"page", web_page>, static_partial<"header", web_header>,
                             static_partial<"navigation", web_navigation>, static_partial<"footer", web_footer>,
                             static_partial<"text", web_text>, static_partial<"word", web_word>,
+                            static_partial<"list", web_list>,
 static_partial<"parameters", web_parameters>,
                             static_partial<"example", web_example>, static_partial<"element", web_element>,
                             static_partial<"cases", web_cases>>(page);
@@ -255,22 +281,33 @@ int main(int, char **arguments)
     std::vector<function> functions{
 #include "../out/functions.inc"
     };
-    std::vector<link> pages{{"index.html", "Home", false}};
+    std::vector<group> groups{
+        {"structs", "cbor::structs", "For any CBOR. A struct is a map with the names of its members.", {}},
+        {"schema", "cbor::schema", "For two programs that share a struct. Each member has a fixed place.", {}},
+        {"cbor", "cbor", "For the bytes of any message.", {}}};
+    const auto group_of = [&](const function &f) -> group & {
+        const std::string scope = f.qualified.substr(0, f.qualified.rfind("::"));
+        return *std::ranges::find(groups, scope, &group::name);
+    };
     for (function &f : functions) {
         const std::string source = read(examples / (f.id + ".cpp"));
         f.example = example{f.id, source, words_of(read(out / (f.id + ".example.words"))),
                             read(out / (f.id + ".printed")), read(out / (f.id + ".messages"))};
         f.synopsis = words_of(read(out / (f.id + ".declaration.words")));
-        pages.push_back({f.id + ".html", f.id, false});
+        group_of(f).functions.push_back(f);
     }
-    pages.push_back({"examples.html", "All examples", false});
-    pages.push_back({"repl.html", "Try it", false});
-
-    const auto frame_of = [&](std::string file, std::string title, std::string description) {
-        frame result{std::move(title), std::move(description), commit, pages};
-        for (link &l : result.navigation)
-            l.is_here = l.file == file;
-        return result;
+    // `file` is the page, and `of_the_group` is the group where it stands, or nothing.
+    const auto frame_of = [&](const std::string &file, std::string title, std::string description,
+                              const group *of_the_group = nullptr) {
+        std::vector<link> navigation{{"index.html", "Home", file == "index.html"}}, siblings;
+        for (const group &g : groups)
+            navigation.push_back({g.id + ".html", g.id, &g == of_the_group});
+        navigation.push_back({"examples.html", "All examples", file == "examples.html"});
+        navigation.push_back({"repl.html", "Try it", file == "repl.html"});
+        if (of_the_group)
+            for (const function &f : of_the_group->functions)
+                siblings.push_back({f.id + ".html", f.parts.back(), f.id + ".html" == file});
+        return frame{std::move(title), std::move(description), commit, std::move(navigation), std::move(siblings)};
     };
     if (std::string_view{arguments[5]} == "man") {
         for (const function &f : functions) {
@@ -290,23 +327,29 @@ int main(int, char **arguments)
     }
     const std::filesystem::path site = out / "site";
     write(site / "index.html",
-          as_html<web_index>(functions_page{
+          as_html<web_index>(start_page{
               frame_of("index.html", "lightning-cbor docs", "A C++ library that reads and writes CBOR into your own types."),
-              functions, functions[1].example}));
+              groups, functions[1].example}));
+    for (const group &g : groups)
+        write(site / (g.id + ".html"),
+              as_html<web_group>(group_page{frame_of(g.id + ".html", g.name, g.summary, &g), g}));
     write(site / "examples.html",
           as_html<web_examples>(functions_page{
               frame_of("examples.html", "All examples", "Every example of lightning-cbor, with its result."),
-              functions, std::nullopt}));
+              functions}));
     write(site / "repl.html",
           as_html<web_repl>(example_page{
               frame_of("repl.html", "Try it", "A small C++ interpreter that knows lightning-cbor."),
               functions[1].example}));
     for (const function &f : functions) {
         write(site / (f.id + ".html"),
-              as_html<web_function>(function_page{frame_of(f.id + ".html", f.qualified, f.summary), f}));
+              as_html<web_function>(function_page{
+                  frame_of(f.id + ".html", f.qualified, f.summary, &group_of(f)), f}));
         const std::string screen = (out / "screens" / (f.qualified + ".3")).string();
         write(site / (f.id + ".3.html"),
-              as_html<web_man>(man_view{frame_of(f.id + ".html", f.qualified + "(3)", "The man page: " + f.summary), f,
+              as_html<web_man>(man_view{frame_of(f.id + ".html", f.qualified + "(3)", "The man page: " + f.summary,
+                                                 &group_of(f)),
+                                        f,
                                         words_on_the_screen(read(screen + ".wide")),
                                         words_on_the_screen(read(screen + ".narrow"))}));
     }

@@ -5,6 +5,7 @@
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
 #include <cbor/path.hpp>
+#include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
 #include <algorithm>
@@ -17,28 +18,35 @@
 #include <variant>
 #include <vector>
 
+// The struct of the examples, once as it stands and once with the tag that cbor::schema needs.
+namespace with_no_tag
+{
 struct sensor {
     std::uint32_t id;
     std::string name;
     std::vector<std::string> places;
 };
+} // namespace with_no_tag
+namespace with_a_tag
+{
+struct sensor {
+    std::uint32_t id;
+    std::string name;
+    std::vector<std::string> places;
+};
+} // namespace with_a_tag
+CBOR_DEFINE_TYPE(with_a_tag::sensor, 40100);
 
 namespace interpreter
 {
 
 using bytes = std::vector<std::byte>;
 using texts = std::vector<std::string>;
-using value = std::variant<bytes, sensor, std::string, std::uint32_t, texts, cbor::decode_result, cbor::encode_result>;
 
 struct wrong_source {
     std::size_t begin;
     std::size_t end;
     std::string why;
-};
-
-struct variable {
-    value held;
-    bool is_const;
 };
 
 // One statement that ran: its line, and the count of characters that were printed after it.
@@ -59,15 +67,33 @@ template <> inline constexpr std::string_view name_of<bytes> = "std::vector<std:
 template <> inline constexpr std::string_view name_of<texts> = "std::vector<std::string>";
 template <> inline constexpr std::string_view name_of<std::string> = "std::string";
 template <> inline constexpr std::string_view name_of<std::uint32_t> = "std::uint32_t";
-template <> inline constexpr std::string_view name_of<sensor> = "sensor";
+template <> inline constexpr std::string_view name_of<with_no_tag::sensor> = "sensor";
+template <> inline constexpr std::string_view name_of<with_a_tag::sensor> = "sensor";
+constexpr std::string_view line_of_the_tag = "CBOR_DEFINE_TYPE(sensor, 40100);";
 
 // A path is a template argument, so the module holds the paths that it was compiled with.
 template <cbor::path_expression... Paths> struct paths {
 };
 using known_paths = paths<"$.id", "$.name", "$.places", "$.places[0]", "$.places[1]", "$.places[2]">;
 
-class program
+// cbor::schema takes only the type that the member has.
+template <cbor::path_expression Path, class T>
+concept type_of_the_member = (Path.view() == "$.id"       ? std::same_as<T, std::uint32_t>
+                              : Path.view() == "$.places" ? std::same_as<T, texts>
+                                                          : std::same_as<T, std::string>);
+
+enum class way_to_read : std::uint8_t { structs, schema, schema_unverified };
+
+template <class sensor> class program_with
 {
+    static constexpr bool has_a_tag = std::same_as<sensor, with_a_tag::sensor>;
+    using value =
+        std::variant<bytes, sensor, std::string, std::uint32_t, texts, cbor::decode_result, cbor::encode_result>;
+    struct variable {
+        value held;
+        bool is_const;
+    };
+
     std::string_view source;
     std::size_t at = 0;
     std::size_t token = 0;
@@ -211,7 +237,16 @@ class program
         const std::string called = name();
         T object{};
         pass_space();
-        if (rest().starts_with("{") || take("="))
+        if constexpr (std::same_as<T, std::string> || std::same_as<T, std::uint32_t>) {
+            if (take("{")) {
+                fill(object);
+                expect("}");
+            } else if (take("=")) {
+                fill(object);
+            } else if (is_const) {
+                refuse("a const variable needs a value");
+            }
+        } else if (rest().starts_with("{") || take("="))
             fill(object);
         else if (is_const)
             refuse("a const variable needs a value");
@@ -261,26 +296,44 @@ class program
     }
 
     template <cbor::path_expression Path, class T>
-    static bool read_one(const std::string &path, const bytes &from, T &to, cbor::decode_result &r)
+    bool read_one(way_to_read way, const std::string &path, const bytes &from, T &to, cbor::decode_result &r)
     {
         if (path != Path.view())
             return false;
-        r = cbor::structs::at_path<Path>(from, to);
+        if (way == way_to_read::structs) {
+            r = cbor::structs::at_path<Path>(from, to);
+            return true;
+        }
+        if constexpr (has_a_tag && type_of_the_member<Path, T>)
+            r = way == way_to_read::schema ? cbor::schema::at_path<Path, sensor>(from, to)
+                                           : cbor::schema::unverified_at_path<Path, sensor>(from, to);
+        else
+            refuse("the variable has another type than the member");
         return true;
     }
     template <class T, cbor::path_expression... Paths>
-    cbor::decode_result read_at(const std::string &path, const bytes &from, T &to, paths<Paths...>)
+    cbor::decode_result read_at(way_to_read way, const std::string &path, const bytes &from, T &to, paths<Paths...>)
     {
         cbor::decode_result r{0, cbor::errc::path_not_found};
-        if (!(read_one<Paths>(path, from, to, r) || ...))
+        if (!(read_one<Paths>(way, path, from, to, r) || ...))
             refuse("the browser knows only $.id, $.name, $.places and $.places[0] to [2]; a compiler takes every "
                    "path");
         return r;
     }
 
+    void expect_the_struct()
+    {
+        expect(",");
+        if (!take_word("sensor"))
+            refuse("the struct here is sensor");
+    }
+
     value call(const std::string &function)
     {
-        if (function == "cbor::structs::encode") {
+        const bool is_schema = function.starts_with("cbor::schema::");
+        if (is_schema && !has_a_tag)
+            refuse("cbor::schema needs the line " + std::string{line_of_the_tag} + " behind the struct");
+        if (function == "cbor::structs::encode" || function == "cbor::schema::encode") {
             expect("(");
             auto *into = std::get_if<bytes>(&output().held);
             if (!into)
@@ -294,29 +347,80 @@ class program
                 at = before;
                 given = named(name());
             }
-            value r = with_data(given, [&](const auto &object) { return cbor::structs::encode(*into, object); });
+            value r = with_data(given, [&]<class T>(const T &object) {
+                if constexpr (has_a_tag && std::same_as<T, sensor>)
+                    if (is_schema)
+                        return cbor::schema::encode(*into, object);
+                if (is_schema)
+                    refuse("cbor::schema writes a struct");
+                return cbor::structs::encode(*into, object);
+            });
             expect(")");
             return r;
         }
-        if (function == "cbor::structs::decode") {
+        if (function == "cbor::structs::decode" || function == "cbor::schema::decode" ||
+            function == "cbor::schema::unverified_decode") {
             expect("(");
             const bytes from = message();
             expect(",");
-            value r = with_data(output(), [&](auto &object) { return cbor::structs::decode(from, object); });
+            value r = with_data(output(), [&]<class T>(T &object) {
+                if constexpr (has_a_tag && std::same_as<T, sensor>)
+                    if (is_schema)
+                        return function == "cbor::schema::decode" ? cbor::schema::decode(from, object)
+                                                                  : cbor::schema::unverified_decode(from, object);
+                if (is_schema)
+                    refuse("cbor::schema reads into a struct");
+                return cbor::structs::decode(from, object);
+            });
             expect(")");
             return r;
         }
-        if (function == "cbor::structs::at_path") {
+        if (function == "cbor::structs::at_path" || function == "cbor::schema::at_path" ||
+            function == "cbor::schema::unverified_at_path") {
+            const way_to_read way = !is_schema                            ? way_to_read::structs
+                                    : function == "cbor::schema::at_path" ? way_to_read::schema
+                                                                          : way_to_read::schema_unverified;
             expect("<");
             const std::string path = text_literal();
             const std::size_t place = token;
+            if (is_schema)
+                expect_the_struct();
             expect(">");
             expect("(");
             const bytes from = message();
             expect(",");
             variable &to = output();
-            token = place;
-            value r = with_data(to, [&](auto &object) { return read_at(path, from, object, known_paths{}); });
+            if (!is_schema)
+                token = place;
+            value r = with_data(to, [&](auto &object) { return read_at(way, path, from, object, known_paths{}); });
+            expect(")");
+            return r;
+        }
+        if (function == "cbor::schema::replace_at_path") {
+            expect("<");
+            if (text_literal() != "$.id")
+                refuse("only the member id has a fixed size here");
+            expect_the_struct();
+            expect(">");
+            expect("(");
+            auto *into = std::get_if<bytes>(&output().held);
+            if (!into)
+                refuse("the first argument is a std::vector<std::byte>");
+            expect(",");
+            const auto *id = std::get_if<std::uint32_t>(&named(name()).held);
+            if (!id)
+                refuse("the member id is a std::uint32_t");
+            expect(")");
+            if constexpr (has_a_tag)
+                return cbor::schema::replace_at_path<"$.id", sensor>(*into, *id);
+        }
+        if (function == "cbor::diagnose") {
+            expect("(");
+            auto *text = std::get_if<std::string>(&output().held);
+            if (!text)
+                refuse("the first argument is a std::string");
+            expect(",");
+            const cbor::decode_result r = cbor::diagnose(*text, message());
             expect(")");
             return r;
         }
@@ -463,6 +567,7 @@ class program
     {
         const std::string_view r = rest();
         return !r.empty() && !r.starts_with("#") && !r.starts_with("{") && !r.starts_with("struct ") &&
+               !r.starts_with("CBOR_DEFINE_TYPE") &&
                !r.starts_with("int main()");
     }
     void statement()
@@ -473,7 +578,11 @@ class program
         if (is_counted)
             result.steps.push_back(
                 {static_cast<std::size_t>(std::ranges::count(source.substr(0, at), '\n')), result.printed.size()});
-        if (take("#")) {
+        if (take_word("CBOR_DEFINE_TYPE")) {
+            if (!source.substr(token).starts_with(line_of_the_tag))
+                refuse("the tag is fixed in the browser");
+            at = token + line_of_the_tag.size();
+        } else if (take("#")) {
             at = std::min(source.find('\n', at), source.size());
         } else if (take_word("struct")) {
             check_the_struct();
@@ -559,7 +668,7 @@ class program
     }
 
 public:
-    explicit program(std::string_view text) : source{text} {}
+    explicit program_with(std::string_view text) : source{text} {}
     outcome run()
     {
         try {
@@ -590,7 +699,7 @@ public:
         const std::string_view line = before.substr(before.rfind('\n') + 1);
         if (std::ranges::count(line, '"') % 2 != 0 || line.contains("//") || line.starts_with("#"))
             return {};
-        program first{before};
+        program_with first{before};
         first.run();
         std::vector<std::string> all;
         if (before.ends_with(".")) {
@@ -610,7 +719,10 @@ public:
             for (const auto &[called, v] : first.variables)
                 all.push_back(called);
             for (const std::string_view known :
-                 {"cbor::structs::encode(", "cbor::structs::decode(", "cbor::structs::at_path<\"$.", "cbor::doc_end(",
+                 {"cbor::structs::encode(", "cbor::structs::decode(", "cbor::structs::at_path<\"$.", "cbor::schema::encode(",
+                  "cbor::schema::decode(", "cbor::schema::unverified_decode(", "cbor::schema::at_path<\"$.",
+                  "cbor::schema::unverified_at_path<\"$.", "cbor::schema::replace_at_path<\"$.id\", sensor>(",
+                  "cbor::doc_end(", "cbor::diagnose(",
                   "std::println(\"", "std::to_underlying(", "std::vector<std::byte>", "std::vector<std::string>",
                   "std::string", "std::uint32_t", "sensor", "const auto", "if (", "else"})
                 all.emplace_back(known);
@@ -626,5 +738,20 @@ public:
         return all;
     }
 };
+
+constexpr bool names_a_tag(std::string_view source)
+{
+    return source.contains("\nCBOR_DEFINE_TYPE");
+}
+inline outcome run(std::string_view source)
+{
+    return names_a_tag(source) ? program_with<with_a_tag::sensor>{source}.run()
+                               : program_with<with_no_tag::sensor>{source}.run();
+}
+inline std::vector<std::string> completions(std::string_view source)
+{
+    return names_a_tag(source) ? program_with<with_a_tag::sensor>::completions(source)
+                               : program_with<with_no_tag::sensor>::completions(source);
+}
 
 } // namespace interpreter

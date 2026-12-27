@@ -8,12 +8,12 @@ int main(int, char **arguments)
     const std::string source{std::istreambuf_iterator<char>{std::cin}, {}};
     const std::string_view what = arguments[1];
     if (what == "complete") {
-        for (const std::string &c : interpreter::program::completions(source))
+        for (const std::string &c : interpreter::completions(source))
             std::cout << '[' << c << "] ";
         std::cout << '\n';
         return 0;
     }
-    const auto r = interpreter::program{source}.run();
+    const auto r = interpreter::run(source);
     std::cout << (what == "messages" ? r.messages : r.printed);
     if (r.error)
         std::cout << "error at \"" << source.substr(r.error->begin, r.error->end - r.error->begin) << "\": " << r.error->why
