@@ -20,8 +20,10 @@
 #include <deque>
 #include <limits>
 #include <list>
+#include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #if defined(__cpp_impl_reflection) && __has_include(<simd>)
 #define CBOR_HAS_REFLECTION_AND_SIMD
@@ -243,6 +245,33 @@ template <record T>
 inline constexpr bool is_a_schema_type<T> =
     refuses_a_member_with_a_tag_of_its_entry<T>() &&
     every_member_is_a_schema_type<T>(std::make_index_sequence<count_of_members<T>>{});
+
+template <class Container> struct element_of : std::type_identity<typename Container::value_type> {};
+template <class Container>
+    requires requires { typename Container::mapped_type; }
+struct element_of<Container>
+    : std::type_identity<std::pair<typename Container::key_type, typename Container::mapped_type>> {};
+template <class Container> using element_of_t = typename element_of<Container>::type;
+
+template <class Container> struct read_an_element_of {
+    std::span<const std::byte> entries{};
+    std::span<const std::byte> item{};
+    constexpr element_of_t<Container> operator()(std::size_t index) const;
+};
+
+template <class Container>
+using elements_in_place = std::ranges::transform_view<std::ranges::iota_view<std::size_t, std::size_t>,
+                                                      read_an_element_of<Container>>;
+
+template <class T> inline constexpr bool is_a_container_in_place = false;
+template <class Container> inline constexpr bool is_a_container_in_place<elements_in_place<Container>> = true;
+template <class T> struct container_of_the_view {};
+template <class Container>
+struct container_of_the_view<elements_in_place<Container>> : std::type_identity<Container> {};
+
+template <class Container>
+inline constexpr bool is_a_schema_type<elements_in_place<Container>> =
+    is_a_schema_type<Container> && !std::same_as<element_of_t<Container>, std::byte>;
 
 template <class T>
 concept schema_struct = structure<T> && is_a_schema_type<T> && std::default_initializable<T>;
@@ -2025,6 +2054,10 @@ constexpr std::uint64_t size_of_the_element_in(const std::ranges::range_value_t<
 
 template <class T> constexpr std::uint64_t size_of_the_encoding(const T &value) noexcept
 {
+    static_assert(
+        !is_a_container_in_place<T>,
+        "cbor: a cbor::schema::array_view, set_view or map_view is read and is not written; write a "
+        "std::vector, a std::set or a std::map");
     if constexpr (has_a_fixed_size<T>) {
         return encoded_size_of<T>();
     } else if constexpr (is_a_tagged_item<T>) {
@@ -2259,6 +2292,8 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
 {
     if constexpr (has_a_fixed_size<T>) {
         return split_at(std::move(at), encoded_size_of<T>()).rest();
+    } else if constexpr (is_a_container_in_place<T>) {
+        return skip_schema<typename container_of_the_view<T>::type>(std::move(at));
     } else if constexpr (is_a_tagged_item<T>) {
         return skip_schema<content_of_t<T>>(split_at(std::move(at), tag_head_of<T>.size()).rest());
     } else if constexpr (is_an_optional<T>) {
@@ -2344,6 +2379,155 @@ template <class T, byte B> constexpr cursor<B> skip_schema(cursor<B> at) noexcep
         else
             return skip_schema<std::ranges::range_value_t<T>>(std::move(at_the_last));
     }
+}
+
+template <bool types_are_checked, class Container, byte B, class Report>
+constexpr cursor<B> read_an_element(cursor<B> at, element_of_t<Container> &element,
+                                    std::span<const B> encoded, Report &report)
+{
+    if constexpr (map<Container>) {
+        cursor<B> next = read_schema<types_are_checked>(std::move(at), element.first, encoded, report);
+        if (!next) [[unlikely]]
+            return {};
+        return read_schema<types_are_checked>(std::move(next), element.second, encoded, report);
+    } else {
+        return read_schema<types_are_checked>(std::move(at), element, encoded, report);
+    }
+}
+
+template <class Container, byte B, class Report>
+constexpr bool each_element_has_the_layout_or_report(std::span<const B> elements, std::span<const B> encoded,
+                                                     Report &report) noexcept
+{
+    constexpr std::size_t size = size_of_an_element<Container>();
+    return std::ranges::all_of(chunk<size>(elements), [&](const auto &bytes) {
+        const auto element = std::span<const B>{bytes}.template first<size>();
+        if constexpr (map<Container>) {
+            using key_type = typename Container::key_type;
+            using mapped_type = typename Container::mapped_type;
+            return the_fixed_part_has_the_layout_or_report<true, key_type>(
+                       element.template first<encoded_size_of<key_type>()>(), encoded, report) &&
+                   the_fixed_part_has_the_layout_or_report<true, mapped_type>(
+                       element.template last<encoded_size_of<mapped_type>()>(), encoded, report);
+        } else {
+            return the_fixed_part_has_the_layout_or_report<true, element_of_t<Container>>(element, encoded,
+                                                                                          report);
+        }
+    });
+}
+
+template <class Container>
+constexpr element_of_t<Container> read_an_element_of<Container>::operator()(std::size_t index) const
+{
+    constexpr bool elements_have_one_size = container_of_elements_of_one_size<Container>;
+    constexpr std::size_t size = [] {
+        if constexpr (elements_have_one_size)
+            return size_of_an_element<Container>();
+        else
+            return size_of_an_offset;
+    }();
+    if (index >= entries.size() / size) [[unlikely]]
+        throw_invalid_argument(view_has_no_such_element);
+    const std::span<const std::byte> at_the_index = entries.subspan(index * size);
+    const auto entry = at_the_index.template first<size>();
+    if constexpr (typed_vector<Container>) {
+        return from_little_endian<element_of_t<Container>>(entry);
+    } else if constexpr (elements_have_one_size && map<Container>) {
+        using key_type = typename Container::key_type;
+        using mapped_type = typename Container::mapped_type;
+        element_of_t<Container> element{};
+        load<key_type, 0>(entry, element.first);
+        load<mapped_type, encoded_size_of<key_type>()>(entry, element.second);
+        return element;
+    } else if constexpr (elements_have_one_size) {
+        element_of_t<Container> element{};
+        load<element_of_t<Container>, 0>(entry, element);
+        return element;
+    } else {
+        const std::uint64_t end =
+            at_the_index.size() > size
+                ? argument_after_the_head_at<std::uint32_t, size>(at_the_index.template first<2 * size>())
+                : item.size();
+        no_report quiet;
+        element_of_t<Container> element{};
+        const cursor<std::byte> next = read_an_element<false, Container>(
+            start_at(bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(entry))), element, item,
+            quiet);
+        if (!next || place_in(item, next) != end) [[unlikely]]
+            throw_invalid_argument(view_has_no_such_element);
+        return element;
+    }
+}
+
+template <bool types_are_checked, byte B, class T, class Report>
+    requires is_a_container_in_place<T>
+constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+{
+    using container = typename container_of_the_view<T>::type;
+    const std::span<const B> from_the_start = at.remaining_bytes();
+    std::span<const B> entries;
+    std::size_t count = 0;
+    cursor<B> end;
+    std::uint32_t argument = 0;
+    if constexpr (container_of_elements_of_one_size<container>) {
+        constexpr std::size_t size = size_of_an_element<container>();
+        constexpr std::size_t size_of_one = typed_vector<container> ? sizeof(std::byte) : size;
+        const std::size_t place = place_in(encoded, at);
+        cursor<B> after_the_tag = pass_the_heads_or_report<types_are_checked, tag_head_of<container>>(
+            std::move(at), encoded, report);
+        if (!after_the_tag) [[unlikely]]
+            return {};
+        const front_and_rest<B> content =
+            split_at_the_counted_items_or_report<types_are_checked, major_type_of_the_container<container>,
+                                                 size_of_one>(std::move(after_the_tag), argument, encoded,
+                                                              report);
+        if (!content.rest()) [[unlikely]]
+            return {};
+        entries = content.front();
+        end = content.rest();
+        count = entries.size() / size;
+        if constexpr (types_are_checked && typed_vector<container>) {
+            if (!the_bytes_hold_whole_elements<element_of_t<container>>(argument)) [[unlikely]] {
+                report(errc::incorrect_type, place);
+                return {};
+            }
+        } else if constexpr (types_are_checked) {
+            if (!each_element_has_the_layout_or_report<container>(entries, encoded, report)) [[unlikely]]
+                return {};
+        }
+    } else {
+        const front_and_rest<B> table =
+            read_the_jump_table_of<types_are_checked, container>(std::move(at), argument, encoded, report);
+        if (!table.rest()) [[unlikely]]
+            return {};
+        entries = table.front();
+        count = argument;
+        if constexpr (types_are_checked) {
+            end = read_each_item_of_the_jump_table<true>(
+                entries, table.rest(), from_the_start.size(), encoded, report, [&](cursor<B> next) {
+                    element_of_t<container> element{};
+                    return read_an_element<true, container>(std::move(next), element, encoded, report);
+                });
+            if (!end) [[unlikely]]
+                return {};
+        } else {
+            if (count != 0 &&
+                !the_entry_names_the_start_or_report<false>(entries.template first<size_of_an_offset>(),
+                                                            from_the_start.size() - table.rest().remaining(),
+                                                            encoded, report)) [[unlikely]]
+                return {};
+            end = skip_schema<container>(start_at(from_the_start));
+            if (!end || end.remaining() > table.rest().remaining()) [[unlikely]] {
+                report(errc::unexpected_end, encoded.size());
+                return {};
+            }
+        }
+    }
+    value = T{std::ranges::iota_view<std::size_t, std::size_t>{0, count},
+              read_an_element_of<container>{
+                  view_as<std::byte>(entries),
+                  view_as<std::byte>(from_the_start.first(from_the_start.size() - end.remaining()))}};
+    return end;
 }
 
 template <class T, path_expression Path, std::size_t K>
@@ -2720,6 +2904,25 @@ template <class T> constexpr void throw_a_length_error_unless_a_uint32_counts_th
 namespace schema
 {
 
+/// A member that reads the elements of an array where they lie in the message, with no copy of the array. It
+/// is a `std::views::transform` of the standard library, and it takes the message of a `std::vector<T>`, a
+/// `std::deque<T>` or a `std::list<T>`. Each access to an element reads that element. `decode` checks every
+/// element. `unverified_decode` checks the count of the elements only: where a peer that the program trusts
+/// sent a broken element, the access to it throws `std::invalid_argument`, which is a `std::logic_error`, and
+/// never reads outside the message. An index that is not below the count throws the same. The bytes of the
+/// message live as long as the view. The view is read and is not written.
+template <class T> using array_view = detail::elements_in_place<std::vector<T>>;
+
+/// The same for the message of a `std::set<K>`, a `std::unordered_set<K>` or a `std::flat_set<K>`. The keys
+/// stand in the order of the writer. A key that stands twice is not an error here.
+template <class K> using set_view = detail::elements_in_place<std::set<K>>;
+
+/// The same for the message of a `std::map<K, V>`, a `std::unordered_map<K, V>` or a `std::flat_map<K, V>`.
+/// An element is a `std::pair<K, V>`. The keys stand in the order of the writer: `std::ranges::lower_bound`
+/// finds a key where the writer had a sorted map, and `std::ranges::find` finds it in any map. A key that
+/// stands twice is not an error here.
+template <class K, class V> using map_view = detail::elements_in_place<std::map<K, V>>;
+
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
 /// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar. `destination`
 /// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
@@ -2844,8 +3047,8 @@ constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T 
 
 /// Reads a `T` that has a text or a `std::vector` in it for a peer that the program trusts. It checks that
 /// each length and each count lies inside `encoded` and that the members stand in the order of `T`. It does
-/// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds
-/// `T{}`.
+/// not check a type, and it does not check that a `std::u8string` is UTF-8. The elements of an `array_view`,
+/// a `set_view` or a `map_view` are checked when they are read. After an error, `value` holds `T{}`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result unverified_decode(const R &encoded, T &value)
