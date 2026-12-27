@@ -106,6 +106,7 @@ one_round() {
 		for arm in $arms; do
 			[ -x "$dir/bin/$arm.$tag" ] || continue
 			$runner "$dir/bin/$arm.$tag" --benchmark_min_time="$MIN_TIME" $filter --benchmark_out_format=json \
+				--benchmark_enable_random_interleaving="${ROWS_IN_RANDOM_ORDER:-false}" \
 				--benchmark_out="$try/$arm.$tag.json" < /dev/null > /dev/null 2>> "$dir/out/err.txt" ||
 				echo "$arm.$tag" >> "$dir/out/failed.txt"
 		done
