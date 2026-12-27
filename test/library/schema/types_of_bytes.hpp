@@ -1,6 +1,10 @@
+#pragma once
 #include "structs_of_schema.hpp"
 
-TEST_CASE_TEMPLATE("the bytes stand in a vector of each type of byte", B, char, unsigned char, std::byte)
+namespace
+{
+
+template <class B> void the_bytes_stand_in_a_vector_of_this_type()
 {
     using value_type = std::tuple<mixed, std::map<std::string, std::uint16_t>,
                                   std::variant<std::string, double>, std::vector<nested>>;
@@ -18,3 +22,5 @@ TEST_CASE_TEMPLATE("the bytes stand in a vector of each type of byte", B, char, 
     CHECK(cbor::structs::decode(of_structs, read));
     CHECK(read.item == value.item);
 }
+
+} // namespace
