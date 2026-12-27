@@ -21,7 +21,8 @@ out/bin/write_pages out examples "$1" "$2" man
 for m in out/man3/*; do
 	mandoc -T lint -W warning "$m" || true
 	mandoc -T utf8 -O width=80 "$m" > "$m.wide"
-	mandoc -T utf8 -O width=44 "$m" > "$m.narrow"
+	# mandoc cuts a column with "x" to nothing when the terminal is narrow
+	sed "s/^lbx /lb /" "$m" | mandoc -T utf8 -O width=44 > "$m.narrow"
 done
 mkdir -p out/screens
 mv out/man3/*.wide out/man3/*.narrow out/screens/
