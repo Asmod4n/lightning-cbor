@@ -89,4 +89,10 @@ template <class E> void a_list_and_each_sequence(const std::vector<E> &value)
     CHECK(schema_message(list) == schema_message(value));
 }
 
+template <class M> void a_map_comes_back(const M &value)
+{
+    every_way_but_replace(value);
+    every_way_but_replace(M{});
+}
+
 } // namespace

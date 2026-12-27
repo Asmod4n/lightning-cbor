@@ -176,4 +176,14 @@ using map_of_texts = std::map<std::string, std::string>;
 using map_of_numbers = std::map<std::string, std::int32_t>;
 constexpr std::size_t size_of_a_tag = 3;
 
+// The head of a map of so many pairs: one byte up to 23 pairs, and five bytes from 65536 (RFC 8949, section
+// 3).
+inline bytes head_of_a_map(std::size_t pairs)
+{
+    std::map<std::size_t, bool> value;
+    for (std::size_t i = 0; i < pairs; ++i)
+        value.emplace(i, false);
+    return ways::the_first(pairs < 24 ? 1 : 5, encoded(value));
+}
+
 } // namespace

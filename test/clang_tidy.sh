@@ -31,7 +31,7 @@ check() {
 export -f check
 files="src/edn.cpp test/install/example.cpp"
 if [ "$1" = all ]; then
-	files="$files $(ls -S test/library/*.cpp test/rfc*/*.cpp test/draft*/*.cpp test/cbor-sets/*.cpp | grep -v bignums-of-a)"
+	files="$files $(find test/library test/rfc* test/draft* test/cbor-sets -name "*.cpp" -printf "%s %p\n" | sort -rn | cut -d" " -f2 | grep -v bignums-of-a)"
 fi
 printf "%s\n" $files | xargs -P "$(nproc)" -I{} bash -c "check {}"
 findings=$(cat /tmp/out/*.txt | grep -E "^(/w/)?(include|src|test/install)/[^ ]+: (warning|error):" | sort -u)

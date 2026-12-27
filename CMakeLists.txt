@@ -77,7 +77,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     find_package(doctest REQUIRED)
 
     # A run builds the test files that the change touches. CBOR_TESTS lists them, or is "all".
-    set(CBOR_TESTS all CACHE STRING "The test files that are built: all, or a list of paths such as test/rfc8949/3.1-integers.cpp")
+    set(CBOR_TESTS all CACHE STRING "The test files that are built: all, or a list of paths such as test/rfc8949/3.4.3-bignums.cpp")
     function(the_file_is_tested path result)
         if(CBOR_TESTS STREQUAL "all" OR path IN_LIST CBOR_TESTS)
             set(${result} TRUE PARENT_SCOPE)
@@ -86,45 +86,12 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         endif()
     endfunction()
 
-    # One file for each chapter of a specification, and test/library for what no specification defines.
-    set(test_sources
-        test/rfc8949/3.1-integers.cpp
-        test/rfc8949/3.1-byte-strings-and-text-strings.cpp
-        test/rfc8949/3.1-arrays.cpp
-        test/rfc8949/3.1-arrays-of-structs.cpp
-        test/rfc8949/3.1-maps.cpp
-        test/rfc8949/3.1-maps-of-structs.cpp
-        test/rfc8949/3.3-floating-point-and-simple-values.cpp
-        test/rfc8949/3.4-tagging.cpp
-        test/rfc8949/3.4.2-epoch-based-date-time.cpp
-        test/rfc8949/3.4.3-bignums.cpp
-        test/rfc8949/3.4.6-self-described-cbor.cpp
-        test/rfc8949/10-security-considerations.cpp
-        test/rfc8949/appendix-a-examples.cpp
-        test/rfc8949/appendix-f-not-well-formed.cpp
-        test/rfc8742/2-cbor-sequence-format.cpp
-        test/rfc8746/2-typed-arrays.cpp
-        test/rfc8943/1.1-calendar-dates.cpp
-        test/rfc9581/3-time-format.cpp
-        test/cbor-sets/tag-258-sets.cpp
-        test/rfc3629/3-utf-8-definition.cpp
-        test/draft-ietf-cbor-edn-literals/2.2-numbers.cpp
-        test/draft-ietf-cbor-edn-literals/2.3-strings.cpp
-        test/draft-ietf-cbor-edn-literals/2.4-arrays-maps-tags-and-simple-values.cpp
-        test/rfc9535/2.3-name-and-index-selectors.cpp
-        test/rfc9535/2.3-wildcard-and-slice-selectors.cpp
-        test/rfc9535/2.5-segments.cpp
-        test/library/described-classes.cpp
-        test/library/encode.cpp
-        test/library/schema.cpp
-        test/library/schema-paths.cpp
-        test/library/schema-sequences.cpp
-        test/library/schema-table-of-offsets.cpp
-        test/library/several-paths.cpp
-        test/library/variants.cpp
-        test/library/wrong-uses.cpp)
-    if(WITH_GMP)
-        list(APPEND test_sources test/rfc8949/3.4.3-bignums-of-a-library.cpp)
+    # A directory for each specification, and test/library for what no specification defines. A chapter is one file,
+    # or a directory with one file for each data type of CBOR where one file builds slowly.
+    file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+         test/rfc*/*.cpp test/draft-*/*.cpp test/cbor-sets/*.cpp test/library/*.cpp)
+    if(NOT WITH_GMP)
+        list(REMOVE_ITEM test_sources test/rfc8949/3.4.3-bignums-of-a-library.cpp)
     endif()
     set(tested_sources "")
     foreach(source IN LISTS test_sources)
@@ -132,9 +99,15 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         if(is_tested)
             list(APPEND tested_sources ${source})
         endif()
+        # The files of one chapter need the same templates, so CMAKE_UNITY_BUILD compiles them as one file.
+        cmake_path(GET source PARENT_PATH directory)
+        if(directory MATCHES "^test/[^/]+/.")
+            set_source_files_properties(${source} PROPERTIES UNITY_GROUP ${directory})
+        endif()
     endforeach()
     if(tested_sources)
         add_executable(cbor_test test/main.cpp ${tested_sources})
+        set_target_properties(cbor_test PROPERTIES UNITY_BUILD_MODE GROUP)
         target_link_libraries(cbor_test PRIVATE cbor doctest::doctest)
         target_include_directories(cbor_test PRIVATE test)
         target_precompile_headers(cbor_test PRIVATE test/headers_of_the_dependencies.hpp)
@@ -145,6 +118,12 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             target_compile_options(cbor_test PRIVATE
                                    -fconstexpr-steps=${greatest_count_of_steps_of_a_constant_expression})
+            # From clang 22 on, doctest names a test case after its line, and two files of one unity build have the
+            # same lines.
+            if(CMAKE_UNITY_BUILD AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
+                target_compile_definitions(cbor_test PRIVATE DOCTEST_COUNTER=__COUNTER__)
+                target_compile_options(cbor_test PRIVATE -Wno-c2y-extensions)
+            endif()
         endif()
         target_compile_definitions(cbor_test PRIVATE RFC8949_TEXT="${CMAKE_CURRENT_SOURCE_DIR}/refs/rfc8949.txt")
         add_test(NAME cbor_test COMMAND cbor_test)

@@ -42,6 +42,7 @@ jobs:
       - name: The tests of this part
         env:
           SANITIZERS: "ON"
+          UNITY_BUILD: "ON"
           INTEROP_TEST: ${{ matrix.interop }}
           TEST_BUILDS: ${{ matrix.compiler }} ${{ matrix.standard }}
           CBOR_BUILD_ROOT: ${{ runner.temp }}/build
@@ -51,7 +52,9 @@ jobs:
           mapfile -t files < <(git ls-files 'test/*.cpp' |
             grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' |
             { if [ "$INTEROP_TEST" = ON ]; then cat; else grep -vx 'test/interop.cpp'; fi; } |
-            awk -v part="$PART" 'NR % 3 == part')
+            awk -F/ -v part="$PART" '{ chapter = NF > 3 ? $2 "/" $3 : $0 }
+              chapter != last { last = chapter; count++ }
+              count % 3 == part')
           test/run.sh "${files[@]}"
       - name: The example of the README against the installed library
         if: matrix.part == 0
