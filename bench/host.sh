@@ -34,10 +34,13 @@ write_host_context() {
 }
 
 run_in_bench_container() {
-	local image=$1 run=$2 script=$3 step=$4 repo
+	local image=$1 run=$2 script=$3 step=$4 repo real_time=()
 	shift 4
 	repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-	podman run --rm --network none --user 65534:65534 --cap-add SYS_NICE --init \
+	if [ -n "${BENCH_REAL_TIME_BUDGET:-}" ]; then
+		real_time=(--cpu-rt-period "$BENCH_REAL_TIME_BUDGET" --cpu-rt-runtime "$BENCH_REAL_TIME_BUDGET")
+	fi
+	podman run --rm --network none --user 65534:65534 --cap-add SYS_NICE "${real_time[@]}" --init \
 		-v "$run":/run-dir:U -v "$repo/bench":/bench:ro -v "$repo/cmake":/cmake:ro -e IMAGE="$image" "$@" \
 		"$image" bash "/bench/$script" "$step"
 }

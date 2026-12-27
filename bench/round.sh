@@ -4,6 +4,7 @@
 # usage: source round.sh
 steal_limit_percent=3
 attempts_per_round=2
+real_time_priority=50
 error_lines_shown=20
 
 refuse_root() {
@@ -12,7 +13,10 @@ refuse_root() {
 
 ask_priority() {
 	local out=$1
-	if [ "$(nice -n -10 nice 2>> "$out/nice.log")" = -10 ]; then
+	if chrt -f "$real_time_priority" true 2>> "$out/real_time.log"; then
+		echo "real time, first in first out, priority $real_time_priority granted" > "$out/priority"
+		echo "chrt -f $real_time_priority"
+	elif [ "$(nice -n -10 nice 2>> "$out/nice.log")" = -10 ]; then
 		echo "nice -10 granted" > "$out/priority"
 		echo "nice -n -10"
 	else
