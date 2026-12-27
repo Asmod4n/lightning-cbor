@@ -18,7 +18,7 @@ level_of_this_processor() {
 }
 level=$(level_of_this_processor)
 flags=${FLAGS:-"-std=c++26 -O2 -march=$level -falign-functions=64 -falign-loops=64 -fPIE -DNDEBUG -pipe"}
-others="-isystem /others/glaze-v9.1.0/include -isystem /bench/generated"
+others="-isystem /others/glaze-v9.1.0/include -isystem /others/jsoncons-1.5.0/include -isystem /others/nlohmann-json-3.11.3/include -isystem /bench/generated"
 link_flags="-pie -fuse-ld=mold"
 libraries=${LIBRARIES:-}
 compilers=${COMPILERS:-"gxx:g++-16 clang:clang++-23"}

@@ -3,6 +3,8 @@
 // std::vector. Each struct exists twice with the same members: the one of cbor::schema has a tag number.
 // encode writes into one std::vector that keeps its memory. decode reads the whole struct into one value that
 // keeps its memory. at_path reads one member: the time of the sample, the second place of the sensor.
+// glaze, jsoncons and nlohmann: the same two structs with Glaze 9.1.0, jsoncons 1.5.0 and nlohmann/json 3.11.3, each
+// with its defaults and with the call for a struct that its documentation shows.
 // Each row handles count_of_messages messages in one iteration; a row that reads takes each from a block of its own.
 #include "memory_probe.hpp"
 
@@ -10,6 +12,10 @@
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
+#include <glaze/cbor.hpp>
+#include <jsoncons/json.hpp>
+#include <jsoncons_ext/cbor/cbor.hpp>
+#include <nlohmann/json.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -45,7 +51,12 @@ struct schema_sensor {
     bool operator==(const schema_sensor &) const = default;
 };
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sample, sensor, time, value)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(sensor, id, name, places)
+
 }
+JSONCONS_ALL_MEMBER_TRAITS(schema_and_structs::sample, sensor, time, value)
+JSONCONS_ALL_MEMBER_TRAITS(schema_and_structs::sensor, id, name, places)
 CBOR_DEFINE_TYPE(schema_and_structs::schema_sample, 40100);
 CBOR_DEFINE_TYPE(schema_and_structs::schema_sensor, 40101);
 
@@ -171,6 +182,85 @@ template <class T> void at_path(benchmark::State &state)
         throw std::logic_error("bench: the member is not the one that was written");
 }
 
+struct glaze_library {
+    using buffer = std::string;
+    template <class T> static void put(buffer &message, const T &value)
+    {
+        if (glz::write_cbor(value, message)) [[unlikely]]
+            throw std::logic_error("bench: glaze refused a value");
+    }
+    template <class T> static void take(const buffer &message, T &value)
+    {
+        if (glz::read_cbor(value, message)) [[unlikely]]
+            throw std::logic_error("bench: glaze refused a message");
+    }
+};
+struct jsoncons_library {
+    using buffer = std::vector<std::uint8_t>;
+    template <class T> static void put(buffer &message, const T &value)
+    {
+        message.clear();
+        jsoncons::cbor::encode_cbor(value, message);
+    }
+    template <class T> static void take(const buffer &message, T &value)
+    {
+        value = jsoncons::cbor::decode_cbor<T>(message);
+    }
+};
+struct nlohmann_library {
+    using buffer = std::vector<std::uint8_t>;
+    template <class T> static void put(buffer &message, const T &value)
+    {
+        message.clear();
+        nlohmann::json::to_cbor(nlohmann::json(value), message);
+    }
+    template <class T> static void take(const buffer &message, T &value)
+    {
+        nlohmann::json::from_cbor(message).get_to(value);
+    }
+};
+
+template <class Library, class T> void encode_with(benchmark::State &state)
+{
+    const T value = the_value<T>();
+    typename Library::buffer message;
+    for (auto _ : state) {
+        for (std::size_t i = 0; i < count_of_messages; ++i) {
+            Library::put(message, value);
+            benchmark::DoNotOptimize(message);
+        }
+    }
+    state.counters["bytes_of_the_message"] = static_cast<double>(message.size());
+}
+
+template <class Library, class T> void decode_with(benchmark::State &state)
+{
+    typename Library::buffer message;
+    Library::put(message, the_value<T>());
+    const std::vector<typename Library::buffer> all(count_of_messages, message);
+    T read{};
+    for (auto _ : state) {
+        for (const typename Library::buffer &each : all) {
+            Library::take(each, read);
+            benchmark::DoNotOptimize(read);
+        }
+    }
+    if (read != the_value<T>())
+        throw std::logic_error("bench: the values are not the ones that were written");
+}
+
+BENCHMARK(encode_with<glaze_library, sample>)->Name("glaze_sample_encode");
+BENCHMARK(decode_with<glaze_library, sample>)->Name("glaze_sample_decode");
+BENCHMARK(encode_with<glaze_library, sensor>)->Name("glaze_sensor_encode");
+BENCHMARK(decode_with<glaze_library, sensor>)->Name("glaze_sensor_decode");
+BENCHMARK(encode_with<jsoncons_library, sample>)->Name("jsoncons_sample_encode");
+BENCHMARK(decode_with<jsoncons_library, sample>)->Name("jsoncons_sample_decode");
+BENCHMARK(encode_with<jsoncons_library, sensor>)->Name("jsoncons_sensor_encode");
+BENCHMARK(decode_with<jsoncons_library, sensor>)->Name("jsoncons_sensor_decode");
+BENCHMARK(encode_with<nlohmann_library, sample>)->Name("nlohmann_sample_encode");
+BENCHMARK(decode_with<nlohmann_library, sample>)->Name("nlohmann_sample_decode");
+BENCHMARK(encode_with<nlohmann_library, sensor>)->Name("nlohmann_sensor_encode");
+BENCHMARK(decode_with<nlohmann_library, sensor>)->Name("nlohmann_sensor_decode");
 BENCHMARK(encode<schema_sample>)->Name("schema_sample_encode");
 BENCHMARK(encode<sample>)->Name("structs_sample_encode");
 BENCHMARK(decode<schema_sample>)->Name("schema_sample_decode");
