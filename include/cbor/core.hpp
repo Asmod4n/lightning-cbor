@@ -1139,6 +1139,14 @@ template <byte B> class [[nodiscard]] CBOR_VIEW cursor
 {
     std::span<const B> bytes{};
     constexpr explicit cursor(std::span<const B> rest) noexcept : bytes{rest} {}
+    constexpr bool is_after_an_error() const noexcept
+    {
+#if defined(__clang__)
+        return bytes.empty() && bytes.data() == nullptr;
+#else
+        return bytes.data() == nullptr;
+#endif
+    }
     template <byte C> friend constexpr cursor<C> start_at(std::span<const C> encoded) noexcept;
     template <byte C> friend constexpr front_and_rest<C> split_at(cursor<C> at, std::uint64_t count) noexcept;
 
@@ -1179,12 +1187,7 @@ template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexc
 
 template <byte B> constexpr front_and_rest<B> split_at(cursor<B> at, std::uint64_t count) noexcept
 {
-#if defined(__clang__)
-    const bool is_after_an_error = at.bytes.empty() && !at;
-#else
-    const bool is_after_an_error = !at;
-#endif
-    if (count > at.bytes.size() || is_after_an_error) [[unlikely]]
+    if (count > at.bytes.size() || at.is_after_an_error()) [[unlikely]]
         return {};
     const auto checked_count = static_cast<std::size_t>(count);
     return {at.bytes.first(checked_count), cursor<B>{at.bytes.subspan(checked_count)}};
