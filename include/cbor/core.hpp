@@ -1179,7 +1179,12 @@ template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexc
 
 template <byte B> constexpr front_and_rest<B> split_at(cursor<B> at, std::uint64_t count) noexcept
 {
-    if (count > at.bytes.size() || !at) [[unlikely]]
+#if defined(__clang__)
+    const bool is_after_an_error = at.bytes.empty() && !at;
+#else
+    const bool is_after_an_error = !at;
+#endif
+    if (count > at.bytes.size() || is_after_an_error) [[unlikely]]
         return {};
     const auto checked_count = static_cast<std::size_t>(count);
     return {at.bytes.first(checked_count), cursor<B>{at.bytes.subspan(checked_count)}};

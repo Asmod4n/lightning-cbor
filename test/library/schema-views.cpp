@@ -1,279 +1,380 @@
-// cbor::schema::array_view, set_view and map_view give the place of each element in the message, and decode
-// reads an element from there. The container of the standard library writes the message, and the read must
-// give the elements that the container has.
+// cbor::schema::view reads each member where it lies in the message. The struct of the standard library types
+// writes the message, and the view must give what that struct holds. A message that lies about a length ends
+// a loop, gives the first error as a value, and makes no read outside, which the sanitizers check.
 #include "ways.hpp"
 
+#include <cbor/schema.hpp>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <limits>
 #include <list>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace
 {
 
 using cbor::errc;
-using cbor::schema::array_view;
-using cbor::schema::map_view;
-using cbor::schema::set_view;
+using cbor::schema::view;
 using ways::bytes;
-using ways::schema_message;
 
 struct point {
     std::int32_t x = 0;
     float y = 0;
-    auto operator<=>(const point &) const = default;
+    bool operator==(const point &) const = default;
+};
+struct place {
+    std::string name;
+    std::uint32_t height = 0;
 };
 struct route {
     std::string name;
-    std::vector<point> points;
-    std::vector<std::string> places;
+    point start;
+    std::vector<place> places;
+    std::uint16_t number = 0;
 };
-// The same message, read with no copy of the arrays.
-struct viewed_route {
-    std::string_view name;
-    array_view<point> points;
-    array_view<std::string_view> places;
+struct atlas {
+    std::uint8_t edition = 0;
+    std::vector<route> routes;
+    place capital;
+};
+// One member of each kind that is no container.
+struct mixed {
+    std::vector<std::byte> raw;
+    std::optional<std::string> with_a_text;
+    std::optional<std::string> with_nothing;
+    std::optional<std::uint32_t> with_a_number;
+    std::variant<std::uint32_t, std::string> choice;
+    std::variant<place, route> choice_by_tag;
+    std::tuple<std::uint8_t, std::string, std::vector<std::uint16_t>> in_order;
+    std::array<std::string, 2> two;
+    cbor::tagged_item<std::string, 32> address;
+    std::u8string letters;
+};
+// The library finds no member of this class alone, so the description lists them, in another order.
+class described
+{
+  public:
+    std::uint32_t first = 0;
+    std::string second;
+    std::uint32_t third = 0;
+    explicit described(std::uint32_t number = 0) : first{number} {}
 };
 
-template <class View> using struct_with = decltype(ways::in_a_struct(View{}));
-
-constexpr auto are_the_same = [](const auto &a, const auto &b) {
-    if constexpr (requires { a.first; })
-        return a.first == b.first && a.second == b.second;
-    else
-        return a == b;
+template <class Container> struct holds {
+    std::uint8_t before = 0;
+    Container item;
+    std::string after;
 };
 
-template <class T> cbor::decode_result read_each_way(const bytes &message, T &value, bool is_checked)
+} // namespace
+
+CBOR_DEFINE_TYPE(point, 2101);
+CBOR_DEFINE_TYPE(place, 2102);
+CBOR_DEFINE_TYPE(route, 2103);
+CBOR_DEFINE_TYPE(atlas, 2104);
+CBOR_DEFINE_TYPE(mixed, 2105);
+CBOR_DEFINE_TYPE_MEMBERS(described, 2106, third, second, first);
+template <class Container> struct cbor::describe_members<holds<Container>> {
+    static constexpr std::uint64_t tag{2107};
+};
+
+namespace
+{
+
+template <class T> cbor::decode_result bind_the_view(const bytes &message, view<T> &value, bool is_checked)
 {
     return is_checked ? cbor::schema::decode(message, value)
                       : cbor::schema::unverified_decode(message, value);
 }
 
-// Reads each element of the view into an E. It ends at the first error and gives it.
-template <class E, class View>
-cbor::decode_result read_the_elements(const View &view, std::vector<E> &elements, bool is_checked = false)
+template <class InPlace, class T> bool is_the_same(const InPlace &in_place, const T &value)
 {
-    elements.clear();
-    for (const auto &element : view) {
-        E value{};
-        if constexpr (std::same_as<E, std::remove_cvref_t<decltype(element)>>) {
-            value = element;
-        } else {
-            const cbor::decode_result r = is_checked ? cbor::schema::decode(element, value)
-                                                     : cbor::schema::unverified_decode(element, value);
-            if (!r)
-                return r;
+    if constexpr (requires { value.first; }) {
+        return is_the_same(in_place.first, value.first) && is_the_same(in_place.second, value.second);
+    } else if constexpr (requires { value.has_value(); }) {
+        return in_place.has_value() == value.has_value() &&
+               (!value.has_value() || is_the_same(*in_place, *value));
+    } else if constexpr (std::equality_comparable_with<InPlace, T>) {
+        return in_place == value;
+    } else {
+        std::size_t count = 0;
+        auto expected = value.begin();
+        for (const auto &element : in_place) {
+            if (expected == value.end() || !is_the_same(element, *expected))
+                return false;
+            std::ranges::advance(expected, 1);
+            ++count;
         }
-        elements.push_back(value);
+        return count == value.size();
     }
-    return {0, errc{}};
 }
 
-// Both reads give the elements and the end of the item. A message that ends too early is refused by both.
-template <class View, class E, class Container> void the_view_gives_the_elements(const Container &container)
+template <class Container> void the_view_gives_the_elements(const Container &container)
 {
-    const bytes message = schema_message(container);
+    using root = holds<Container>;
+    const bytes message = ways::encoded_by_schema(root{7, container, "after"});
     for (const bool is_checked : {true, false}) {
         CAPTURE(is_checked);
-        struct_with<View> read{};
-        const cbor::decode_result r = read_each_way(message, read, is_checked);
+        view<root> read;
+        const cbor::decode_result r = bind_the_view(message, read, is_checked);
         REQUIRE(r);
         CHECK(r.offset == message.size());
-        CHECK(read.text == "text");
-        CHECK(read.after == 3);
-        CHECK(read.item.size() == container.size());
-        std::vector<E> elements;
-        const cbor::decode_result of_the_elements = read_the_elements(read.item, elements, is_checked);
-        CHECK(of_the_elements);
-        CHECK(std::ranges::equal(elements, container, are_the_same));
-        CHECK_THROWS_AS(std::ignore = read.item[container.size()], std::invalid_argument);
-        CHECK_THROWS_AS(std::ignore = read.item[std::numeric_limits<std::size_t>::max()],
-                        std::invalid_argument);
+        const auto item = read.template get<&root::item>();
+        CHECK(is_the_same(item, container));
+        CHECK(item.size() == container.size());
+        CHECK(item.empty() == container.empty());
+        std::size_t index = 0;
+        for (const auto &expected : container)
+            CHECK(is_the_same(item[index++], expected));
+        CHECK_THROWS_AS(std::ignore = item[container.size()], std::invalid_argument);
+        CHECK_THROWS_AS(std::ignore = item[std::numeric_limits<std::size_t>::max()], std::invalid_argument);
+        CHECK(read.template get<&root::before>() == 7);
+        CHECK(read.template get<&root::after>() == "after");
+        CHECK(read);
         for (std::size_t count = 0; count < message.size(); ++count) {
             CAPTURE(count);
             const bytes cut = ways::the_first(count, message);
-            CHECK(read_each_way(cut, read, is_checked).ec == errc::unexpected_end);
-            CHECK(read.item.empty());
+            const cbor::decode_result of_the_cut = bind_the_view(cut, read, is_checked);
+            CHECK(of_the_cut.ec == errc::unexpected_end);
+            CHECK(!read);
+            CHECK(read.template get<&root::item>().empty());
         }
     }
+}
+
+atlas an_atlas()
+{
+    return {3,
+            {{"north", {1, 0.5F}, {{"a", 10}, {"bc", 20}}, 1},
+             {"empty", {}, {}, 2},
+             {"south", {}, {{"d", 30}}, 3}},
+            {"middle", 40}};
+}
+
+// Adds up everything that the view of an atlas gives. A read of a message that lies must end too.
+std::uint64_t sum_of_the_atlas(view<atlas> &read)
+{
+    std::uint64_t sum = read.get<&atlas::edition>();
+    for (const auto of_the_route : read.get<&atlas::routes>()) {
+        sum += of_the_route.get<&route::name>().size() + of_the_route.get<&route::number>();
+        for (const auto of_the_place : of_the_route.get<&route::places>())
+            sum += of_the_place.get<&place::name>().size() + of_the_place.get<&place::height>();
+    }
+    const auto capital = read.get<&atlas::capital>();
+    return sum + capital.get<&place::name>().size() + capital.get<&place::height>();
 }
 
 } // namespace
 
-CBOR_DEFINE_TYPE(point, 2101);
-CBOR_DEFINE_TYPE(route, 2102);
-CBOR_DEFINE_TYPE(viewed_route, 2102);
-
 TEST_CASE("a view gives the elements of the container that wrote the message")
 {
-    using texts = std::vector<std::string>;
-    using text = std::string_view;
-    the_view_gives_the_elements<array_view<point>, point>(std::vector<point>{{1, 0.5F}, {-2, 1.5F}});
-    the_view_gives_the_elements<array_view<point>, point>(std::deque<point>{{1, 0.5F}});
-    the_view_gives_the_elements<array_view<point>, point>(std::vector<point>{});
-    the_view_gives_the_elements<array_view<std::uint16_t>, std::uint16_t>(
-        std::vector<std::uint16_t>{1, 258, 65535});
-    the_view_gives_the_elements<array_view<double>, double>(std::vector<double>{0.1, -2.5});
-    the_view_gives_the_elements<array_view<text>, text>(texts{"a", "", "a longer text"});
-    the_view_gives_the_elements<array_view<std::string>, std::string>(std::list<std::string>{"a", "bc"});
-    the_view_gives_the_elements<array_view<text>, text>(texts{});
-    the_view_gives_the_elements<array_view<std::optional<text>>, std::optional<text>>(
-        std::vector<std::optional<std::string>>{"a", std::nullopt});
-
-    the_view_gives_the_elements<set_view<std::uint32_t>, std::uint32_t>(std::set<std::uint32_t>{3, 1, 2});
-    the_view_gives_the_elements<set_view<text>, text>(std::set<std::string>{"b", "aa"});
-    the_view_gives_the_elements<set_view<std::uint32_t>, std::uint32_t>(
-        std::unordered_set<std::uint32_t>{3, 1, 2});
-
-    the_view_gives_the_elements<map_view<std::uint8_t, point>, std::pair<std::uint8_t, point>>(
-        std::map<std::uint8_t, point>{{1, {2, 3}}, {4, {}}});
-    the_view_gives_the_elements<map_view<text, std::uint32_t>, std::pair<text, std::uint32_t>>(
-        std::map<std::string, std::uint32_t>{{"b", 1}, {"aa", 2}});
-    the_view_gives_the_elements<map_view<std::uint32_t, text>, std::pair<std::uint32_t, text>>(
-        std::unordered_map<std::uint32_t, std::string>{{7, "seven"}, {1, "one"}});
+    the_view_gives_the_elements(std::vector<point>{{1, 0.5F}, {-2, 1.5F}});
+    the_view_gives_the_elements(std::vector<point>{});
+    the_view_gives_the_elements(std::deque<point>{{1, 0.5F}});
+    the_view_gives_the_elements(std::vector<std::uint16_t>{1, 258, 65535});
+    the_view_gives_the_elements(std::vector<double>{0.1, -2.5});
+    the_view_gives_the_elements(std::list<std::string>{"a", "", "a longer text"});
+    the_view_gives_the_elements(std::vector<std::string>{});
+    the_view_gives_the_elements(std::vector<std::vector<std::string>>{{"a", "b"}, {}, {"c"}});
+    the_view_gives_the_elements(std::vector<std::optional<std::string>>{"a", std::nullopt});
+    the_view_gives_the_elements(std::set<std::uint32_t>{3, 1, 2});
+    the_view_gives_the_elements(std::set<std::string>{"b", "aa"});
+    the_view_gives_the_elements(std::unordered_set<std::uint32_t>{3, 1, 2});
+    the_view_gives_the_elements(std::map<std::uint8_t, point>{{1, {2, 3}}, {4, {}}});
+    the_view_gives_the_elements(std::map<std::string, std::uint32_t>{{"b", 1}, {"aa", 2}});
+    the_view_gives_the_elements(std::unordered_map<std::uint32_t, std::string>{{7, "seven"}, {1, "one"}});
+    the_view_gives_the_elements(
+        std::map<std::string, std::vector<std::string>>{{"b", {"x", "y"}}, {"a", {}}});
 }
 
-// An algorithm of the standard library finds a key: the view is a random access range, and the projection
-// reads the key.
-TEST_CASE("a key is found in a view of a map")
+TEST_CASE("a view gives each kind of member")
 {
-    const std::map<std::string, std::uint32_t> prices{{"apple", 3}, {"pear", 5}, {"plum", 2}};
-    const bytes message = schema_message(prices);
-    struct_with<map_view<std::string_view, std::uint32_t>> read{};
-    REQUIRE(cbor::schema::unverified_decode(message, read));
-    std::pair<std::string_view, std::uint32_t> found;
-    const auto key_of = [&](const auto &entry) {
-        const cbor::decode_result r = cbor::schema::unverified_decode(entry, found);
-        return r ? found.first : std::string_view{};
-    };
-    const std::string_view pear = "pear";
-    const auto place = std::ranges::lower_bound(read.item, pear, std::ranges::less{}, key_of);
-    REQUIRE(place != read.item.end());
-    REQUIRE(cbor::schema::unverified_decode(*place, found));
-    CHECK(found.first == pear);
-    CHECK(found.second == 5);
-}
-
-// A view stands inside the elements of a view: an element is read with its own views.
-TEST_CASE("a view of structs that hold views")
-{
-    const std::vector<route> routes{
-        {"north", {{1, 2}, {3, 4}}, {"a", "bc"}}, {"empty", {}, {}}, {"south", {{5, 6}}, {"d"}}};
-    const bytes message = schema_message(routes);
-    struct_with<array_view<viewed_route>> read{};
+    const mixed value{
+        {std::byte{1}, std::byte{2}}, "text",         std::nullopt, 9,         "chosen", place{"top", 5},
+        {4, "in order", {6, 7}},      {"one", "two"}, {"http://a"}, u8"\u00e4"};
+    const bytes message = ways::encoded_by_schema(value);
     for (const bool is_checked : {true, false}) {
-        const cbor::decode_result r = read_each_way(message, read, is_checked);
+        view<mixed> read;
+        const cbor::decode_result r = bind_the_view(message, read, is_checked);
         REQUIRE(r);
-        std::vector<viewed_route> elements;
-        const cbor::decode_result of_the_elements = read_the_elements(read.item, elements, is_checked);
-        REQUIRE(of_the_elements);
-        CHECK(std::ranges::equal(elements, routes, [](const viewed_route &a, const route &b) {
-            std::vector<point> points;
-            std::vector<std::string_view> places;
-            const cbor::decode_result of_the_points = read_the_elements(a.points, points);
-            const cbor::decode_result of_the_places = read_the_elements(a.places, places);
-            return of_the_points && of_the_places && a.name == b.name && points == b.points &&
-                   std::ranges::equal(places, b.places);
-        }));
+        CHECK(std::ranges::equal(read.get<&mixed::raw>(), value.raw));
+        CHECK(read.get<&mixed::with_a_text>() == "text");
+        CHECK(!read.get<&mixed::with_nothing>().has_value());
+        CHECK(read.get<&mixed::with_a_number>() == 9U);
+        CHECK(std::get<1>(read.get<&mixed::choice>()) == "chosen");
+        CHECK(std::get<0>(read.get<&mixed::choice_by_tag>()).get<&place::name>() == "top");
+        const auto [number, text, numbers] = read.get<&mixed::in_order>();
+        CHECK(number == 4);
+        CHECK(text == "in order");
+        CHECK(is_the_same(numbers, std::vector<std::uint16_t>{6, 7}));
+        CHECK(is_the_same(read.get<&mixed::two>(), value.two));
+        CHECK(read.get<&mixed::address>() == "http://a");
+        CHECK(read.get<&mixed::letters>() == "\xc3\xa4");
+        CHECK(read);
     }
 }
 
-// The checked read finds each fault, at the place where the std::vector finds it.
-TEST_CASE("decode of a view refuses the messages that decode of a vector refuses")
+// The members of one type differ only by their place, so the pointer must find the right one.
+TEST_CASE("a pointer to a member finds the member of a described class")
 {
-    const auto gives_the_same = [](const auto &container, auto view) {
-        const bytes message = schema_message(container);
-        const bytes of_true = ways::encoded(true);
-        for (std::size_t place = 0; place < message.size(); ++place) {
-            CAPTURE(place);
-            const bytes wrong = ways::changed(message, place, of_true);
-            auto copied = ways::in_a_struct(container);
-            struct_with<decltype(view)> viewed{};
-            const cbor::decode_result expected = cbor::schema::decode(wrong, copied);
-            const cbor::decode_result found = cbor::schema::decode(wrong, viewed);
-            CHECK(found.ec == expected.ec);
-            CHECK(found.offset == expected.offset);
-        }
-    };
-    gives_the_same(std::vector<point>{{1, 2}, {3, 4}}, array_view<point>{});
-    gives_the_same(std::vector<std::uint16_t>{1, 2, 3}, array_view<std::uint16_t>{});
-    gives_the_same(std::vector<std::string>{"a", "bc"}, array_view<std::string_view>{});
-    gives_the_same(std::set<std::string>{"a", "bc"}, set_view<std::string_view>{});
+    described value{1};
+    value.second = "two";
+    value.third = 3;
+    const bytes message = ways::encoded_by_schema(value);
+    view<described> read;
+    REQUIRE(ways::is_a_success(cbor::schema::decode(message, read)));
+    CHECK(read.get<&described::first>() == 1);
+    CHECK(read.get<&described::second>() == "two");
+    CHECK(read.get<&described::third>() == 3);
 }
 
-// The unverified read of the message does not look at the elements, so an error comes from the read of the
-// element. All reads together refuse the messages that the std::vector refuses. Nothing throws, because the
-// fault is on the wire, and nothing reads outside the message, which the sanitizers check.
-TEST_CASE("the unverified reads of a view refuse the messages that unverified_decode of a vector refuses")
+TEST_CASE("a view goes through structs that hold structs, and binds to one message after another")
 {
-    const std::vector<route> routes{{"north", {{1, 2}}, {"a", "bc"}}, {"south", {{5, 6}}, {"d", "ef"}}};
-    const bytes message = schema_message(routes);
-    const auto read_all = [](const bytes &from) {
-        struct_with<array_view<viewed_route>> read{};
-        const cbor::decode_result r = cbor::schema::unverified_decode(from, read);
-        if (!r)
-            return r;
-        std::vector<viewed_route> elements;
-        const cbor::decode_result of_the_routes = read_the_elements(read.item, elements);
-        if (!of_the_routes)
-            return of_the_routes;
-        for (const viewed_route &one : elements) {
-            std::vector<std::string_view> places;
-            const cbor::decode_result of_the_places = read_the_elements(one.places, places);
-            if (!of_the_places)
-                return of_the_places;
+    bytes messages = ways::encoded_by_schema(an_atlas());
+    const std::size_t size_of_one = messages.size();
+    cbor::schema::encode(messages, atlas{9, {}, {"x", 1}});
+    for (const bool is_checked : {true, false}) {
+        view<atlas> read;
+        REQUIRE(ways::is_a_success(bind_the_view(messages, read, is_checked)));
+        CHECK(read.result().offset == size_of_one);
+        CHECK(sum_of_the_atlas(read) == 3 + (5 + 1 + 1 + 10 + 2 + 20) + (5 + 2) + (5 + 3 + 1 + 30) + 6 + 40);
+        CHECK(read);
+        const auto second = std::span{messages}.subspan(size_of_one);
+        const cbor::decode_result r =
+            is_checked ? cbor::schema::decode(second, read) : cbor::schema::unverified_decode(second, read);
+        REQUIRE(r);
+        CHECK(sum_of_the_atlas(read) == 9 + 1 + 1);
+    }
+}
+
+// The keys of a std::map are sorted, so the index finds one key with no look at the others.
+TEST_CASE("a key is found by its index in a view of a map")
+{
+    using root = holds<std::map<std::string, std::uint32_t>>;
+    const bytes message = ways::encoded_by_schema(root{0, {{"apple", 3}, {"pear", 5}, {"plum", 2}}, ""});
+    view<root> read;
+    REQUIRE(ways::is_a_success(cbor::schema::unverified_decode(message, read)));
+    const auto prices = read.get<&root::item>();
+    const auto found =
+        std::ranges::lower_bound(std::views::iota(std::size_t{0}, prices.size()), std::string_view{"pear"},
+                                 std::ranges::less{}, [&](std::size_t index) { return prices[index].first; });
+    CHECK(prices[*found] == std::pair{std::string_view{"pear"}, std::uint32_t{5}});
+}
+
+// A loop that ends early gives fewer elements than size() says. An algorithm that takes the size first would
+// leave elements with no value, so the range has no size for the algorithms.
+TEST_CASE("the elements in place are an input range with no size")
+{
+    using elements = decltype(std::declval<view<atlas> &>().get<&atlas::routes>());
+    static_assert(std::ranges::input_range<elements> && std::ranges::view<elements>);
+    static_assert(!std::ranges::forward_range<elements> && !std::ranges::sized_range<elements>);
+    using numbers =
+        decltype(std::declval<view<holds<std::vector<int>>> &>().get<&holds<std::vector<int>>::item>());
+    static_assert(std::ranges::input_range<numbers> && !std::ranges::sized_range<numbers>);
+    CHECK(true);
+}
+
+TEST_CASE("a view that no message is bound to holds an error and gives nothing")
+{
+    view<atlas> read;
+    CHECK(!read);
+    CHECK(sum_of_the_atlas(read) == 0);
+    CHECK(!read);
+}
+
+// The checked decode of a view builds no object, so it has a walk of its own. It must find each fault at the
+// place where the decode into the struct finds it.
+TEST_CASE("decode of a view refuses the messages that decode of the struct refuses")
+{
+    const auto gives_the_same = []<class T>(const T &value) {
+        const bytes message = ways::encoded_by_schema(value);
+        for (std::size_t at = 0; at < message.size(); ++at) {
+            for (const std::byte other :
+                 {std::byte{0x00}, std::byte{0x05}, std::byte{0xf5}, std::byte{0xff}}) {
+                CAPTURE(at);
+                const bytes wrong = ways::changed(message, at, bytes{other});
+                T copied{};
+                view<T> viewed;
+                const cbor::decode_result expected = cbor::schema::decode(wrong, copied);
+                const cbor::decode_result found = cbor::schema::decode(wrong, viewed);
+                CHECK(found.ec == expected.ec);
+                CHECK(found.offset == expected.offset);
+                CHECK(viewed.result().ec == expected.ec);
+            }
         }
-        return r;
     };
+    gives_the_same(an_atlas());
+    gives_the_same(
+        mixed{{std::byte{1}}, "a", {}, 9, "b", place{"c", 5}, {4, "d", {6}}, {"e", "f"}, {"g"}, u8"h"});
+    gives_the_same(holds<std::vector<point>>{1, {{1, 2}, {3, 4}}, "a"});
+    gives_the_same(holds<std::map<std::uint32_t, std::string>>{1, {{1, "b"}, {2, "c"}}, "a"});
+    gives_the_same(holds<std::set<std::uint32_t>>{1, {1, 2}, "a"});
+}
+
+// Each byte of the message lies once. The loops must end, and an error must have a place in the message.
+TEST_CASE("the unverified read of a message that lies ends and stays inside the message")
+{
+    const bytes message = ways::encoded_by_schema(an_atlas());
     std::size_t count_of_the_refused = 0;
-    for (std::size_t place = 0; place < message.size(); ++place) {
-        for (const std::byte other : {std::byte{0x00}, std::byte{0x01}, std::byte{0x05}, std::byte{0x10},
-                                      std::byte{0x7f}, std::byte{0xff}}) {
-            CAPTURE(place);
-            const bytes wrong = ways::changed(message, place, bytes{other});
-            auto copied = ways::in_a_struct(routes);
-            const cbor::decode_result expected = cbor::schema::unverified_decode(wrong, copied);
-            const cbor::decode_result found = read_all(wrong);
-            CHECK(static_cast<bool>(found) == static_cast<bool>(expected));
-            CHECK(found.offset <= wrong.size());
-            count_of_the_refused += found ? 0U : 1U;
+    for (std::size_t at = 0; at < message.size(); ++at) {
+        for (const std::byte other :
+             {std::byte{0x00}, std::byte{0x01}, std::byte{0x10}, std::byte{0x7f}, std::byte{0xff}}) {
+            CAPTURE(at);
+            const bytes wrong = ways::changed(message, at, bytes{other});
+            view<atlas> read;
+            const cbor::decode_result r = cbor::schema::unverified_decode(wrong, read);
+            std::ignore = sum_of_the_atlas(read);
+            CHECK((r || !read));
+            CHECK(read.result().offset <= wrong.size());
+            count_of_the_refused += read ? 0U : 1U;
         }
     }
     CHECK(count_of_the_refused > 0);
 }
 
-// The place of an error in an element counts from the start of the whole message, and the value is empty
-// then.
-TEST_CASE("the read of a broken element names its place in the message")
+// The error names the entry of the jump table whose text does not lie inside the message, and the loop gives
+// the elements before it.
+TEST_CASE("a text that claims too many bytes ends the loop, and the view keeps the first error")
 {
+    using root = holds<std::vector<std::string>>;
     const std::vector<std::string> texts{"first", "second", "third"};
-    const bytes message = schema_message(texts);
+    const bytes message = ways::encoded_by_schema(root{1, texts, "after"});
     const auto text = std::ranges::search(message, std::string_view{"second"}, {},
                                           [](std::byte one) { return static_cast<char>(one); });
     REQUIRE(!text.empty());
-    // The count of the bytes of "second" stands in the byte before it. One byte less ends the text too early.
-    const auto end_of_the_text = static_cast<std::size_t>(text.end() - message.begin());
-    const std::size_t place = end_of_the_text - std::string_view{"second"}.size() - 1;
-    const bytes wrong = ways::changed(message, place, bytes{std::byte{5}});
-    struct_with<array_view<std::string_view>> read{};
-    REQUIRE(cbor::schema::unverified_decode(wrong, read));
-    std::string_view value;
-    CHECK(cbor::schema::unverified_decode(read.item[0], value));
-    CHECK(value == "first");
-    const cbor::decode_result r = cbor::schema::unverified_decode(read.item[1], value);
-    CHECK(r.ec == errc::incorrect_type);
-    CHECK(r.offset == end_of_the_text - 1);
-    CHECK(value.empty());
-    CHECK(cbor::schema::unverified_decode(read.item[2], value));
-    CHECK(value == "third");
+    // The count of a text has four bytes. The first of them says 2 to the power of 24 bytes and more here.
+    constexpr std::size_t size_of_a_count = 4;
+    const auto place_of_the_count =
+        static_cast<std::size_t>(text.begin() - message.begin()) - size_of_a_count;
+    const bytes wrong = ways::changed(message, place_of_the_count, bytes{std::byte{1}});
+    view<root> read;
+    REQUIRE(ways::is_a_success(cbor::schema::unverified_decode(wrong, read)));
+    std::vector<std::string_view> given;
+    for (const std::string_view one : read.get<&root::item>())
+        given.push_back(one);
+    CHECK(given == std::vector<std::string_view>{"first", ""});
+    CHECK(!read);
+    CHECK(read.result().ec == errc::unexpected_end);
+    CHECK(read.result().offset < place_of_the_count);
+    const cbor::decode_result first_error = read.result();
+    std::ignore = read.get<&root::item>()[1];
+    CHECK(read.result().offset == first_error.offset);
+    CHECK(read.get<&root::after>() == "after");
 }

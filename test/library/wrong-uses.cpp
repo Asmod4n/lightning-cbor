@@ -197,7 +197,26 @@ static_assert(only_from_bytes_that_live_on<std::variant<std::uint8_t, std::strin
 static_assert(only_from_bytes_that_live_on<std::pair<bool, std::string_view>>());
 static_assert(only_from_bytes_that_live_on<std::array<std::string_view, 2>>());
 static_assert(only_from_bytes_that_live_on<std::map<std::uint8_t, std::string_view>>());
+static_assert(only_from_bytes_that_live_on<std::vector<std::tuple<bool, std::string_view>>>());
 static_assert(walks<const bytes &> == 3 && walks<bytes> == 0 && walks<const bytes> == 0);
+// A cbor::schema::view points into the message too. What it gives points to the view, so a view that is a
+// temporary gives nothing, and a view has no copy. No struct holds one, and it is not written.
+template <class Bytes>
+concept a_view_reads = requires(Bytes &&item, cbor::schema::view<with<std::string>> &value) {
+    cbor::schema::decode(std::forward<Bytes>(item), value);
+    cbor::schema::unverified_decode(std::forward<Bytes>(item), value);
+};
+static_assert(a_view_reads<const bytes &> && a_view_reads<bytes &> &&
+              a_view_reads<std::span<const std::byte>>);
+static_assert(!a_view_reads<bytes> && !a_view_reads<const bytes>);
+template <class View>
+concept gives_a_member =
+    requires(View &&value) { std::forward<View>(value).template get<&with<std::string>::member>(); };
+static_assert(gives_a_member<cbor::schema::view<with<std::string>> &>);
+static_assert(!gives_a_member<cbor::schema::view<with<std::string>>>);
+static_assert(!std::copyable<cbor::schema::view<with<std::string>>> &&
+              !std::movable<cbor::schema::view<with<std::string>>>);
+static_assert(!schema_takes_a_half<cbor::schema::view<with<std::string>>>);
 #if defined(__SIZEOF_INT128__)
 static_assert(ways_of_structs<cbor::bignum, const bytes &> == 3 && ways_of_structs<cbor::bignum, bytes> == 0);
 #endif
