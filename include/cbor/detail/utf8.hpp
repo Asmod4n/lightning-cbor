@@ -30,7 +30,7 @@ namespace cbor::detail
 template <byte B, string T> constexpr void assign_string(T &value, std::span<const B> content)
 {
     using element = std::ranges::range_value_t<T>;
-    if constexpr (holds_a_view<T>) {
+    if constexpr (std::ranges::view<T>) {
         value = T{view_as<element>(content)};
     } else if constexpr (std::same_as<element, B>) {
         value.assign(content.begin(), content.end());

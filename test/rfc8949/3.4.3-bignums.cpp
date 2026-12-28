@@ -26,18 +26,17 @@ bytes bignum_item(bool is_negative, const bytes &content)
 // The value of the bignum, or the reason why there is none, for one item and for each cut of it.
 void a_bignum_reads(const bytes &item, const auto &expected)
 {
-    cbor::bignum number;
-    const auto r = cbor::structs::decode(item, number);
+    cbor::owning<cbor::bignum> number;
+    const auto r = cbor::structs::decode(bytes{item}, number);
     CHECK(r);
     CHECK(r.offset == item.size());
     using held = std::remove_cvref_t<decltype(expected)>;
-    REQUIRE(std::holds_alternative<held>(number.value()));
-    CHECK((std::get<held>(number.value()) == expected));
+    REQUIRE(std::holds_alternative<held>(number->value()));
+    CHECK((std::get<held>(number->value()) == expected));
     for (std::size_t count = 0; count < item.size(); ++count) {
-        const bytes cut = ways::the_first(count, item);
-        const auto refused = cbor::structs::decode(cut, number);
+        const auto refused = cbor::structs::decode(ways::the_first(count, item), number);
         CHECK(refused.ec == errc::unexpected_end);
-        CHECK(std::holds_alternative<std::monostate>(number.value()));
+        CHECK(std::holds_alternative<std::monostate>(number->value()));
     }
 }
 
@@ -106,28 +105,20 @@ TEST_CASE(
     };
     bytes above_128_bits(17, std::byte{255});
     above_128_bits.back() = std::byte{7};
-    cbor::bignum a, b, c, d;
-    const bytes positive = bignum_item(false, above_128_bits);
-    const bytes positive_again = positive;
-    const bytes negative = bignum_item(true, above_128_bits);
-    const bytes below_the_least = bignum_item(true, all_ones);
-    REQUIRE(cbor::structs::decode(positive, a));
-    REQUIRE(cbor::structs::decode(positive_again, b));
-    REQUIRE(cbor::structs::decode(negative, c));
-    REQUIRE(cbor::structs::decode(below_the_least, d));
-    CHECK((its_bytes(a) == std::pair{false, above_128_bits}));
-    CHECK((its_bytes(c) == std::pair{true, above_128_bits}));
-    CHECK((its_bytes(d) == std::pair{true, all_ones}));
-    CHECK(a == b);
-    CHECK(a != c);
+    cbor::owning<cbor::bignum> a, b, c, d;
+    REQUIRE(cbor::structs::decode(bignum_item(false, above_128_bits), a));
+    REQUIRE(cbor::structs::decode(bignum_item(false, above_128_bits), b));
+    REQUIRE(cbor::structs::decode(bignum_item(true, above_128_bits), c));
+    REQUIRE(cbor::structs::decode(bignum_item(true, all_ones), d));
+    CHECK((its_bytes(*a) == std::pair{false, above_128_bits}));
+    CHECK((its_bytes(*c) == std::pair{true, above_128_bits}));
+    CHECK((its_bytes(*d) == std::pair{true, all_ones}));
+    CHECK(*a == *b);
+    CHECK(*a != *c);
 
-    // It stands where a data item stands, and an owning keeps its bytes alive.
-    std::vector<cbor::bignum> several;
-    const bytes of_two = encoded(std::vector<unsigned_128>{1, greatest_unsigned});
-    REQUIRE(cbor::structs::decode(of_two, several));
-    CHECK((std::get<unsigned_bignum>(several.back().value()) == greatest_unsigned));
-    cbor::owning<cbor::bignum> kept;
-    REQUIRE(cbor::structs::decode(bytes(positive), kept));
-    CHECK((its_bytes(*kept) == std::pair{false, above_128_bits}));
+    // It stands where a data item stands.
+    cbor::owning<std::vector<cbor::bignum>> several;
+    REQUIRE(cbor::structs::decode(encoded(std::vector<unsigned_128>{1, greatest_unsigned}), several));
+    CHECK((std::get<unsigned_bignum>(several->back().value()) == greatest_unsigned));
 }
 #endif

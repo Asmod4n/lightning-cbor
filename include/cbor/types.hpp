@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -30,24 +31,41 @@ struct basic_tagged_item {
     }
 };
 
-template <class T, class Bytes = std::vector<std::byte>> class owning;
-
 namespace detail
 {
-template <byte B, class A, data_item T>
-constexpr decode_result decode_into_owning(std::vector<B, A> &&encoded,
-                                           owning<T, std::vector<B, A>> &destination);
+struct reader_of_an_owning;
 }
 
-/// A value together with the bytes that its views point into. The bytes live as long as the value.
-/// `*` and `->` reach the value of a named object only.
-template <class T, class Bytes> class owning
+/// A value together with the message that its views point into. A type that holds a view, such as a
+/// `std::string_view`, is read into an `owning`, so the value and its message end together. Only a function
+/// that `at_path` calls for each item takes a view without one, and that view is valid during the call only.
+///
+///     cbor::owning<lot> parked;
+///     auto r = cbor::structs::decode(std::move(encoded), parked);
+///     if (!r)
+///         return r;
+///     use(parked->name);
+///     encoded = std::move(parked).base();
+///
+/// A decode moves the message in and copies none of its bytes; only a vector whose allocator is not equal to
+/// the one of the `owning` is copied, as the standard library does it. `*` and `->` reach the value of a
+/// named object only. A view that is copied out of the value ends with the `owning`. A move does not throw: a
+/// `T` whose default construction or move throws ends the process there.
+template <class T, class Bytes = std::vector<std::byte>> class owning
 {
     Bytes bytes;
     T value{};
-    template <byte B, class A, detail::data_item U>
-    friend constexpr decode_result detail::decode_into_owning(std::vector<B, A> &&encoded,
-                                                              owning<U, std::vector<B, A>> &destination);
+    friend struct detail::reader_of_an_owning;
+
+    constexpr void empty_the_value()
+    {
+        if constexpr (std::movable<T>) {
+            value = T{};
+        } else {
+            std::destroy_at(std::addressof(value));
+            std::construct_at(std::addressof(value));
+        }
+    }
 
   public:
     constexpr owning() = default;
@@ -55,13 +73,15 @@ template <class T, class Bytes> class owning
     owning &operator=(const owning &) = delete;
     constexpr ~owning() = default;
     constexpr owning(owning &&from) noexcept
+        requires std::movable<T>
         : bytes{std::move(from.bytes)}, value{std::exchange(from.value, T{})}
     {
     }
     constexpr owning &operator=(owning &&from) noexcept
-        requires std::allocator_traits<
-                     typename Bytes::allocator_type>::propagate_on_container_move_assignment::value
-                 || std::allocator_traits<typename Bytes::allocator_type>::is_always_equal::value
+        requires std::movable<T> &&
+                 (std::allocator_traits<
+                      typename Bytes::allocator_type>::propagate_on_container_move_assignment::value ||
+                  std::allocator_traits<typename Bytes::allocator_type>::is_always_equal::value)
     {
         value = T{};
         bytes = std::move(from.bytes);
@@ -70,9 +90,40 @@ template <class T, class Bytes> class owning
     }
     constexpr const T &operator*() const & noexcept { return value; }
     void operator*() const && = delete;
-    constexpr const T *operator->() const & noexcept { return &value; }
+    constexpr const T *operator->() const & noexcept { return std::addressof(value); }
     void operator->() const && = delete;
+    /// Reaches a `cbor::schema::view`, which notes the first error of its reads and has no copy and no move.
+    constexpr T &operator*() & noexcept
+        requires(!std::movable<T>)
+    {
+        return value;
+    }
+    constexpr T *operator->() & noexcept
+        requires(!std::movable<T>)
+    {
+        return std::addressof(value);
+    }
+    /// Gives the message back, as `std::ranges::owning_view::base` does. The value is `T{}` then.
+    constexpr Bytes base() &&
+    {
+        empty_the_value();
+        return std::move(bytes);
+    }
 };
+
+namespace detail
+{
+struct reader_of_an_owning {
+    template <byte B, class A, class T, class F>
+    static constexpr decode_result read(std::vector<B, A> &&encoded,
+                                        owning<T, std::vector<B, A>> &destination, F read_the_value)
+    {
+        destination.empty_the_value();
+        destination.bytes = std::move(encoded);
+        return read_the_value(std::span<const B>{destination.bytes}, destination.value);
+    }
+};
+} // namespace detail
 
 } // namespace cbor
 

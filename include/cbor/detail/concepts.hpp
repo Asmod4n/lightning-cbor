@@ -442,33 +442,6 @@ inline constexpr bool is_a_tagged_data_item<basic_tagged_item<T, Tag>> = data_it
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;
 
-template <class T> struct views_in : std::bool_constant<std::ranges::view<T>> {};
-template <class T>
-    requires is_a_vector<T> || is_a_deque_or_a_list<T>
-struct views_in<T> : views_in<std::ranges::range_value_t<T>> {};
-template <map T>
-struct views_in<T>
-    : std::bool_constant<views_in<typename T::key_type>::value || views_in<typename T::mapped_type>::value> {
-};
-
-#if defined(__SIZEOF_INT128__)
-template <> struct views_in<bignum> : std::true_type {};
-#endif
-template <class E, std::size_t N> struct views_in<std::array<E, N>> : views_in<E> {};
-template <class... Ts>
-struct views_in<std::variant<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {};
-template <class K, class C, class A> struct views_in<std::set<K, C, A>> : views_in<K> {};
-template <class T, tag_of_the_type Tag> struct views_in<basic_tagged_item<T, Tag>> : views_in<T> {};
-template <class K, class H, class E, class A>
-struct views_in<std::unordered_set<K, H, E, A>> : views_in<K> {};
-template <class First, class Second>
-struct views_in<std::pair<First, Second>>
-    : std::bool_constant<views_in<First>::value || views_in<Second>::value> {};
-template <class... Ts>
-struct views_in<std::tuple<Ts...>> : std::bool_constant<(views_in<Ts>::value || ...)> {};
-
-template <class T> inline constexpr bool holds_a_view = views_in<T>::value;
-
 } // namespace cbor::detail
 
 #endif

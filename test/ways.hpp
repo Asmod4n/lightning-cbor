@@ -21,6 +21,7 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ways
@@ -96,6 +97,55 @@ struct outcome {
     std::size_t count = 0;
 };
 
+// A type that holds a view is read into a cbor::owning only, and each other type into itself. A destination
+// is the one of the two that T has, so one table takes both. It moves a copy of the message into a
+// cbor::owning. A type that only cbor::schema takes, such as a struct with a std::float16_t, holds no view.
+template <class T>
+concept is_read_into_itself = requires(const bytes &item, T &value) {
+    cbor::structs::decode(item, value);
+} || !requires(bytes &item, cbor::owning<T> &value) { cbor::structs::decode(std::move(item), value); };
+
+template <class T> inline constexpr bool is_written = true;
+#if defined(__SIZEOF_INT128__)
+template <> inline constexpr bool is_written<cbor::bignum> = false;
+#endif
+
+template <class T> class destination
+{
+    std::conditional_t<is_read_into_itself<T>, T, cbor::owning<T>> object{};
+
+  public:
+    // No function writes a cbor::bignum, so a destination for one holds none before the read.
+    constexpr void hold(const T &before)
+    {
+        if constexpr (is_read_into_itself<T>)
+            object = before;
+        else if constexpr (is_written<T>)
+            std::ignore = cbor::structs::decode(encoded(before), object);
+    }
+    template <class Read> constexpr cbor::decode_result fill(const bytes &message, Read read)
+    {
+        if constexpr (is_read_into_itself<T>)
+            return read(message, object);
+        else
+            return read(bytes{message}, object);
+    }
+    constexpr const T &value() const
+    {
+        if constexpr (is_read_into_itself<T>)
+            return object;
+        else
+            return *object;
+    }
+};
+
+inline constexpr auto structs_decode = [](auto &&message, auto &into) {
+    return cbor::structs::decode(std::forward<decltype(message)>(message), into);
+};
+inline constexpr auto structs_at_path_of_the_second_item = [](auto &&message, auto &into) {
+    return cbor::structs::at_path<"$[1]">(std::forward<decltype(message)>(message), into);
+};
+
 template <class T> constexpr outcome fault_of_structs(const T &value, const T &before)
 {
     const bytes item = encoded(value);
@@ -110,21 +160,26 @@ template <class T> constexpr outcome fault_of_structs(const T &value, const T &b
         return {"structs::encode into an exact fit", item.size()};
 
     const bytes in_an_array = between_two_numbers(item);
-    T read = before;
+    destination<T> read;
     const auto is_read = [&](const cbor::decode_result &r, std::size_t end) {
-        return r && r.offset == end && are_equal(read, value);
+        return r && r.offset == end && are_equal(read.value(), value);
     };
-    if (!is_read(cbor::structs::decode(item, read), item.size()))
+    read.hold(before);
+    if (!is_read(read.fill(item, structs_decode), item.size()))
         return {"structs::decode", item.size()};
-    read = before;
-    if (!is_read(cbor::structs::decode(std::span{item}, read), item.size()))
-        return {"structs::decode from a span", item.size()};
-    read = before;
-    if (!is_read(cbor::structs::at_path<"$[1]">(std::span{in_an_array}, read), place_of_the_second_item))
-        return {"structs::at_path into a span", in_an_array.size()};
-    read = before;
-    if (!is_read(cbor::structs::at_path<"$[1]">(in_an_array, read), place_of_the_second_item))
+    read.hold(before);
+    if (!is_read(read.fill(in_an_array, structs_at_path_of_the_second_item), place_of_the_second_item))
         return {"structs::at_path", in_an_array.size()};
+    if constexpr (is_read_into_itself<T>) {
+        T from_a_span = before;
+        const auto whole = cbor::structs::decode(std::span{item}, from_a_span);
+        if (!whole || whole.offset != item.size() || !are_equal(from_a_span, value))
+            return {"structs::decode from a span", item.size()};
+        from_a_span = before;
+        const auto part = cbor::structs::at_path<"$[1]">(std::span{in_an_array}, from_a_span);
+        if (!part || part.offset != place_of_the_second_item || !are_equal(from_a_span, value))
+            return {"structs::at_path into a span", in_an_array.size()};
+    }
     std::uint8_t behind = 0;
     if (!is_a_success(cbor::structs::at_path<"$[2]">(in_an_array, behind)) || behind != 3)
         return {"structs::at_path to the item behind", in_an_array.size()};
@@ -134,14 +189,14 @@ template <class T> constexpr outcome fault_of_structs(const T &value, const T &b
             continue;
         const bytes cut = the_first(count, item);
         const bytes cut_array = the_first(place_of_the_second_item + count, in_an_array);
-        T of_the_cut = value;
         const auto is_the_end = [&](const cbor::decode_result &r, std::size_t end) {
-            return !r && r.ec == errc::unexpected_end && r.offset == end && are_equal(of_the_cut, T{});
+            return !r && r.ec == errc::unexpected_end && r.offset == end && are_equal(read.value(), T{});
         };
-        if (!is_the_end(cbor::structs::decode(cut, of_the_cut), count))
+        read.hold(value);
+        if (!is_the_end(read.fill(cut, structs_decode), count))
             return {"structs::decode of a cut", count};
-        of_the_cut = value;
-        if (!is_the_end(cbor::structs::at_path<"$[1]">(cut_array, of_the_cut), cut_array.size()))
+        read.hold(value);
+        if (!is_the_end(read.fill(cut_array, structs_at_path_of_the_second_item), cut_array.size()))
             return {"structs::at_path of a cut", count};
         const auto passed = cbor::structs::at_path<"$[2]">(cut_array, behind);
         if (passed || passed.ec != errc::unexpected_end)
@@ -177,11 +232,27 @@ template <class T> struct cbor::describe_members<ways::holds_before_a_text<T>> {
 namespace ways
 {
 
-template <class T>
-concept schema_takes = requires(bytes &item, holds<T> &value) {
-    cbor::schema::encode(item, value);
-    cbor::schema::decode(item, value);
+inline constexpr auto schema_decode = [](auto &&message, auto &into) {
+    return cbor::schema::decode(std::forward<decltype(message)>(message), into);
 };
+inline constexpr auto schema_unverified_decode = [](auto &&message, auto &into) {
+    return cbor::schema::unverified_decode(std::forward<decltype(message)>(message), into);
+};
+template <class Root>
+inline constexpr auto schema_at_path_of_the_item = [](auto &&message, auto &into) {
+    return cbor::schema::at_path<"$.item", Root>(std::forward<decltype(message)>(message), into);
+};
+template <class Root>
+inline constexpr auto schema_unverified_at_path_of_the_item = [](auto &&message, auto &into) {
+    return cbor::schema::unverified_at_path<"$.item", Root>(std::forward<decltype(message)>(message), into);
+};
+
+template <class T>
+concept schema_takes = requires(bytes &item, const holds<T> &value) { cbor::schema::encode(item, value); } &&
+                       (requires(const bytes &item, holds<T> &value) { cbor::schema::decode(item, value); } ||
+                        requires(bytes &item, cbor::owning<holds<T>> &value) {
+                            cbor::schema::decode(std::move(item), value);
+                        });
 
 template <class T>
 concept schema_replaces =
@@ -216,28 +287,31 @@ template <class T> constexpr outcome fault_of_schema(const T &value, const T &be
     if (!fitted || fitted.offset != item.size() || exact != item)
         return {"schema::encode into an exact fit", item.size()};
 
-    root whole = in_a_struct(before);
+    destination<root> whole;
     const auto the_whole_is_read = [&](const cbor::decode_result &r) {
-        bool is_equal = r && r.offset == item.size() && whole.before == 1 && whole.after == 3 &&
-                        are_equal(whole.item, value);
+        const root &found = whole.value();
+        bool is_equal = r && r.offset == item.size() && found.before == 1 && found.after == 3 &&
+                        are_equal(found.item, value);
         if constexpr (!schema_replaces<T>)
-            is_equal = is_equal && whole.text == "text";
+            is_equal = is_equal && found.text == "text";
         return is_equal;
     };
     const bytes longer = joined(item, one);
-    if (!the_whole_is_read(cbor::schema::decode(longer, whole)))
+    whole.hold(in_a_struct(before));
+    if (!the_whole_is_read(whole.fill(longer, schema_decode)))
         return {"schema::decode", item.size()};
-    whole = in_a_struct(before);
-    if (!the_whole_is_read(cbor::schema::unverified_decode(longer, whole)))
+    whole.hold(in_a_struct(before));
+    if (!the_whole_is_read(whole.fill(longer, schema_unverified_decode)))
         return {"schema::unverified_decode", item.size()};
-    T read = before;
+    destination<T> read;
     const auto is_read = [&](const cbor::decode_result &r) {
-        return r && r.offset == place_in_the_struct<T> && are_equal(read, value);
+        return r && r.offset == place_in_the_struct<T> && are_equal(read.value(), value);
     };
-    if (!is_read(cbor::schema::at_path<"$.item", root>(item, read)))
+    read.hold(before);
+    if (!is_read(read.fill(item, schema_at_path_of_the_item<root>)))
         return {"schema::at_path", item.size()};
-    read = before;
-    if (!is_read(cbor::schema::unverified_at_path<"$.item", root>(item, read)))
+    read.hold(before);
+    if (!is_read(read.fill(item, schema_unverified_at_path_of_the_item<root>)))
         return {"schema::unverified_at_path", item.size()};
     if constexpr (schema_replaces<T>) {
         bytes replaced = encoded_by_schema(in_a_struct(before));
@@ -249,25 +323,26 @@ template <class T> constexpr outcome fault_of_schema(const T &value, const T &be
         if (!is_a_size_to_try(count, item.size()))
             continue;
         const auto is_the_end = [&](const cbor::decode_result &r) {
-            return !r && r.ec == errc::unexpected_end && whole.before == 0 && whole.after == 0 &&
-                   are_equal(whole.item, T{});
+            const root &found = whole.value();
+            return !r && r.ec == errc::unexpected_end && found.before == 0 && found.after == 0 &&
+                   are_equal(found.item, T{});
         };
         const bytes cut = the_first(count, item);
-        whole = holder;
-        const auto checked = cbor::schema::decode(cut, whole);
+        whole.hold(holder);
+        const auto checked = whole.fill(cut, schema_decode);
         if (!is_the_end(checked) || checked.offset != count)
             return {"schema::decode of a cut", count};
-        whole = holder;
-        if (!is_the_end(cbor::schema::unverified_decode(cut, whole)))
+        whole.hold(holder);
+        if (!is_the_end(whole.fill(cut, schema_unverified_decode)))
             return {"schema::unverified_decode of a cut", count};
         // A path needs only the bytes up to the end of its item.
-        read = value;
-        const auto by_path = cbor::schema::at_path<"$.item", root>(cut, read);
-        if (!is_read(by_path) && (by_path.ec != errc::unexpected_end || !are_equal(read, T{})))
+        read.hold(value);
+        const auto by_path = read.fill(cut, schema_at_path_of_the_item<root>);
+        if (!is_read(by_path) && (by_path.ec != errc::unexpected_end || !are_equal(read.value(), T{})))
             return {"schema::at_path of a cut", count};
-        read = value;
-        const auto trusted = cbor::schema::unverified_at_path<"$.item", root>(cut, read);
-        if (!is_read(trusted) && (trusted.ec != errc::unexpected_end || !are_equal(read, T{})))
+        read.hold(value);
+        const auto trusted = read.fill(cut, schema_unverified_at_path_of_the_item<root>);
+        if (!is_read(trusted) && (trusted.ec != errc::unexpected_end || !are_equal(read.value(), T{})))
             return {"schema::unverified_at_path of a cut", count};
         bytes too_small(count);
         if (cbor::schema::encode(std::span{too_small}, holder).ec != errc::value_too_large)
@@ -337,19 +412,20 @@ void structs_refuse(const bytes &item, errc code, std::size_t place,
                     std::source_location row = std::source_location::current())
 {
     INFO("the row at line ", row.line(), " in ", std::string{row.function_name()});
-    T read = before;
-    const auto r = cbor::structs::decode(item, read);
+    destination<T> read;
+    read.hold(before);
+    const auto r = read.fill(item, structs_decode);
     CHECK(r.ec == code);
     CHECK(r.offset == place);
-    CHECK(are_equal(read, T{}));
+    CHECK(are_equal(read.value(), T{}));
     bytes in_an_array = between_two_numbers(item);
     if (code == errc::unexpected_end)
         in_an_array.pop_back();
-    read = before;
-    const auto by_path = cbor::structs::at_path<"$[1]">(in_an_array, read);
+    read.hold(before);
+    const auto by_path = read.fill(in_an_array, structs_at_path_of_the_second_item);
     CHECK(by_path.ec == code);
     CHECK(by_path.offset == place_of_the_second_item + place);
-    CHECK(are_equal(read, T{}));
+    CHECK(are_equal(read.value(), T{}));
 }
 
 // The message of in_a_struct(value), as cbor::schema writes it.
@@ -385,19 +461,19 @@ void schema_refuses(const bytes &message, errc code, std::size_t place, errc of_
 {
     INFO("the row at line ", row.line(), " in ", std::string{row.function_name()});
     using root = decltype(in_a_struct(T{}));
-    root whole{};
-    whole.before = 1;
-    const auto r = cbor::schema::decode(message, whole);
+    destination<root> whole;
+    whole.hold(in_a_struct(T{}));
+    const auto r = whole.fill(message, schema_decode);
     CHECK(r.ec == code);
     CHECK(r.offset == place);
-    CHECK((whole.before == 0 && are_equal(whole.item, T{})));
-    T read{};
-    const auto by_path = cbor::schema::at_path<"$.item", root>(message, read);
+    CHECK((whole.value().before == 0 && are_equal(whole.value().item, T{})));
+    destination<T> read;
+    const auto by_path = read.fill(message, schema_at_path_of_the_item<root>);
     CHECK(by_path.ec == code);
     CHECK(by_path.offset == place);
-    CHECK(are_equal(read, T{}));
-    CHECK(cbor::schema::unverified_decode(message, whole).ec == of_unverified);
-    CHECK(cbor::schema::unverified_at_path<"$.item", root>(message, read).ec == of_unverified);
+    CHECK(are_equal(read.value(), T{}));
+    CHECK(whole.fill(message, schema_unverified_decode).ec == of_unverified);
+    CHECK(read.fill(message, schema_unverified_at_path_of_the_item<root>).ec == of_unverified);
 }
 
 // Bytes that a peer writes in another way than this library, and that still give the value.
@@ -406,16 +482,15 @@ void structs_read(const bytes &item, const T &value,
                   std::source_location row = std::source_location::current())
 {
     INFO("the row at line ", row.line(), " in ", std::string{row.function_name()});
-    T read{};
-    const auto r = cbor::structs::decode(item, read);
+    destination<T> read;
+    const auto r = read.fill(item, structs_decode);
     CHECK(r);
     CHECK(r.offset == item.size());
-    CHECK(are_equal(read, value));
-    T by_path{};
-    const bytes in_an_array = between_two_numbers(item);
-    const auto at = cbor::structs::at_path<"$[1]">(in_an_array, by_path);
+    CHECK(are_equal(read.value(), value));
+    destination<T> by_path;
+    const auto at = by_path.fill(between_two_numbers(item), structs_at_path_of_the_second_item);
     CHECK(at);
-    CHECK(are_equal(by_path, value));
+    CHECK(are_equal(by_path.value(), value));
 }
 
 } // namespace ways

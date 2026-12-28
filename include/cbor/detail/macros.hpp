@@ -20,10 +20,10 @@
 #define CBOR_VIEW
 #endif
 
-#if defined(__clang__) && defined(__has_cpp_attribute) && __has_cpp_attribute(clang::lifetime_capture_by)
-#define CBOR_CAPTURED_BY(value) [[clang::lifetime_capture_by(value)]]
+#if defined(__cpp_deleted_function) && __cplusplus > 202302L
+#define CBOR_DELETED(reason) delete (reason)
 #else
-#define CBOR_CAPTURED_BY(value)
+#define CBOR_DELETED(reason) delete
 #endif
 
 #if defined(__cpp_impl_reflection) && __has_include(<simd>)

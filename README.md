@@ -58,11 +58,12 @@ int main()
     }
     std::println("{} {} has {} readings", read.id, read.name, read.readings.size());
 
-    std::string_view building;
-    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(message, building);
+    // The text is read in place. The message moves in, so the text cannot outlive its bytes.
+    cbor::owning<std::string_view> building;
+    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(std::move(message), building);
     if (!found)
         return 1;
-    std::println("the sensor stands in {}", building);
+    std::println("the sensor stands in {}", *building);
 
     const sample written{7, 1766102400, 72.25};
     std::vector<std::byte> record;
@@ -128,7 +129,7 @@ when the span is too small. A write throws `std::invalid_argument` for a value t
 `std::variant` with no value or a date that is not in the calendar, and `cbor::schema` throws
 `std::length_error` for an item longer than a `std::uint32_t` counts. The doc comment of each `encode` names
 its exceptions. A use of the library that is wrong does not compile where the compiler can see it. For example,
-a `std::string_view` that would point into a temporary buffer does not compile.
+a `std::string_view` is read only into a `cbor::owning`, which holds the message that the view points into.
 
 ## Input from outside
 

@@ -28,9 +28,10 @@ TEST_CASE("items one after another are read one by one, and a value can own its 
 
     const bytes some_bytes(3, std::byte{9});
     const bytes with_views = encoded(views{"a view", some_bytes});
-    views view{};
-    REQUIRE(cbor::structs::decode(with_views, view));
-    CHECK(view.text == "a view");
-    CHECK(std::ranges::equal(view.bytes, some_bytes));
-    CHECK(view.bytes.data() == std::span{with_views}.last(3).data());
+    cbor::owning<views> view;
+    REQUIRE(cbor::structs::decode(bytes{with_views}, view));
+    CHECK(view->text == "a view");
+    CHECK(std::ranges::equal(view->bytes, some_bytes));
+    CHECK(std::move(view).base() == with_views);
+    CHECK((view->text.empty() && view->bytes.empty()));
 }

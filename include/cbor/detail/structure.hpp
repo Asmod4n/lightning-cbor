@@ -5,6 +5,7 @@
 
 #include "find_the_error.hpp"
 #include "members.hpp"
+#include "views.hpp"
 #include "write.hpp"
 
 #include <algorithm>
@@ -23,50 +24,6 @@
 
 namespace cbor::detail
 {
-
-template <class T, class... Seen> struct holds_itself : std::false_type {};
-template <class T, class... Seen>
-    requires(std::same_as<T, Seen> || ...)
-struct holds_itself<T, Seen...> : std::true_type {};
-template <class T, class... Seen>
-    requires(array_of_items<T> || set<T>) && (!(std::same_as<T, Seen> || ...))
-struct holds_itself<T, Seen...> : holds_itself<std::ranges::range_value_t<T>, Seen...> {};
-template <map T, class... Seen>
-    requires(!(std::same_as<T, Seen> || ...))
-struct holds_itself<T, Seen...> : std::bool_constant<holds_itself<typename T::key_type, Seen...>::value ||
-                                                     holds_itself<typename T::mapped_type, Seen...>::value> {
-};
-template <class T, class... Seen>
-struct holds_itself<std::optional<T>, Seen...> : holds_itself<T, Seen...> {};
-template <class T, tag_of_the_type Tag, class... Seen>
-struct holds_itself<basic_tagged_item<T, Tag>, Seen...> : holds_itself<T, Seen...> {};
-template <class... Ts, class... Seen>
-struct holds_itself<std::variant<Ts...>, Seen...>
-    : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {};
-template <class First, class Second, class... Seen>
-struct holds_itself<std::pair<First, Second>, Seen...>
-    : std::bool_constant<holds_itself<First, Seen...>::value || holds_itself<Second, Seen...>::value> {};
-template <class... Ts, class... Seen>
-struct holds_itself<std::tuple<Ts...>, Seen...>
-    : std::bool_constant<(holds_itself<Ts, Seen...>::value || ...)> {};
-template <class T, class Indices, class... Seen> struct a_member_holds;
-template <class T, std::size_t... I, class... Seen>
-struct a_member_holds<T, std::index_sequence<I...>, Seen...>
-    : std::bool_constant<(holds_itself<type_of_member<I, T>, T, Seen...>::value || ...)> {};
-template <structure T, class... Seen>
-    requires(!(std::same_as<T, Seen> || ...))
-struct holds_itself<T, Seen...> : a_member_holds<T, std::make_index_sequence<count_of_members<T>>, Seen...> {
-};
-
-template <class T> struct views_in<std::optional<T>> : views_in<T> {};
-template <class T, class Indices> struct views_in_a_member;
-template <class T, std::size_t... I>
-struct views_in_a_member<T, std::index_sequence<I...>>
-    : std::bool_constant<(views_in<type_of_member<I, T>>::value || ...)> {};
-template <structure T>
-struct views_in<T> : std::conditional_t<holds_itself<T>::value, std::false_type,
-                                        views_in_a_member<T, std::make_index_sequence<count_of_members<T>>>> {
-};
 
 template <structure T>
 consteval std::array<std::size_t, count_of_members<T>> members_in_the_order_of_their_keys()

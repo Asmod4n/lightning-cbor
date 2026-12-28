@@ -54,16 +54,6 @@ template <byte B, data_item T> constexpr decode_result decode_from(std::span<con
     return {place_in(bytes, end), errc{}};
 }
 
-template <byte B, class A, data_item T>
-constexpr decode_result decode_into_owning(std::vector<B, A> &&encoded,
-                                           owning<T, std::vector<B, A>> &destination)
-{
-    destination.value = T{};
-    destination.bytes = std::move(encoded);
-    const std::span<const B> bytes{destination.bytes};
-    return decode_from(bytes, destination.value);
-}
-
 } // namespace detail
 
 namespace structs
@@ -103,36 +93,24 @@ constexpr const decode_result decode(const R &encoded, T &value)
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
 
-/// Does not compile: a temporary that owns its bytes ends before the view into it is used.
+/// Does not compile: a view could outlive the bytes of `encoded`.
 template <range_of_bytes R, detail::data_item T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr const decode_result decode(const R &&encoded, T &value) = delete;
-
-/// Reads the first data item of `encoded` into `value`, which then points into `encoded`. A temporary that
-/// owns its bytes does not compile as `encoded`: the view would outlive it.
-template <range_of_bytes R, detail::data_item T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
-constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
-{
-    return detail::decode_from(detail::bytes_of(encoded), value);
-}
-
-/// Reads the first data item of the bytes that the view `encoded` points at into `value`, which then points
-/// at the same bytes.
-template <range_of_bytes R, detail::data_item T>
-    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
-constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
-{
-    return detail::decode_from(detail::bytes_of(encoded), value);
-}
+    requires detail::holds_a_view<T>
+void decode(const R &, T &) = CBOR_DELETED("cbor: read views into a cbor::owning");
 
 /// Moves `encoded` into `value` and reads its first data item there. The views of the value point into bytes
 /// that the value owns.
 template <byte B, class A, detail::data_item T>
 constexpr const decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &value)
 {
-    return detail::decode_into_owning(std::move(encoded), value);
+    return detail::reader_of_an_owning::read(
+        std::move(encoded), value,
+        [](std::span<const B> bytes, T &inside) { return detail::decode_from(bytes, inside); });
 }
+
+/// Does not compile: an `owning` holds the bytes itself.
+template <range_of_bytes R, class T, class Bytes>
+void decode(const R &, owning<T, Bytes> &) = CBOR_DELETED("cbor: move a std::vector in");
 
 /// Writes `value` to the start of `destination` as one data item in the preferred serialization of RFC 8949,
 /// section 4.1: an integer, a length and a floating-point number in the shortest form that keeps the value.

@@ -101,14 +101,14 @@ template <class... Ts> void read_each(const std::vector<std::byte> &input)
 
 void read_what_is_not_written(const std::vector<std::byte> &input)
 {
-    viewed value{};
-    std::ignore = cbor::structs::decode(input, value);
-    cbor::bignum big;
-    std::ignore = cbor::structs::decode(input, big);
+    cbor::owning<cbor::bignum> big;
+    std::ignore = cbor::structs::decode(std::vector<std::byte>{input}, big);
     std::unordered_map<std::string, std::string> hashed;
     std::ignore = cbor::structs::decode(input, hashed);
-    cbor::owning<viewed, std::vector<std::byte>> owned;
+    cbor::owning<viewed> owned;
     std::ignore = cbor::structs::decode(std::vector<std::byte>{input}, owned);
+    if (std::move(owned).base() != input)
+        std::abort();
 }
 
 void read_at_paths(const std::vector<std::byte> &input)
@@ -118,9 +118,9 @@ void read_at_paths(const std::vector<std::byte> &input)
     std::int64_t number = 0;
     std::ignore = cbor::structs::at_path<"$.items[2].number">(input, number);
     std::ignore = cbor::structs::at_path<"$.items[-1].number">(input, number);
-    std::ignore = cbor::structs::at_path<"$.items[{}].number">(input, number, std::int64_t{-3});    std::uint64_t id = 0;
-    std::string_view text;
-    std::ignore = cbor::structs::at_path<"$.id", "$.name">(input, id, text);
+    std::ignore = cbor::structs::at_path<"$.items[{}].number">(input, number, std::int64_t{-3});
+    cbor::owning<std::tuple<std::uint64_t, std::string_view>> id_and_name;
+    std::ignore = cbor::structs::at_path<"$.id", "$.name">(std::vector<std::byte>{input}, id_and_name);
     std::size_t count = 0;
     std::ignore = cbor::structs::at_path<"$.numbers[*]">(input, [&](std::uint16_t) { ++count; });
     std::ignore = cbor::structs::at_path<"$.items[1:5:2]">(input, [&](const inner &) { ++count; });

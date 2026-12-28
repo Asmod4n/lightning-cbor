@@ -85,10 +85,10 @@ template <class T> void read_and_write_again(const std::vector<std::byte> &input
 
 void read_the_views(const std::vector<std::byte> &input)
 {
-    viewed value{};
-    std::ignore = cbor::schema::decode(input, value);
-    viewed trusted{};
-    std::ignore = cbor::schema::unverified_decode(input, trusted);
+    cbor::owning<viewed> value;
+    std::ignore = cbor::schema::decode(std::vector<std::byte>{input}, value);
+    cbor::owning<viewed> trusted;
+    std::ignore = cbor::schema::unverified_decode(std::vector<std::byte>{input}, trusted);
 }
 
 // The unverified read of a view trusts nothing but its own compare of each length, so every member is read. A
@@ -108,13 +108,13 @@ void read_each_member_in_place(const std::vector<std::byte> &input)
             sum += one < 0 ? 1U : 0U;
         return sum + std::get<1>(value.get<&car::label>()).size();
     };
-    cbor::schema::view<car> value;
-    const cbor::decode_result r = cbor::schema::decode(input, value);
-    std::ignore = read_all(value);
-    if (r && !value)
+    cbor::owning<cbor::schema::view<car>> value;
+    const cbor::decode_result r = cbor::schema::decode(std::vector<std::byte>{input}, value);
+    std::ignore = read_all(*value);
+    if (r && !*value)
         std::abort();
-    std::ignore = cbor::schema::unverified_decode(input, value);
-    std::ignore = read_all(value);
+    std::ignore = cbor::schema::unverified_decode(std::vector<std::byte>{input}, value);
+    std::ignore = read_all(*value);
 }
 
 void read_at_paths(const std::vector<std::byte> &input)

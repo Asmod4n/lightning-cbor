@@ -11,38 +11,43 @@ template <class B> void bytes_of_this_type_are_taken()
     };
     std::vector<B> item;
     cbor::structs::encode(item, a_long_text);
-    std::string_view view;
+    const std::vector<B> written = item;
     std::string copy;
-    REQUIRE(cbor::structs::decode(item, view));
     REQUIRE(cbor::structs::decode(item, copy));
-    CHECK(view == a_long_text);
     CHECK(copy == a_long_text);
-    // A view points into the input, and a copy does not.
-    CHECK(static_cast<const void *>(view.data()) ==
-          static_cast<const void *>(&*(item.end() - std::ssize(view))));
-    CHECK(static_cast<const void *>(copy.data()) != static_cast<const void *>(view.data()));
+    // A decode moves the message, so the view points to the place where the text lay before.
+    const void *const place_of_the_text = &*(item.end() - std::ssize(a_long_text));
+    cbor::owning<std::string_view, std::vector<B>> text;
+    REQUIRE(cbor::structs::decode(std::move(item), text));
+    CHECK(*text == a_long_text);
+    CHECK(static_cast<const void *>(text->data()) == place_of_the_text);
+    // The message comes back as it was, and the value holds no view any more.
+    item = std::move(text).base();
+    CHECK(item == written);
+    CHECK(text->empty());
+    CHECK(static_cast<const void *>(&*(item.end() - std::ssize(a_long_text))) == place_of_the_text);
 
     std::vector<B> message;
     cbor::schema::encode(message, ways::in_a_struct(copy));
     using root = decltype(ways::in_a_struct(copy));
-    using root_of_a_view = decltype(ways::in_a_struct(view));
-    const std::span<const B> as_a_span{message};
-    const void *const place_of_the_text =
+    using root_of_a_view = decltype(ways::in_a_struct(a_long_text));
+    const void *const place_in_the_message =
         &message[ways::place_in_the_struct<std::string> + 1 + sizeof(std::uint32_t)];
-    const auto is_in_the_message = [&](const cbor::decode_result &r, std::string_view text) {
+    const auto is_in_the_message = [&](const cbor::decode_result &r, std::string_view found) {
         CHECK(r);
-        CHECK(text == a_long_text);
-        CHECK(static_cast<const void *>(text.data()) == place_of_the_text);
+        CHECK(found == a_long_text);
+        CHECK(static_cast<const void *>(found.data()) == place_in_the_message);
     };
-    root_of_a_view read{};
-    is_in_the_message(cbor::schema::decode(message, read), read.item);
-    is_in_the_message(cbor::schema::decode(as_a_span, read), read.item);
-    is_in_the_message(cbor::schema::unverified_decode(message, read), read.item);
-    is_in_the_message(cbor::schema::unverified_decode(as_a_span, read), read.item);
-    is_in_the_message(cbor::schema::at_path<"$.item", root>(message, view), view);
-    is_in_the_message(cbor::schema::at_path<"$.item", root>(as_a_span, view), view);
-    is_in_the_message(cbor::schema::unverified_at_path<"$.item", root>(message, view), view);
-    is_in_the_message(cbor::schema::unverified_at_path<"$.item", root>(as_a_span, view), view);
+    cbor::owning<root_of_a_view, std::vector<B>> whole;
+    const cbor::decode_result checked = cbor::schema::decode(std::move(message), whole);
+    is_in_the_message(checked, whole->item);
+    const cbor::decode_result trusted = cbor::schema::unverified_decode(std::move(whole).base(), whole);
+    is_in_the_message(trusted, whole->item);
+    const cbor::decode_result by_path = cbor::schema::at_path<"$.item", root>(std::move(whole).base(), text);
+    is_in_the_message(by_path, *text);
+    const cbor::decode_result by_trusted_path =
+        cbor::schema::unverified_at_path<"$.item", root>(std::move(text).base(), text);
+    is_in_the_message(by_trusted_path, *text);
 }
 
 } // namespace

@@ -54,11 +54,12 @@ try {
     }
     std::println("{} {} has {} readings", read.id, std::string_view{read.name}, read.readings.size());
 
-    std::string_view building;
-    const auto found = cbor::structs::at_path<"$.places[1]">(message, building);
+    // The text is read in place. The message moves in, so the text cannot outlive its bytes.
+    cbor::owning<std::string_view> building;
+    const auto found = cbor::structs::at_path<"$.places[1]">(std::move(message), building);
     if (!found)
         return 1;
-    std::println("the sensor stands in {}", building);
+    std::println("the sensor stands in {}", *building);
 
     const sample written{7, 1766102400, 72.25};
     std::vector<std::byte> record;
