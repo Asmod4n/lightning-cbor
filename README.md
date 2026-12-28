@@ -99,7 +99,7 @@ target_link_libraries(your_target PRIVATE lightning-cbor::cbor)
 
 | Option | Effect |
 |---|---|
-| `WITH_UTF8CHECKS` | A `std::u8string` is checked to be UTF-8 when it is read and written, with simdutf. simdutf is then built as a static library, so the library is no longer header-only. |
+| `WITH_UTF8CHECKS` | A `std::u8string` is checked to be UTF-8 when it is read and written, with [simdutf](https://github.com/simdutf/simdutf). simdutf comes from your system, for example the package `libsimdutf-dev`; this repository holds no copy. |
 | `WITH_GMP` | The `mpz_class` of GMP is a data item. |
 
 The target defines `_GLIBCXX_ASSERTIONS` for its users, so that libstdc++ checks each index of a container.

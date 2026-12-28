@@ -11,7 +11,7 @@ files=("$@")
 podman run --rm -v "$repo":/w:ro,Z -w /w localhost/compiler bash -c '
 for f in "$@"; do
   /opt/safe-c/bin/clang++ -fsafe-cxx -stdlib=libc++ -std=c++26 -fsyntax-only -ferror-limit=0 \
-    -Iinclude -isystem third_party/simdutf/include -Itest "$f" 2>&1
+    -Iinclude -Itest "$f" 2>&1
 done | grep -E "^include/cbor/[^:]+:[0-9]+:[0-9]+: (error|warning)" | sort -u -t: -k1,2 > /tmp/refused.txt
 cat /tmp/refused.txt | cut -c1-300
 count=$(wc -l < /tmp/refused.txt)

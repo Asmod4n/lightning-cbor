@@ -20,10 +20,6 @@
 
 #if defined(WITH_UTF8CHECKS)
 #include <simdutf.h>
-#if SIMDUTF_FEATURE_UTF16 || SIMDUTF_FEATURE_UTF32 || SIMDUTF_FEATURE_LATIN1 || SIMDUTF_FEATURE_BASE64 ||    \
-    SIMDUTF_FEATURE_DETECT_ENCODING
-#error "cbor: build simdutf with SIMDUTF_FEATURE_UTF8 as its only feature"
-#endif
 #endif
 
 namespace cbor::detail

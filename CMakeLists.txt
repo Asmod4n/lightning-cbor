@@ -11,17 +11,8 @@ target_compile_definitions(cbor PUBLIC _GLIBCXX_ASSERTIONS)
 
 option(WITH_UTF8CHECKS "A std::u8string is checked to be UTF-8 at the read and at the write, by simdutf" OFF)
 if(WITH_UTF8CHECKS)
-    add_library(cbor_simdutf STATIC third_party/simdutf/src/simdutf.cpp)
-    target_include_directories(cbor_simdutf PRIVATE third_party/simdutf/src)
-    target_include_directories(cbor_simdutf SYSTEM PUBLIC
-                               $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/simdutf/include>
-                               $<INSTALL_INTERFACE:include>)
-    target_compile_features(cbor_simdutf PUBLIC cxx_std_23)
-    set_target_properties(cbor_simdutf PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-    target_compile_definitions(cbor_simdutf PUBLIC SIMDUTF_FEATURE_UTF8=1 SIMDUTF_FEATURE_UTF16=0 SIMDUTF_FEATURE_UTF32=0
-                                                   SIMDUTF_FEATURE_ASCII=0 SIMDUTF_FEATURE_LATIN1=0 SIMDUTF_FEATURE_BASE64=0
-                                                   SIMDUTF_FEATURE_DETECT_ENCODING=0)
-    target_link_libraries(cbor PUBLIC cbor_simdutf)
+    find_package(simdutf REQUIRED)
+    target_link_libraries(cbor PUBLIC simdutf::simdutf)
     target_compile_definitions(cbor PUBLIC WITH_UTF8CHECKS)
 endif()
 
@@ -33,21 +24,17 @@ endif()
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-set(targets_to_install cbor)
-if(WITH_UTF8CHECKS)
-    list(APPEND targets_to_install cbor_simdutf)
-    install(FILES third_party/simdutf/include/simdutf.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-    install(DIRECTORY third_party/simdutf/include/simdutf DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-endif()
-install(TARGETS ${targets_to_install} EXPORT lightning-cbor-targets
+install(TARGETS cbor EXPORT lightning-cbor-targets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/cbor DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT lightning-cbor-targets NAMESPACE lightning-cbor:: FILE lightning-cbor-config.cmake
-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
+install(EXPORT lightning-cbor-targets NAMESPACE lightning-cbor:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
+configure_package_config_file(cmake/lightning-cbor-config.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config.cmake
+                              INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
                                  COMPATIBILITY SameMinorVersion)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config.cmake
+              ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 
 option(BUILD_TESTING "The tests are built; they need doctest and nlohmann_json" ${PROJECT_IS_TOP_LEVEL})

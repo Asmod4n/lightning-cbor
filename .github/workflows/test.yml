@@ -30,13 +30,12 @@ jobs:
       COMPILER: ${{ matrix.compiler }}
       STANDARD: ${{ matrix.standard }}
     steps:
-      - name: The commit and its submodules, with no action
+      - name: The commit, with no action
         run: |
           git init -q .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
-          git submodule update -q --init --recursive --depth 1
       - name: The image of the compilers
         run: bash images/update.sh "$TEST_IMAGE"
       - name: The tests of this part
