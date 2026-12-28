@@ -7,13 +7,11 @@ set_target_properties(cbor PROPERTIES OUTPUT_NAME lightning-cbor CXX_SCAN_FOR_MO
 target_include_directories(cbor PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                        $<INSTALL_INTERFACE:include>)
 target_compile_features(cbor PUBLIC cxx_std_23)
-target_compile_definitions(cbor PUBLIC _GLIBCXX_ASSERTIONS)
 
-option(WITH_UTF8CHECKS "A std::u8string is checked to be UTF-8 at the read and at the write, by simdutf" OFF)
-if(WITH_UTF8CHECKS)
-    find_package(simdutf REQUIRED)
-    target_link_libraries(cbor PUBLIC simdutf::simdutf)
-    target_compile_definitions(cbor PUBLIC WITH_UTF8CHECKS)
+find_package(simdutf QUIET)
+if(simdutf_FOUND)
+    target_link_libraries(cbor PUBLIC $<BUILD_INTERFACE:simdutf::simdutf>)
+    target_compile_definitions(cbor PUBLIC $<BUILD_INTERFACE:CBOR_HAS_SIMDUTF>)
 endif()
 
 option(WITH_GMP "The mpz_class of GMP is a data item: a basic integer or a bignum" OFF)
@@ -29,12 +27,9 @@ install(TARGETS cbor EXPORT lightning-cbor-targets
         INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/cbor DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT lightning-cbor-targets NAMESPACE lightning-cbor:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
-configure_package_config_file(cmake/lightning-cbor-config.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config.cmake
-                              INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
                                  COMPATIBILITY SameMinorVersion)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config.cmake
-              ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
+install(FILES cmake/lightning-cbor-config.cmake ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 
 option(BUILD_TESTING "The tests are built; they need doctest and nlohmann_json" ${PROJECT_IS_TOP_LEVEL})
@@ -196,6 +191,10 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
                                         "both it and its base class")
     the_wrong_use_does_not_compile(optional_of_an_optional_as_a_member SAYS "has no form: a key is absent or present")
     the_wrong_use_does_not_compile(span_as_a_destination SAYS "a std::span of elements is written and is not read")
+    if(simdutf_FOUND)
+        the_wrong_use_does_not_compile(hardened_build_with_no_simdutf SAYS "simdutf was not found"
+                                       OPTIONS -O2 -D_GLIBCXX_ASSERTIONS)
+    endif()
     the_wrong_use_does_not_compile(time_without_its_header SAYS "needs #include <cbor/chrono.hpp>")
     the_wrong_use_does_not_compile(variant_with_two_unsigned_integers SAYS "no two alternatives take one head")
     the_wrong_use_does_not_compile(variant_with_two_arrays_of_one_large_count SAYS "no two alternatives take one head")

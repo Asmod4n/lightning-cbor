@@ -3,6 +3,7 @@
 #ifndef CBOR_DETAIL_CONCEPTS_HPP
 #define CBOR_DETAIL_CONCEPTS_HPP
 
+#include "macros.hpp"
 #include "tags.hpp"
 #include "time_tags.hpp"
 
@@ -72,7 +73,7 @@ template <class Traits, class A>
 inline constexpr bool is_a_copied_text_string<std::basic_string<char8_t, Traits, A>> = true;
 
 template <class T> inline constexpr bool is_a_checked_text_string = false;
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
 template <class Traits, class A>
 inline constexpr bool is_a_checked_text_string<std::basic_string<char8_t, Traits, A>> = true;
 #endif

@@ -1,0 +1,6 @@
+include("${CMAKE_CURRENT_LIST_DIR}/lightning-cbor-targets.cmake")
+find_package(simdutf QUIET)
+if(simdutf_FOUND)
+    target_link_libraries(lightning-cbor::cbor INTERFACE simdutf::simdutf)
+    target_compile_definitions(lightning-cbor::cbor INTERFACE CBOR_HAS_SIMDUTF)
+endif()

@@ -1,7 +1,7 @@
 // The driver of this library in the bench across languages. One process reads the message file and measures two
 // rows: decode into a struct with typed members, and encode of that struct into a buffer that keeps its memory.
 // The macro TEXT names the type of a text member: std::string (owned), std::string_view (borrowed, a view of the
-// message) or std::u8string (owned, and checked to be UTF-8 in a build with WITH_UTF8CHECKS).
+// message) or std::u8string (owned, and checked to be UTF-8 in a hardened build with simdutf).
 // usage: driver <message file> <warm-up milliseconds>
 // It prints one line "check ...", then one line "decode <ns for each record>" and one line "encode <ns for each
 // record>" for each sample.

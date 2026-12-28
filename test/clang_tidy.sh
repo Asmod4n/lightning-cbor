@@ -20,7 +20,7 @@ check() {
 	name=/tmp/out/$(echo "$1" | tr / _)
 	analyzer=--checks=-clang-analyzer-*
 	[ "$1" = src/edn.cpp ] && analyzer=--quiet
-	clang-tidy-23 --quiet "$analyzer" "$1" -- -std=c++23 -D_GLIBCXX_ASSERTIONS -Iinclude -Itest \
+	clang-tidy-23 --quiet "$analyzer" "$1" -- -std=c++23 -D_GLIBCXX_ASSERTIONS -DCBOR_HAS_SIMDUTF -Iinclude -Itest \
 		"-DRFC8949_TEXT=\"/w/refs/rfc8949.txt\"" -Xclang -fconstexpr-steps=4194304 > "$name.txt" 2>&1
 	exit=$?
 	if [ "$exit" -gt 1 ] || { [ "$exit" != 0 ] && ! grep -qE "^[^ ]+: (warning|error):" "$name.txt"; } ||

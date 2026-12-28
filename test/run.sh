@@ -9,8 +9,8 @@
 # the test files that include a header of the tests that differs.
 # TEST_BUILDS names the pairs of a compiler and a standard, "g++-16 26" when it is not set. CBOR_BUILD_ROOT names
 # the directory of the builds. TEST_IMAGE names the image. INTEROP_TEST=OFF leaves out the test against
-# nlohmann/json, for an image without it. UTF8CHECKS=OFF builds the library with no check of a std::u8string, in a
-# directory of its own. GMP=ON builds the library with GMP, in a directory of its own, for the image bignums.
+# nlohmann/json, for an image without it. HARDENED=OFF takes the checks of libstdc++ away, which it makes by itself
+# at -O0, and so the check of a std::u8string, in a directory of its own. GMP=ON builds the library with GMP, in a directory of its own, for the image bignums.
 # UNITY_BUILD=ON compiles the files of one chapter as one file, in a directory of its own. That is faster for a run
 # of every test, and slower for a run of a few.
 # A run that passes leaves a stamp for the files as they stood at its start; the guard before a push to dev looks
@@ -52,7 +52,7 @@ read -r -a builds <<< "${TEST_BUILDS:-g++-16 26}"
 cache=${CCACHE_DIR:-/home/user/.ccache}
 mkdir -p "$root" "$cache"
 podman run --rm -v "$repo":/w:ro,Z -v "$root":/b:Z -v "$cache":/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-10G}" \
-	-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e SANITIZERS="${SANITIZERS:-OFF}" -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e UTF8CHECKS="${UTF8CHECKS:-ON}" -e GMP="${GMP:-OFF}" -e UNITY_BUILD="${UNITY_BUILD:-OFF}" -e CBOR_TESTS="$tests" "localhost/$image" \
+	-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime -e SANITIZERS="${SANITIZERS:-OFF}" -e LINES_OF_ERRORS="${LINES_OF_ERRORS:-12}" -e INTEROP_TEST="${INTEROP_TEST:-ON}" -e HARDENED="${HARDENED:-ON}" -e GMP="${GMP:-OFF}" -e UNITY_BUILD="${UNITY_BUILD:-OFF}" -e CBOR_TESTS="$tests" "localhost/$image" \
 	bash /w/test/build-and-test.sh "${builds[@]}"
 mkdir -p "$(dirname "$stamp")"
 touch "$stamp"

@@ -61,7 +61,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
             std::move(at), length, encoded, report);
     if (!content.rest()) [[unlikely]]
         return {};
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
     if constexpr (types_are_checked && is_a_checked_text_string<T>) {
         if (!is_valid_utf8(content.front())) [[unlikely]] {
             report(errc::invalid_utf8, place_in(encoded, content.front()) - size_of_an_offset);

@@ -109,7 +109,7 @@ template <class S, class T> constexpr void put_schema(S &sink, const T &value)
             sink.put(encoded(value));
         }
     } else if constexpr (string<T>) {
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
         if constexpr (is_a_checked_text_string<T>) {
             if (!is_valid_utf8(value)) [[unlikely]]
                 sink.has_invalid_utf8 = true;

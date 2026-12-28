@@ -10,7 +10,10 @@ while [ $# -ge 2 ]; do
 	shift 2
 	name=$compiler-$standard
 	flags="-O0 -g"
-	[ "$UTF8CHECKS" = ON ] || name=$name-no-utf8-checks
+	if [ "$HARDENED" = OFF ]; then
+		name=$name-not-hardened
+		flags="$flags -D_GLIBCXX_NO_ASSERTIONS"
+	fi
 	[ "$GMP" = OFF ] || name=$name-gmp
 	[ "$UNITY_BUILD" = OFF ] || name=$name-unity-build
 	if [ "$SANITIZERS" = ON ]; then
@@ -27,7 +30,7 @@ while [ $# -ge 2 ]; do
 	fi
 	start=$EPOCHSECONDS
 	if ! cmake -S /w -B "/b/$name" -G Ninja -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher" \
-		-DWITH_UTF8CHECKS="$UTF8CHECKS" -DWITH_GMP="$GMP" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" "-DCBOR_TESTS=$CBOR_TESTS" \
+		-DWITH_GMP="$GMP" -DWITH_INTEROP_TEST="$INTEROP_TEST" -DCMAKE_CXX_STANDARD="$standard" "-DCBOR_TESTS=$CBOR_TESTS" \
 		-DCMAKE_UNITY_BUILD="$UNITY_BUILD" \
 		"-DCMAKE_CXX_FLAGS=$flags" > "/b/$name.cmake.log" 2>&1; then
 		tail -n 5 "/b/$name.cmake.log"

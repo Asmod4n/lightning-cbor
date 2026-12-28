@@ -18,8 +18,10 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
 #include <simdutf.h>
+#elif defined(CBOR_HARDENED) && (!defined(__GLIBCXX__) || defined(__OPTIMIZE__))
+#warning "cbor: a hardened build checks each std::u8string with simdutf, and simdutf was not found"
 #endif
 
 namespace cbor::detail
@@ -114,7 +116,7 @@ template <byte B, character T> constexpr cursor<B> read(cursor<B> at, T &value)
     return content.rest();
 }
 
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
 template <class R> constexpr bool is_valid_utf8(const R &content) noexcept
 {
     return simdutf::validate_utf8(content);
@@ -130,7 +132,7 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest()) [[unlikely]]
         return {};
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
     if constexpr (is_a_checked_text_string<T>) {
         if (!is_valid_utf8(content.front())) [[unlikely]]
             return {};
@@ -165,7 +167,7 @@ template <class S, character T> constexpr void append(S &sink, T value)
 
 template <class S, string T> constexpr void append(S &sink, const T &value)
 {
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
     if constexpr (is_a_checked_text_string<T>) {
         if (!is_valid_utf8(value)) [[unlikely]]
             sink.has_invalid_utf8 = true;

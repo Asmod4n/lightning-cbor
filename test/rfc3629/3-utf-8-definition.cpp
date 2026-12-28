@@ -92,7 +92,7 @@ TEST_CASE("a text that is not UTF-8 is refused at its head")
     for (const std::string &wrong : wrong_texts) {
         CAPTURE(wrong.size());
         structs_refuse<char32_t>(encoded(wrong), errc::invalid_utf8, 0, U'x');
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
         std::u8string value;
         for (const char octet : wrong)
             value.push_back(static_cast<char8_t>(octet));
@@ -114,7 +114,7 @@ TEST_CASE("a text that is not UTF-8 is refused at its head")
                         std::invalid_argument);
 #endif
     }
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
     CHECK(every_way_but_replace(std::u8string{u8"aé€\U0001F600"}) == encoded(std::string{"aé€\U0001F600"}));
 #endif
 }

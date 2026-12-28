@@ -2,6 +2,8 @@
 #ifndef CBOR_DETAIL_MACROS_HPP
 #define CBOR_DETAIL_MACROS_HPP
 
+#include <version>
+
 #if defined(__GNUC__) && !defined(__clang__)
 #define CBOR_FLATTEN [[gnu::flatten]]
 #define CBOR_ALWAYS_INLINE [[gnu::always_inline]]
@@ -26,6 +28,22 @@
 
 #if defined(__cpp_impl_reflection) && __has_include(<simd>)
 #define CBOR_HAS_REFLECTION_AND_SIMD
+#endif
+
+#if defined(_GLIBCXX_ASSERTIONS)
+#define CBOR_HARDENED
+#elif defined(_LIBCPP_HARDENING_MODE)
+#if _LIBCPP_HARDENING_MODE != _LIBCPP_HARDENING_MODE_NONE
+#define CBOR_HARDENED
+#endif
+#elif defined(_MSVC_STL_HARDENING)
+#if _MSVC_STL_HARDENING
+#define CBOR_HARDENED
+#endif
+#endif
+
+#if defined(CBOR_HARDENED) && defined(CBOR_HAS_SIMDUTF)
+#define CBOR_CHECKS_UTF8
 #endif
 
 #endif

@@ -163,7 +163,7 @@ constexpr cursor<B> check_schema(cursor<B> at, std::span<const B> encoded, Repor
         front_and_rest<B> content =
             split_at_the_counted_items_or_report<true, major_type_of<T>, size_of_an_element<T>()>(
                 std::move(at), count, encoded, report);
-#if defined(WITH_UTF8CHECKS)
+#if defined(CBOR_CHECKS_UTF8)
         if constexpr (is_a_checked_text_string<T>) {
             if (content.rest() && !is_valid_utf8(content.front())) [[unlikely]] {
                 report(errc::invalid_utf8, place);

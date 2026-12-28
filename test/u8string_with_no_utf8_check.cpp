@@ -1,8 +1,8 @@
-// In a build with no WITH_UTF8CHECKS, a std::u8string passes as a std::string does: no check, at the read and
-// at the write. This file takes the macro away, so the compiler proves the round trip of a text that is not
-// UTF-8 through cbor::structs and cbor::schema in such a build. clang with libstdc++ does not build a
-// std::u8string in a constant expression, so for clang this file shows only that the calls compile.
-#undef WITH_UTF8CHECKS
+// In a build with no simdutf, a std::u8string passes as a std::string does: no check, at the read and at the
+// write. This file takes the macro away, so the compiler proves the round trip of a text that is not UTF-8
+// through cbor::structs and cbor::schema in such a build. clang with libstdc++ does not build a std::u8string
+// in a constant expression, so for clang this file shows only that the calls compile.
+#undef CBOR_HAS_SIMDUTF
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
