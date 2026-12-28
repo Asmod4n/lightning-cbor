@@ -4,7 +4,7 @@
 
 #include "bignum.hpp"
 #include "floating_point.hpp"
-#include "times.hpp"
+#include "time_tags.hpp"
 #include "typed_array.hpp"
 #include "utf8.hpp"
 
@@ -19,6 +19,12 @@
 
 namespace cbor::detail
 {
+
+template <tagged_standard_type T, byte B>
+constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded);
+
+template <tagged_standard_type T, byte B>
+constexpr decode_result find_the_error_of_a_standard_type(std::span<const B> encoded);
 
 template <data_item T, byte B>
 constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded);

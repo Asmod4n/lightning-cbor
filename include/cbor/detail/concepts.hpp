@@ -4,11 +4,11 @@
 #define CBOR_DETAIL_CONCEPTS_HPP
 
 #include "tags.hpp"
+#include "time_tags.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -188,69 +188,6 @@ template <class T>
 concept enumeration =
     enumeration_with_a_fixed_underlying_type<T> &&
     (unsigned_integer<std::underlying_type_t<T>> || signed_integer<std::underlying_type_t<T>>);
-
-template <class T>
-concept tagged_standard_type =
-    std::same_as<T, std::chrono::sys_seconds> || std::same_as<T, std::chrono::year_month_day>;
-
-inline constexpr std::uint64_t tag_of_an_epoch_based_time = 1;
-inline constexpr std::uint64_t tag_of_the_days_since_the_epoch = 100;
-template <tagged_standard_type T>
-inline constexpr std::uint64_t tag_of_the_standard_type =
-    std::same_as<T, std::chrono::sys_seconds> ? tag_of_an_epoch_based_time : tag_of_the_days_since_the_epoch;
-
-static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >=
-              std::numeric_limits<std::int64_t>::digits);
-
-template <class D>
-concept duration_of_rfc9581 =
-    std::same_as<D, std::chrono::seconds> || std::same_as<D, std::chrono::milliseconds> ||
-    std::same_as<D, std::chrono::microseconds> || std::same_as<D, std::chrono::nanoseconds>;
-static_assert(std::numeric_limits<std::chrono::nanoseconds::rep>::digits ==
-                  std::numeric_limits<std::int64_t>::digits &&
-              std::numeric_limits<std::chrono::microseconds::rep>::digits ==
-                  std::numeric_limits<std::int64_t>::digits &&
-              std::numeric_limits<std::chrono::milliseconds::rep>::digits ==
-                  std::numeric_limits<std::int64_t>::digits);
-
-template <class T> inline constexpr bool is_an_extended_time = false;
-template <duration_of_rfc9581 D>
-    requires(!std::same_as<D, std::chrono::seconds>)
-inline constexpr bool is_an_extended_time<std::chrono::sys_time<D>> = true;
-
-template <class T>
-concept extended_time_or_duration = is_an_extended_time<T> || duration_of_rfc9581<T>;
-
-inline constexpr std::uint64_t tag_of_an_extended_time = 1001;
-inline constexpr std::uint64_t tag_of_a_duration = 1002;
-template <extended_time_or_duration T>
-inline constexpr std::uint64_t tag_of_the_extended_type =
-    is_an_extended_time<T> ? tag_of_an_extended_time : tag_of_a_duration;
-
-template <class T> struct duration_of_the_extended_type : std::type_identity<T> {};
-template <class D> struct duration_of_the_extended_type<std::chrono::sys_time<D>> : std::type_identity<D> {};
-
-inline constexpr std::int64_t least_days_of_a_date =
-    std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
-inline constexpr std::int64_t greatest_days_of_a_date =
-    std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
-static_assert(std::in_range<std::int32_t>(least_days_of_a_date) &&
-              std::in_range<std::int32_t>(greatest_days_of_a_date));
-static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
-              std::in_range<std::chrono::days::rep>(greatest_days_of_a_date));
-
-inline constexpr const char *date_is_not_valid =
-    "cbor: a std::chrono::year_month_day is no date of the calendar";
-
-constexpr bool the_days_give_a_date(std::int64_t days) noexcept
-{
-    return days >= least_days_of_a_date && days <= greatest_days_of_a_date;
-}
-
-constexpr std::int32_t saturating_days(std::int64_t days) noexcept
-{
-    return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
-}
 
 template <class T> inline constexpr bool is_a_vector = false;
 template <class E, class A> inline constexpr bool is_a_vector<std::vector<E, A>> = true;
@@ -493,7 +430,8 @@ concept data_item =
     scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> ||
     optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
-    integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> || span_that_is_written<T>;
+    integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> || span_that_is_written<T> ||
+    (time_without_its_header<T> && refuses_a_time_without_its_header<T>());
 
 template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
 

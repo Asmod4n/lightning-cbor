@@ -1,6 +1,11 @@
 // The text of cbor::diagnose. A floating-point number has an exponent where Number::toString of ECMA-262
 // gives it one. https://tc39.es/ecma262/#sec-numeric-types-number-tostring
+#include <cbor/detail/find_the_error.hpp>
+#include <cbor/detail/sink.hpp>
 #include <cbor/edn.hpp>
+#if defined(WITH_GMP)
+#include <cbor/gmp.hpp>
+#endif
 
 #include <charconv>
 #include <cmath>

@@ -71,7 +71,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         list(APPEND warnings -Wlifetime-safety -Wno-lifetime-safety-invalidation)
     endif()
     target_compile_options(cbor PRIVATE ${warnings})
-    target_precompile_headers(cbor PRIVATE <algorithm> <array> <charconv> <chrono> <cmath> <deque> <functional> <list> <memory>
+    target_precompile_headers(cbor PRIVATE <algorithm> <array> <charconv> <cmath> <deque> <functional> <list> <memory>
                                            <numeric> <optional> <ranges> <set> <span> <stdexcept> <string> <string_view> <tuple>
                                            <unordered_set> <variant> <vector>)
     find_package(doctest REQUIRED)
@@ -209,6 +209,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
                                         "both it and its base class")
     the_wrong_use_does_not_compile(optional_of_an_optional_as_a_member SAYS "has no form: a key is absent or present")
     the_wrong_use_does_not_compile(span_as_a_destination SAYS "a std::span of elements is written and is not read")
+    the_wrong_use_does_not_compile(time_without_its_header SAYS "needs #include <cbor/chrono.hpp>")
     the_wrong_use_does_not_compile(variant_with_two_unsigned_integers SAYS "no two alternatives take one head")
     the_wrong_use_does_not_compile(variant_with_two_arrays_of_one_large_count SAYS "no two alternatives take one head")
     the_wrong_use_does_not_compile(variant_with_two_alternatives_of_one_tag SAYS "no two alternatives take one head")

@@ -3,8 +3,8 @@
 #ifndef CBOR_STRUCTS_HPP
 #define CBOR_STRUCTS_HPP
 
-#include "core.hpp"
 #include "detail/variant.hpp"
+#include "types.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,52 +16,12 @@
 #include <utility>
 #include <vector>
 
+#if defined(WITH_GMP)
+#include "gmp.hpp"
+#endif
+
 namespace cbor
 {
-
-template <class T, class Bytes = std::vector<std::byte>> class owning;
-
-namespace detail
-{
-template <byte B, class A, data_item T>
-constexpr decode_result decode_into_owning(std::vector<B, A> &&encoded,
-                                           owning<T, std::vector<B, A>> &destination);
-}
-
-/// A value together with the bytes that its views point into. The bytes live as long as the value.
-/// `*` and `->` reach the value of a named object only.
-template <class T, class Bytes> class owning
-{
-    Bytes bytes;
-    T value{};
-    template <byte B, class A, detail::data_item U>
-    friend constexpr decode_result detail::decode_into_owning(std::vector<B, A> &&encoded,
-                                                              owning<U, std::vector<B, A>> &destination);
-
-  public:
-    constexpr owning() = default;
-    owning(const owning &) = delete;
-    owning &operator=(const owning &) = delete;
-    constexpr ~owning() = default;
-    constexpr owning(owning &&from) noexcept
-        : bytes{std::move(from.bytes)}, value{std::exchange(from.value, T{})}
-    {
-    }
-    constexpr owning &operator=(owning &&from) noexcept
-        requires std::allocator_traits<
-                     typename Bytes::allocator_type>::propagate_on_container_move_assignment::value
-                 || std::allocator_traits<typename Bytes::allocator_type>::is_always_equal::value
-    {
-        value = T{};
-        bytes = std::move(from.bytes);
-        value = std::exchange(from.value, T{});
-        return *this;
-    }
-    constexpr const T &operator*() const & noexcept { return value; }
-    void operator*() const && = delete;
-    constexpr const T *operator->() const & noexcept { return &value; }
-    void operator->() const && = delete;
-};
 
 namespace detail
 {
@@ -113,8 +73,9 @@ namespace structs
 /// A `std::string` and a `std::vector<std::byte>` get a copy of the bytes. Every `decode` of `cbor::structs`
 /// passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at the start of `encoded` and reads the
 /// item behind it. An enumeration is read as its underlying type, and every value of that type is taken: the
-/// value need not be an enumerator. A `std::chrono::sys_seconds` is tag 1 with an integer, or with a
-/// floating-point number that has no fraction, or the extended time of RFC 9581 (tag 1001) with no fraction;
+/// value need not be an enumerator. A type of `std::chrono` needs `#include <cbor/chrono.hpp>`. A
+/// `std::chrono::sys_seconds` is tag 1 with an integer, or with a floating-point number that has no fraction,
+/// or the extended time of RFC 9581 (tag 1001) with no fraction;
 /// a `std::chrono::year_month_day` is tag 100 with the days since 1970-01-01. A `std::chrono::sys_time` of
 /// milliseconds, microseconds or nanoseconds is the extended time of RFC 9581 (tag 1001), and a
 /// `std::chrono::seconds`, `milliseconds`, `microseconds` or `nanoseconds` is its duration (tag 1002): key 1

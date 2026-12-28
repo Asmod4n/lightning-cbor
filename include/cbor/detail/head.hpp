@@ -4,10 +4,10 @@
 #define CBOR_DETAIL_HEAD_HPP
 
 #include "../error.hpp"
+#include "../types.hpp"
 #include "bytes.hpp"
 #include "checks.hpp"
 #include "concepts.hpp"
-#include "tagged_item.hpp"
 
 #include <algorithm>
 #include <concepts>

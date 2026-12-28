@@ -3,7 +3,12 @@
 #ifndef CBOR_EDN_HPP
 #define CBOR_EDN_HPP
 
-#include "core.hpp"
+#include "detail/bytes.hpp"
+#include "error.hpp"
+
+#include <cstddef>
+#include <span>
+#include <string>
 
 namespace cbor
 {

@@ -2,6 +2,7 @@
 #ifndef INTEROP_TYPES_HPP
 #define INTEROP_TYPES_HPP
 
+#include <cbor/chrono.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>

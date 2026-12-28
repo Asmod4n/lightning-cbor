@@ -6,6 +6,7 @@
 // It prints one line "check ...", then one line "decode <ns for each record>" and one line "encode <ns for each
 // record>" for each sample.
 #include <benchmark/benchmark.h>
+#include <cbor/chrono.hpp>
 #include <cbor/structs.hpp>
 
 #include <chrono>

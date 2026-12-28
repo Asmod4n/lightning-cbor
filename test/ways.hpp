@@ -3,6 +3,7 @@
 #ifndef TEST_WAYS_HPP
 #define TEST_WAYS_HPP
 
+#include <cbor/chrono.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>

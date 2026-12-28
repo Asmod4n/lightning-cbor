@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +42,7 @@ template <class T> constexpr bool every_value_is_a_run_of_bytes_in_memory() noex
 {
     if constexpr (schema_leaf<T>)
         return true;
-    else if constexpr (std::same_as<T, std::chrono::sys_seconds>)
+    else if constexpr (epoch_based_time<T>)
         return sizeof(T) == sizeof(std::int64_t);
     else if constexpr (is_a_std_array<T>)
         return std::tuple_size_v<T> > 0 &&
@@ -127,7 +126,7 @@ constexpr void fill_the_tables_of_a_byte_shuffle(tables_of_a_byte_shuffle &table
                     static_cast<std::uint8_t>(place_on_the_wire);
             }
         }
-    } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
+    } else if constexpr (epoch_based_time<T>) {
         fill_the_tables_of_a_byte_shuffle<std::int64_t>(tables, place_on_the_wire + tag_head_of<T>.size(),
                                                         place_in_memory);
     } else if constexpr (typed_std_array<T> || byte_string_of_fixed_size<T>) {

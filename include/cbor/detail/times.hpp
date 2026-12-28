@@ -4,22 +4,102 @@
 #define CBOR_DETAIL_TIMES_HPP
 
 #include "floating_point.hpp"
+#include "skip.hpp"
+#include "time_tags.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <numeric>
-#include <ranges>
 #include <span>
 #include <tuple>
 #include <utility>
 
 namespace cbor::detail
 {
+
+inline constexpr std::int64_t least_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::min() / std::chrono::January / 1}.time_since_epoch().count();
+inline constexpr std::int64_t greatest_days_of_a_date =
+    std::chrono::sys_days{std::chrono::year::max() / std::chrono::December / 31}.time_since_epoch().count();
+static_assert(std::in_range<std::int32_t>(least_days_of_a_date) &&
+              std::in_range<std::int32_t>(greatest_days_of_a_date));
+static_assert(std::in_range<std::chrono::days::rep>(least_days_of_a_date) &&
+              std::in_range<std::chrono::days::rep>(greatest_days_of_a_date));
+
+constexpr bool the_days_give_a_date(std::int64_t days) noexcept
+{
+    return days >= least_days_of_a_date && days <= greatest_days_of_a_date;
+}
+
+constexpr std::int32_t saturating_days(std::int64_t days) noexcept
+{
+    return static_cast<std::int32_t>(std::clamp(days, least_days_of_a_date, greatest_days_of_a_date));
+}
+
+static_assert(std::numeric_limits<std::chrono::sys_seconds::rep>::digits >=
+              std::numeric_limits<std::int64_t>::digits);
+static_assert(std::numeric_limits<std::chrono::nanoseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::microseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits &&
+              std::numeric_limits<std::chrono::milliseconds::rep>::digits ==
+                  std::numeric_limits<std::int64_t>::digits);
+
+struct time_that_is_no_data_item {
+    static constexpr kind_of_a_time kind = kind_of_a_time::no_time;
+    static constexpr bool misses_its_header = false;
+};
+template <class Rep, class Period>
+struct time_on_the_wire<std::chrono::duration<Rep, Period>> : time_that_is_no_data_item {};
+template <class Clock, class D>
+struct time_on_the_wire<std::chrono::time_point<Clock, D>> : time_that_is_no_data_item {};
+template <> struct time_on_the_wire<std::chrono::year_month_day_last> : time_that_is_no_data_item {};
+
+struct duration_that_is_a_data_item {
+    static constexpr kind_of_a_time kind = kind_of_a_time::duration;
+    static constexpr bool misses_its_header = false;
+};
+template <> struct time_on_the_wire<std::chrono::seconds> : duration_that_is_a_data_item {};
+template <> struct time_on_the_wire<std::chrono::milliseconds> : duration_that_is_a_data_item {};
+template <> struct time_on_the_wire<std::chrono::microseconds> : duration_that_is_a_data_item {};
+template <> struct time_on_the_wire<std::chrono::nanoseconds> : duration_that_is_a_data_item {};
+
+template <duration_of_rfc9581 D> struct time_on_the_wire<std::chrono::sys_time<D>> {
+    static constexpr kind_of_a_time kind = kind_of_a_time::extended_time;
+    static constexpr bool misses_its_header = false;
+};
+
+template <> struct time_on_the_wire<std::chrono::sys_seconds> {
+    static constexpr kind_of_a_time kind = kind_of_a_time::epoch_based_time;
+    static constexpr bool misses_its_header = false;
+    using content = std::int64_t;
+    static constexpr content content_of(const std::chrono::sys_seconds &value) noexcept
+    {
+        return value.time_since_epoch().count();
+    }
+    static constexpr std::chrono::sys_seconds time_of(content seconds) noexcept
+    {
+        return std::chrono::sys_seconds{std::chrono::seconds{seconds}};
+    }
+};
+
+template <> struct time_on_the_wire<std::chrono::year_month_day> {
+    static constexpr kind_of_a_time kind = kind_of_a_time::date;
+    static constexpr bool misses_its_header = false;
+    using content = std::int32_t;
+    static constexpr content content_of(const std::chrono::year_month_day &value) noexcept
+    {
+        return saturating_days(std::chrono::sys_days{value}.time_since_epoch().count());
+    }
+    static constexpr std::chrono::year_month_day time_of(content days) noexcept
+    {
+        return std::chrono::sys_days{std::chrono::days{saturating_days(days)}};
+    }
+    static constexpr bool gives_a_date(content days) noexcept { return the_days_give_a_date(days); }
+};
 
 constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds) noexcept
 {
@@ -37,7 +117,6 @@ constexpr bool the_head_gives_whole_seconds(const head &found, std::int64_t &sec
     return the_head_gives_the_signed_integer(found, seconds);
 }
 
-inline constexpr std::uint64_t key_of_the_base_time = 1;
 inline constexpr std::uint64_t key_of_the_critical_timescale = 13;
 inline constexpr std::uint64_t argument_of_the_key_of_the_timescale = 0;
 inline constexpr std::uint64_t argument_of_the_second_key_of_the_timescale = 12;
@@ -45,28 +124,6 @@ inline constexpr std::uint64_t timescale_of_utc = 0;
 inline constexpr unsigned digits_of_a_step_of_the_fraction_keys = 3;
 inline constexpr unsigned digits_of_the_finest_fraction_key = 18;
 inline constexpr std::uint64_t least_bytes_of_a_pair = 2;
-
-constexpr std::uint64_t ten_to_the(unsigned digits) noexcept
-{
-    constexpr std::uint64_t ten = 10;
-    std::uint64_t power = 1;
-    for (unsigned i = 0; i < digits; ++i)
-        power *= ten;
-    return power;
-}
-
-struct seconds_and_fraction {
-    std::int64_t seconds = 0;
-    std::int64_t fraction = 0;
-    constexpr auto operator<=>(const seconds_and_fraction &) const noexcept = default;
-};
-
-template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t units_of_a_second_of =
-    static_cast<std::uint64_t>(D{std::chrono::seconds{1}}.count());
-
-template <duration_of_rfc9581 D>
-inline constexpr std::int64_t greatest_fraction_of_a_second_of = D{std::chrono::seconds{1}}.count() - 1;
 
 template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_fraction_of(D since) noexcept
 {
@@ -78,11 +135,6 @@ template <duration_of_rfc9581 D> constexpr seconds_and_fraction seconds_and_frac
 }
 
 template <duration_of_rfc9581 D>
-inline constexpr seconds_and_fraction least_seconds_and_fraction_of = seconds_and_fraction_of(D::min());
-template <duration_of_rfc9581 D>
-inline constexpr seconds_and_fraction greatest_seconds_and_fraction_of = seconds_and_fraction_of(D::max());
-
-template <duration_of_rfc9581 D>
 constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts) noexcept
 {
     constexpr std::chrono::seconds one_second{1};
@@ -90,19 +142,6 @@ constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts
     return parts.seconds >= 0 ? D{std::chrono::seconds{parts.seconds}} + fraction
                               : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
 }
-
-template <duration_of_rfc9581 D>
-inline constexpr bool has_a_fraction_on_the_wire = !std::same_as<D, std::chrono::seconds>;
-template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t count_of_pairs_of_rfc9581 = has_a_fraction_on_the_wire<D> ? 2 : 1;
-
-template <duration_of_rfc9581 D>
-inline constexpr std::uint64_t argument_of_the_key_of_the_fraction_of =
-    static_cast<std::uint64_t>(
-        std::ranges::distance(std::views::iota(0U) | std::views::take_while([](unsigned digits) {
-                                  return ten_to_the(digits) < units_of_a_second_of<D>;
-                              }))) -
-    1;
 
 struct parts_of_an_extended_time {
     std::int64_t seconds = 0;

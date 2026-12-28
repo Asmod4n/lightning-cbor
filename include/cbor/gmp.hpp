@@ -5,7 +5,8 @@
 #ifndef CBOR_GMP_HPP
 #define CBOR_GMP_HPP
 
-#include "core.hpp"
+#include "detail/bignum.hpp"
+#include "detail/find_the_error.hpp"
 
 #include <gmpxx.h>
 

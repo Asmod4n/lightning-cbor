@@ -8,7 +8,8 @@
 #include "detail/schema_path.hpp"
 #include "detail/schema_views.hpp"
 #include "detail/schema_write.hpp"
-#include "path.hpp"
+#include "detail/sink.hpp"
+#include "types.hpp"
 
 #include <array>
 #include <concepts>
@@ -18,6 +19,10 @@
 #include <tuple>
 #include <type_traits>
 #include <vector>
+
+#if defined(WITH_GMP)
+#include "gmp.hpp"
+#endif
 
 namespace cbor
 {
@@ -121,12 +126,13 @@ constexpr const encode_result encode(std::vector<B, A> &destination, const T &va
 /// throws `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and
 /// `std::invalid_argument` for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds
 /// no value and for a `std::chrono::year_month_day` that is no date of the calendar. Every struct is written
-/// behind its tag. A time and a duration finer than `std::chrono::sys_seconds` are an item of RFC 9581 with
-/// the whole seconds in 8 bytes and the fraction in 4 bytes; `decode` refuses a fraction of a whole second or
-/// more, which `cbor::structs::decode` carries into the seconds. A `std::deque`, a `std::list` and a
-/// `std::span` of const elements are written as a `std::vector` of the same elements is; a `std::span` of
-/// elements is written and is not read. `destination` is a contiguous range of bytes of a fixed size that
-/// outlives the call, such as a `std::array`, a C array or a `std::span`.
+/// behind its tag. A type of `std::chrono` needs `#include <cbor/chrono.hpp>`. A time and a duration finer
+/// than `std::chrono::sys_seconds` are an item of RFC 9581 with the whole seconds in 8 bytes and the fraction
+/// in 4 bytes; `decode` refuses a fraction of a whole second or more, which `cbor::structs::decode` carries
+/// into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
+/// `std::vector` of the same elements is; a `std::span` of elements is written and is not read. `destination`
+/// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
+/// or a `std::span`.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {

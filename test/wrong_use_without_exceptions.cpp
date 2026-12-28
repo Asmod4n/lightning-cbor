@@ -3,6 +3,7 @@
 // WRONG_USE 1 it encodes a date that does not exist, where encode throws std::invalid_argument when exceptions
 // are on. With WRONG_USE 2 it encodes an item of more bytes than a std::uint32_t counts, where encode throws
 // std::length_error when exceptions are on. In both cases the process must end before main returns.
+#include <cbor/chrono.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 

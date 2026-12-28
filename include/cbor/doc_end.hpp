@@ -4,7 +4,8 @@
 #ifndef CBOR_DOC_END_HPP
 #define CBOR_DOC_END_HPP
 
-#include "core.hpp"
+#include "detail/bytes.hpp"
+#include "detail/skip.hpp"
 
 namespace cbor
 {

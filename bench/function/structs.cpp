@@ -14,6 +14,9 @@
 
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
+#if __has_include(<cbor/chrono.hpp>)
+#include <cbor/chrono.hpp>
+#endif
 #include <glaze/cbor.hpp>
 
 #include <array>

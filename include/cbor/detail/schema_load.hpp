@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -134,11 +133,12 @@ template <byte B, std::size_t N> struct arguments_are_held_against_their_types {
         return found.fraction <= greatest_fraction_of_a_second_of<D> &&
                found >= least_seconds_and_fraction_of<D> && found <= greatest_seconds_and_fraction_of<D>;
     }
-    template <std::size_t At> constexpr bool operator()(days_of_a_date, place_at<At>) const noexcept
+    template <date T, std::size_t At>
+    constexpr bool operator()(days_of_a_date<T>, place_at<At>) const noexcept
     {
         std::int32_t days{};
         load<std::int32_t, At>(all, days);
-        return the_days_give_a_date(days);
+        return time_on_the_wire<T>::gives_a_date(days);
     }
     template <class What, std::size_t At> constexpr bool operator()(What, place_at<At>) const noexcept
     {
@@ -178,14 +178,10 @@ constexpr void load(std::span<const B, N> all, T &value) noexcept
         value = std::bit_cast<T>(argument_after_the_head_at<std::uint16_t, At>(all));
     } else if constexpr (is_a_tagged_item<T>) {
         load<content_of_t<T>, At + tag_head_of<T>.size()>(all, value.content);
-    } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
-        std::int64_t seconds{};
-        load<std::int64_t, At + tag_head_of<T>.size()>(all, seconds);
-        value = T{std::chrono::seconds{seconds}};
-    } else if constexpr (std::same_as<T, std::chrono::year_month_day>) {
-        std::int32_t days{};
-        load<std::int32_t, At + tag_head_of<T>.size()>(all, days);
-        value = T{std::chrono::sys_days{std::chrono::days{saturating_days(days)}}};
+    } else if constexpr (tagged_standard_type<T>) {
+        content_of_t<T> content{};
+        load<content_of_t<T>, At + tag_head_of<T>.size()>(all, content);
+        value = time_on_the_wire<T>::time_of(content);
     } else if constexpr (extended_time_or_duration<T>) {
         using D = typename duration_of_the_extended_type<T>::type;
         seconds_and_fraction found = seconds_and_fraction_at<D, At + place_of_the_seconds_of_rfc9581<T>>(all);

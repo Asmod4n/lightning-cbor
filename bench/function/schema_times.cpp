@@ -7,6 +7,9 @@
 
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
+#if __has_include(<cbor/chrono.hpp>)
+#include <cbor/chrono.hpp>
+#endif
 
 #include <chrono>
 #include <cstddef>

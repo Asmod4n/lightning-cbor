@@ -3,6 +3,7 @@
 // query at one path, at several paths and over a wildcard, and doc_end. Each read gets the input in a buffer of
 // its exact size, so that AddressSanitizer sees a read past its end. A read that succeeds is written again, and
 // the written bytes must be read again, because every item that the library reads it also writes.
+#include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>

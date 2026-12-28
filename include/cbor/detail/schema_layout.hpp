@@ -5,13 +5,12 @@
 
 #include "head_write.hpp"
 #include "members.hpp"
-#include "times.hpp"
+#include "time_tags.hpp"
 #include "typed_array.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -82,11 +81,9 @@ template <class T> struct content_of {};
 template <class T, tag_of_the_type Tag> struct content_of<basic_tagged_item<T, Tag>> : std::type_identity<T> {
     static constexpr std::uint64_t number = Tag.number;
 };
-template <> struct content_of<std::chrono::sys_seconds> : std::type_identity<std::int64_t> {
-    static constexpr std::uint64_t number = tag_of_an_epoch_based_time;
-};
-template <> struct content_of<std::chrono::year_month_day> : std::type_identity<std::int32_t> {
-    static constexpr std::uint64_t number = tag_of_the_days_since_the_epoch;
+template <tagged_standard_type T>
+struct content_of<T> : std::type_identity<typename time_on_the_wire<T>::content> {
+    static constexpr std::uint64_t number = tag_of_the_standard_type<T>;
 };
 template <class T> using content_of_t = typename content_of<T>::type;
 
@@ -108,7 +105,7 @@ constexpr std::array<std::byte, N + M> concatenation_of(const std::array<std::by
 }
 
 template <std::array Bytes> struct heads_on_the_wire {};
-struct days_of_a_date {};
+template <date T> struct days_of_a_date {};
 
 template <class D> struct seconds_and_fraction_of_rfc9581 {};
 template <duration_of_rfc9581 D>
@@ -156,6 +153,8 @@ template <enumeration_that_names_a_tag T> consteval bool refuses_an_enumeration_
 }
 template <enumeration_that_names_a_tag T>
 inline constexpr bool is_a_schema_type<T> = refuses_an_enumeration_with_a_tag<T>();
+template <time_without_its_header T>
+inline constexpr bool is_a_schema_type<T> = refuses_a_time_without_its_header<T>();
 template <text_string T> inline constexpr bool is_a_schema_type<T> = true;
 template <tagged_standard_type T> inline constexpr bool is_a_schema_type<T> = true;
 template <extended_time_or_duration T> inline constexpr bool is_a_schema_type<T> = true;
@@ -423,8 +422,8 @@ template <class T, std::size_t At, class Give> constexpr bool visit_the_layout(G
         if (!give(heads_on_the_wire<tag_head_of<T>>{}, place_at<At>{}) ||
             !visit_the_layout<content_of_t<T>, place_of_the_content>(give))
             return false;
-        if constexpr (std::same_as<T, std::chrono::year_month_day>)
-            return give(days_of_a_date{}, place_at<place_of_the_content>{});
+        if constexpr (date<T>)
+            return give(days_of_a_date<T>{}, place_at<place_of_the_content>{});
         else
             return true;
     } else if constexpr (extended_time_or_duration<T>) {

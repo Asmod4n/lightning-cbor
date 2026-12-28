@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -42,13 +41,12 @@ constexpr void store(std::span<std::byte, N> out, const T &value)
         store_the_bytes<At>(out, tag_head_of<T>);
         if constexpr (is_a_tagged_item<T>) {
             store<content_of_t<T>, place_of_the_content>(out, value.content);
-        } else if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
-            store<std::int64_t, place_of_the_content>(out, std::int64_t{value.time_since_epoch().count()});
         } else {
-            if (!value.ok()) [[unlikely]]
-                throw_invalid_argument(date_is_not_valid);
-            store<std::int32_t, place_of_the_content>(
-                out, saturating_days(std::chrono::sys_days{value}.time_since_epoch().count()));
+            if constexpr (date<T>) {
+                if (!value.ok()) [[unlikely]]
+                    throw_invalid_argument(date_is_not_valid);
+            }
+            store<content_of_t<T>, place_of_the_content>(out, time_on_the_wire<T>::content_of(value));
         }
     } else if constexpr (schema_unsigned<T>) {
         put_the_head_in_native_width(out.template subspan<At, encoded_size_of<T>()>(),
