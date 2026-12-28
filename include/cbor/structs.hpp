@@ -41,7 +41,7 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
     }
     const decode_result of_the_item = find_the_error_and_change(value, item);
     empty_and_keep_the_allocator(value);
-    return {passed + of_the_item.offset, of_the_item.ec};
+    return name_a_shared_value(bytes, {passed + of_the_item.offset, of_the_item.ec});
 }
 
 template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)

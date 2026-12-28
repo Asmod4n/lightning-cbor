@@ -10,19 +10,16 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Each compiler runs every test with the sanitizers. Three machines share the test files of one compiler.
   test:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [g++-16, clang++-23, g++-15, clang++-21]
-        part: [0, 1, 2]
         include:
-          - { compiler: g++-16, standard: 26, image: ci, interop: "ON" }
-          - { compiler: clang++-23, standard: 23, image: ci, interop: "ON" }
-          - { compiler: g++-15, standard: 23, image: floor, interop: "OFF" }
-          - { compiler: clang++-21, standard: 23, image: floor, interop: "OFF" }
-    name: ${{ matrix.compiler }}, part ${{ matrix.part }}
+          - { compiler: g++-16, standard: 26, image: ci }
+          - { compiler: clang++-23, standard: 23, image: ci }
+          - { compiler: g++-15, standard: 23, image: floor }
+          - { compiler: clang++-21, standard: 23, image: floor }
+    name: ${{ matrix.compiler }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -38,26 +35,10 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: The image of the compilers
         run: bash images/update.sh "$TEST_IMAGE"
-      - name: The tests of this part
-        env:
-          SANITIZERS: "ON"
-          UNITY_BUILD: "ON"
-          INTEROP_TEST: ${{ matrix.interop }}
-          TEST_BUILDS: ${{ matrix.compiler }} ${{ matrix.standard }}
-          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-          PART: ${{ matrix.part }}
-        run: |
-          mapfile -t files < <(git ls-files 'test/*.cpp' |
-            grep -v -e '^test/main.cpp$' -e '^test/fuzz/' -e '^test/install/' |
-            { if [ "$INTEROP_TEST" = ON ]; then cat; else grep -vx 'test/interop.cpp'; fi; } |
-            awk -F/ -v part="$PART" '{ chapter = NF > 3 ? $2 "/" $3 : $0 }
-              chapter != last { last = chapter; count++ }
-              count % 3 == part')
-          test/run.sh "${files[@]}"
+      - name: The tests
+        run: test/run.sh "$COMPILER" "$STANDARD"
       - name: The example of the README against the installed library
-        if: matrix.part == 0
         run: test/install.sh "$COMPILER" "$STANDARD"
       - name: The logs of a failed step
         if: failure()
-        run: tail -n 60 /tmp/claude-0/images-update/*.log "${{ runner.temp }}"/build/test/*.log
+        run: tail -n 60 /tmp/claude-0/images-update/*.log

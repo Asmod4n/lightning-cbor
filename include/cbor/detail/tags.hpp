@@ -115,13 +115,15 @@ struct fills_a_simple_value {
 using rfc8949::major_type;
 
 inline constexpr std::uint64_t tag_of_self_described_cbor = 55799;
+inline constexpr std::uint64_t tag_of_a_shareable = 28;
+inline constexpr std::uint64_t tag_of_a_sharedref = 29;
 
 constexpr bool is_a_tag_for_the_user(std::uint64_t number) noexcept
 {
     constexpr auto taken = std::to_array<std::uint64_t>(
-        {0, 1, 2, 3, 24, 28, 29, 100, 258, 1001, 1002, 1004, 21334, tag_of_self_described_cbor,
-         std::numeric_limits<std::uint16_t>::max(), std::numeric_limits<std::uint32_t>::max(),
-         std::numeric_limits<std::uint64_t>::max()});
+        {0, 1, 2, 3, 24, tag_of_a_shareable, tag_of_a_sharedref, 100, 258, 1001, 1002, 1004, 21334,
+         tag_of_self_described_cbor, std::numeric_limits<std::uint16_t>::max(),
+         std::numeric_limits<std::uint32_t>::max(), std::numeric_limits<std::uint64_t>::max()});
     constexpr std::uint64_t first_of_the_typed_arrays = 64;
     constexpr std::uint64_t last_of_the_typed_arrays = 87;
     return !std::ranges::contains(taken, number) &&

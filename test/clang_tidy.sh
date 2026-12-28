@@ -3,11 +3,10 @@
 # Runs clang-tidy with the checks of .clang-tidy over the library. It prints each finding in the library once, and
 # fails where there is one or where a file does not compile.
 # With no argument it reads src/ and the example of the README, in some seconds. The guard before a commit runs it.
-# clang-tidy reads a template only where a file uses it. With `all` it reads the library as every test file uses it,
-# in some minutes. A run of `all` that passes leaves a stamp for the files as they stood at its start, and the guard
-# before a push to dev looks for that stamp.
+# clang-tidy reads a template only where a file uses it. With `all` it reads the library as the tests use it too. A
+# run of `all` that passes leaves a stamp for the files as they stood at its start, and the guard before a push to
+# dev looks for that stamp.
 # The static analyzer of clang 23 crashes at a statement of Boost.PFR, so only src/ runs with it.
-# A bignum of a library needs the headers of that library, which this image does not hold.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
@@ -20,8 +19,8 @@ check() {
 	name=/tmp/out/$(echo "$1" | tr / _)
 	analyzer=--checks=-clang-analyzer-*
 	[ "$1" = src/edn.cpp ] && analyzer=--quiet
-	clang-tidy-23 --quiet "$analyzer" "$1" -- -std=c++23 -D_GLIBCXX_ASSERTIONS -DCBOR_HAS_SIMDUTF -Iinclude -isystem third_party/pfr/include -Itest \
-		"-DRFC8949_TEXT=\"/w/refs/rfc8949.txt\"" -Xclang -fconstexpr-steps=4194304 > "$name.txt" 2>&1
+	clang-tidy-23 --quiet "$analyzer" "$1" -- -std=c++23 -D_GLIBCXX_ASSERTIONS -DCBOR_HAS_SIMDUTF -Iinclude -isystem third_party/pfr/include \
+		$(cat cmake/limits-of-a-constant-clang.txt) > "$name.txt" 2>&1
 	exit=$?
 	if [ "$exit" -gt 1 ] || { [ "$exit" != 0 ] && ! grep -qE "^[^ ]+: (warning|error):" "$name.txt"; } ||
 		grep -q "clang-diagnostic-error" "$name.txt"; then
@@ -31,7 +30,7 @@ check() {
 export -f check
 files="src/edn.cpp test/install/example.cpp"
 if [ "$1" = all ]; then
-	files="$files $(find test/library test/rfc* test/draft* test/cbor-sets -name "*.cpp" -printf "%s %p\n" | sort -rn | cut -d" " -f2 | grep -v bignums-of-a)"
+	files="$files test/test.cpp"
 fi
 printf "%s\n" $files | xargs -P "$(nproc)" -I{} bash -c "check {}"
 findings=$(cat /tmp/out/*.txt | grep -E "^(/w/)?(include|src|test/install)/[^ ]+: (warning|error):" | sort -u)

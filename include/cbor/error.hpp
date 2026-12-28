@@ -21,6 +21,10 @@ enum class errc : std::uint8_t {
     value_too_large,
     invalid_utf8,
     nested_too_deep,
+    /// A read of `cbor::structs` found tag 28 or 29 where the C++ type takes no such tag. With these tags a
+    /// message marks a value as shared and refers to it again. This library does not read shared values:
+    /// there is no design for them yet that has not too many disadvantages.
+    shared_value_not_supported,
 };
 
 /// What a decode gives back. It is tested as a named object: `auto r = decode(...); if (!r)`.

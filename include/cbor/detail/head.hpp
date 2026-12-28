@@ -314,6 +314,18 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_head(std::span<const B> 
     return {place_of_the_head, errc{}};
 }
 
+template <byte B>
+CBOR_COLD constexpr decode_result name_a_shared_value(std::span<const B> encoded,
+                                                      decode_result error) noexcept
+{
+    if (error.ec != errc::incorrect_type)
+        return error;
+    const cursor<B> at = start_at(encoded.subspan(error.offset));
+    if (read_the_tag_number(at, tag_of_a_shareable) || read_the_tag_number(at, tag_of_a_sharedref))
+        return {error.offset, errc::shared_value_not_supported};
+    return error;
+}
+
 } // namespace cbor::detail
 
 #endif

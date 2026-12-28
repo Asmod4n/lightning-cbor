@@ -247,7 +247,7 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
     const cursor<B> end =
         walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
     if (!end) [[unlikely]]
-        return walk.report.found;
+        return name_a_shared_value(encoded, walk.report.found);
     return {walk.place_of_the_first_array, errc{}};
 }
 
@@ -281,7 +281,7 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
             if (error.ec == errc::path_not_found)
                 return {0, errc{}};
         }
-        return error;
+        return name_a_shared_value(encoded, error);
     }
     return {place, errc{}};
 }
