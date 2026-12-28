@@ -4,10 +4,12 @@
 // else an aggregate is read through Boost.PFR. A class with a cbor::describe_members is read through that
 // description in both cases. https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p2996r13.html
 // https://www.boost.org/doc/libs/release/doc/html/boost_pfr.html
-#ifndef CBOR_MEMBERS_HPP
-#define CBOR_MEMBERS_HPP
+#ifndef CBOR_DETAIL_MEMBERS_HPP
+#define CBOR_DETAIL_MEMBERS_HPP
 
-#include "core.hpp"
+#include "bytes.hpp"
+#include "checks.hpp"
+#include "concepts.hpp"
 
 #if defined(__cpp_impl_reflection)
 #include <meta>

@@ -1,7 +1,7 @@
 // The numbers of UTF-8: the ranges of the Unicode scalar values and the bits of each octet.
 // https://www.rfc-editor.org/rfc/rfc3629 (section 3 and section 4)
-#ifndef CBOR_RFC3629_HPP
-#define CBOR_RFC3629_HPP
+#ifndef CBOR_DETAIL_RFC3629_HPP
+#define CBOR_DETAIL_RFC3629_HPP
 
 #include <cstddef>
 #include <cstdint>

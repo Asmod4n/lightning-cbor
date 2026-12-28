@@ -76,7 +76,7 @@ compile() {
 build() {
 	local start end tag cc pch
 	start=$EPOCHREALTIME
-	{ cat "$dir"/src/a/include/cbor/*.hpp "$dir"/src/b/include/cbor/*.hpp | grep -oE '^#include <[a-z_]+>' | sort -u
+	{ grep -rhoE '^#include <[a-z_]+>' "$dir"/src/a/include/cbor "$dir"/src/b/include/cbor | sort -u
 	  echo '#include <benchmark/benchmark.h>'; } > "$dir/std.hpp"
 	for each in $compilers; do
 		tag=${each%%:*}

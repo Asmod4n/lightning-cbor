@@ -1,7 +1,7 @@
 // The names and the numbers of RFC 8949 (CBOR), section 3. This file holds no logic.
 // https://www.rfc-editor.org/rfc/rfc8949
-#ifndef CBOR_RFC8949_HPP
-#define CBOR_RFC8949_HPP
+#ifndef CBOR_DETAIL_RFC8949_HPP
+#define CBOR_DETAIL_RFC8949_HPP
 
 #include <cstddef>
 #include <cstdint>
