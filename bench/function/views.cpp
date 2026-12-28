@@ -1,6 +1,7 @@
 // The bench of the reads that give a view into the message, and of the same reads into a std::string. The file
 // compiles with two forms of the library. In the former form a view points into a message that stays where it is.
-// In the present form the message moves into a cbor::owning, and it moves back after the read.
+// In the present form the message moves into a cbor::owning, and it moves back after the read. Where the library
+// has a decode that calls a function with the value, that form is measured in place of the owning.
 // Each row reads every message of a buffer of COLD_BYTES bytes into one object that is used again.
 #include "memory_probe.hpp"
 
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -86,6 +88,14 @@ template <class T, class Read> void read_each_copy(benchmark::State &state, cons
                 benchmark::DoNotOptimize(to);
             }
         }
+    } else if constexpr (requires { read.template during_a_call<T>(all.front(), [](const T &) {}); }) {
+        const auto observe = [](const T &to) {
+            const T *address = std::addressof(to);
+            benchmark::DoNotOptimize(address);
+        };
+        for (auto _ : state)
+            for (const message &from : all)
+                stop_unless(read.template during_a_call<T>(from, observe));
     } else {
         cbor::owning<T> to;
         for (auto _ : state) {
@@ -119,6 +129,12 @@ struct structs_decode {
     {
         return cbor::structs::decode(std::forward<From>(from), to);
     }
+    template <class T, class Use>
+        requires requires(const message &from, Use use) { cbor::structs::decode<T>(from, use).ec; }
+    auto during_a_call(const message &from, Use use) const
+    {
+        return cbor::structs::decode<T>(from, use);
+    }
 };
 struct structs_one_path {
     template <class From, class To>
@@ -135,6 +151,12 @@ struct schema_decode {
     {
         return cbor::schema::decode(std::forward<From>(from), to);
     }
+    template <class T, class Use>
+        requires requires(const message &from, Use use) { cbor::schema::decode<T>(from, use).ec; }
+    auto during_a_call(const message &from, Use use) const
+    {
+        return cbor::schema::decode<T>(from, use);
+    }
 };
 struct schema_unverified_decode {
     template <class From, class To>
@@ -142,6 +164,12 @@ struct schema_unverified_decode {
     auto operator()(From &&from, To &to) const
     {
         return cbor::schema::unverified_decode(std::forward<From>(from), to);
+    }
+    template <class T, class Use>
+        requires requires(const message &from, Use use) { cbor::schema::unverified_decode<T>(from, use).ec; }
+    auto during_a_call(const message &from, Use use) const
+    {
+        return cbor::schema::unverified_decode<T>(from, use);
     }
 };
 
