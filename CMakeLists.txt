@@ -6,6 +6,8 @@ add_library(lightning-cbor::cbor ALIAS cbor)
 set_target_properties(cbor PROPERTIES OUTPUT_NAME lightning-cbor CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(cbor PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                        $<INSTALL_INTERFACE:include>)
+target_include_directories(cbor SYSTEM PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/pfr/include>
+                                              $<INSTALL_INTERFACE:include/lightning-cbor/third_party/pfr>)
 target_compile_features(cbor PUBLIC cxx_std_23)
 
 find_package(simdutf QUIET)
@@ -26,6 +28,9 @@ install(TARGETS cbor EXPORT lightning-cbor-targets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/cbor DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY third_party/pfr/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lightning-cbor/third_party/pfr)
+install(FILES third_party/pfr/LICENSE_1_0.txt third_party/pfr/ORIGIN.txt
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lightning-cbor/third_party/pfr)
 install(EXPORT lightning-cbor-targets NAMESPACE lightning-cbor:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
                                  COMPATIBILITY SameMinorVersion)

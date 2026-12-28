@@ -84,7 +84,8 @@ This is `test/install/example.cpp`. `test/install.sh` builds it against the inst
 ## Requirements
 
 - GCC 15 or Clang 21 at C++23. The library reads the members of an aggregate with
-  [Boost.PFR](https://github.com/boostorg/pfr).
+  [Boost.PFR](https://github.com/boostorg/pfr). An unchanged copy of its version 1.93.0 stands in `third_party/pfr`, and
+  the CMake target uses it, so you need no Boost.
 - GCC 16 at C++26 with `-freflection` reads the members by reflection, and Boost.PFR is not needed.
 - A class that is not an aggregate lists its members: `CBOR_DEFINE_TYPE_MEMBERS(type, tag, member...)`.
 

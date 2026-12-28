@@ -2,14 +2,15 @@
 # usage: test/install.sh [<compiler> <standard>]...
 # Installs the library into a prefix inside the container, builds test/install/example.cpp, the example of the
 # README, against it through find_package, and runs it. With no arguments: g++-16 at C++26 and clang++-23 at
-# C++23. TEST_IMAGE names the image, compiler when it is not set.
+# C++23. TEST_IMAGE names the image, compiler when it is not set. An empty directory hides the Boost of the image,
+# so the example compiles only with the Boost.PFR that the library installs.
 set -u
 if [ "$#" -eq 0 ]; then
 	set -- g++-16 26 clang++-23 23
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
-podman run --rm -v "$repo":/w:ro,Z "localhost/${TEST_IMAGE:-compiler}" bash -c '
+podman run --rm --mount type=tmpfs,destination=/usr/include/boost -v "$repo":/w:ro,Z "localhost/${TEST_IMAGE:-compiler}" bash -c '
 set -u
 failed=0
 while [ "$#" -ge 2 ]; do

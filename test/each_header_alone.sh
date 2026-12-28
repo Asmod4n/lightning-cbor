@@ -11,7 +11,7 @@ set -u
 compile() {
 	compiler="clang++-23 -std=c++23"
 	[ "$2" = gxx ] && compiler="g++-16 -std=c++26 -freflection"
-	if ! found=$(echo "#include <$1>" | $compiler -Wall -Wextra -Werror -I. -fsyntax-only -x c++ - 2>&1); then
+	if ! found=$(echo "#include <$1>" | $compiler -Wall -Wextra -Werror -I. -isystem /w/third_party/pfr/include -fsyntax-only -x c++ - 2>&1); then
 		echo "$1 does not compile alone with $2:"
 		echo "$found" | head -5
 		return 1

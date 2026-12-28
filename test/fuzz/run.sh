@@ -13,7 +13,7 @@ podman run --rm -v "$repo":/w:ro,Z -v "$out":/out:Z -w /w -e NAME="$1" -e SECOND
 	-e UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1:print_stacktrace=1" "localhost/${TEST_IMAGE:-compiler}" bash -c '
 set -eu
 W="$(tr "\n" " " < cmake/warnings-always.txt) $(tr "\n" " " < cmake/warnings-clang.txt)"
-clang++-23 -std=c++23 $W -Werror -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -Iinclude \
+clang++-23 -std=c++23 $W -Werror -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -Iinclude -isystem third_party/pfr/include \
 	"test/fuzz/$NAME.cpp" -o "/out/$NAME"
 cd /out
 if "./$NAME" -max_total_time="$SECONDS_OF_THE_RUN" -timeout=20 -rss_limit_mb=2048 -artifact_prefix=found/ corpus > log.txt 2>&1; then
