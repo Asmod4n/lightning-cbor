@@ -2542,6 +2542,39 @@ concept member_on_the_wire = std::is_member_object_pointer_v<decltype(Member)> &
 
 template <class M> constexpr auto read_in_place(std::span<const std::byte> item, report_at_the_entry report);
 
+template <std::size_t Least>
+    requires(Least > 0)
+constexpr std::span<const std::byte> bytes_that_hold(std::span<const std::byte> item,
+                                                     std::uint32_t offset) noexcept
+{
+    if (std::uint64_t{offset} + Least > item.size()) [[unlikely]]
+        return {};
+    return item.subspan(offset);
+}
+
+template <string M>
+constexpr auto read_the_string_in_place_at(std::span<const std::byte> item, std::uint32_t offset,
+                                           report_at_the_entry report) noexcept
+{
+    std::span<const std::byte> content{};
+    const std::uint64_t place = std::uint64_t{offset} + size_of_an_offset;
+    if (place > item.size()) [[unlikely]] {
+        report(errc::unexpected_end, 0);
+    } else {
+        const std::uint64_t size = std::uint64_t{argument_after_the_head_at<std::uint32_t, 0>(
+                                       item.subspan(offset).template first<size_of_an_offset>())} *
+                                   size_of_an_element<M>();
+        if (place + size > item.size()) [[unlikely]]
+            report(errc::unexpected_end, 0);
+        else
+            content = item.subspan(static_cast<std::size_t>(place), static_cast<std::size_t>(size));
+    }
+    if constexpr (text_string<M>)
+        return std::string_view{view_as<char>(content)};
+    else
+        return view_as<std::ranges::range_value_t<M>>(content);
+}
+
 template <class T> class CBOR_VIEW struct_in_place
 {
     static constexpr std::size_t size = size_of_the_fixed_part<T>();
@@ -2577,6 +2610,10 @@ template <class T> class CBOR_VIEW struct_in_place
             type value{};
             load<type, offset>(all, value);
             return value;
+        } else if constexpr (string<type>) {
+            return read_the_string_in_place_at<type>(
+                item, argument_after_the_head_at<std::uint32_t, offset>(all),
+                report_at_the_entry{part<offset, size_of_an_offset>(all), message});
         } else {
             return read_in_place<type>(
                 bytes_from(item, argument_after_the_head_at<std::uint32_t, offset>(all)),
@@ -2678,8 +2715,9 @@ template <class Container> class CBOR_VIEW elements_in_place : public std::range
                 if (entries.empty() || message->has_an_error())
                     return;
                 const auto entry = entries.template first<size_of_an_entry>();
-                element = bytes_from(item, argument_after_the_head_at<std::uint32_t, 0>(entry));
-                if (element.size() < least_size_of_an_element_in_place<Container>()) [[unlikely]] {
+                element = bytes_that_hold<least_size_of_an_element_in_place<Container>()>(
+                    item, argument_after_the_head_at<std::uint32_t, 0>(entry));
+                if (element.empty()) [[unlikely]] {
                     message->note_an_error_at_the_entry(errc::unexpected_end, entry);
                     return;
                 }
@@ -2758,15 +2796,7 @@ template <class M> constexpr auto read_in_place(std::span<const std::byte> item,
             load<M, 0>(item.first<size>(), value);
         return value;
     } else if constexpr (string<M>) {
-        std::uint32_t length = 0;
-        const std::span<const std::byte> content =
-            split_at_the_counted_items_or_report<false, major_type_of<M>, size_of_an_element<M>()>(
-                start_at(item), length, item, report)
-                .front();
-        if constexpr (text_string<M>)
-            return std::string_view{view_as<char>(content)};
-        else
-            return view_as<std::ranges::range_value_t<M>>(content);
+        return read_the_string_in_place_at<M>(item, 0, report);
     } else if constexpr (is_a_tagged_item<M>) {
         return read_in_place<content_of_t<M>>(
             split_at(start_at(item), tag_head_of<M>.size()).rest().remaining_bytes(), report);
