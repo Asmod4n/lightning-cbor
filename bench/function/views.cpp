@@ -206,7 +206,6 @@ void schema_decode_20_lines_string(benchmark::State &state)
     read_each_copy<lines_of_strings>(state, by_schema(many_lines()), schema_decode{});
 }
 
-BENCHMARK(memory_probe)->Name("memory_probe_before");
 BENCHMARK(structs_one_text_by_a_path_view);
 BENCHMARK(structs_two_texts_by_paths_view);
 BENCHMARK(structs_decode_line_view);
