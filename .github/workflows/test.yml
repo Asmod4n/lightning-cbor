@@ -36,8 +36,12 @@ jobs:
       - name: The image of the compilers
         run: bash images/update.sh "$TEST_IMAGE"
       - name: The tests
+        env:
+          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
         run: test/run.sh "$COMPILER" "$STANDARD"
       - name: The example of the README against the installed library
+        env:
+          CBOR_BUILD_ROOT: ${{ runner.temp }}/build
         run: test/install.sh "$COMPILER" "$STANDARD"
       - name: The logs of a failed step
         if: failure()
