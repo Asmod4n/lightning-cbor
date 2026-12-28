@@ -41,6 +41,11 @@
 #define CBOR_HARDENED
 #endif
 #endif
+#if defined(_FORTIFY_SOURCE) && !defined(CBOR_HARDENED)
+#if _FORTIFY_SOURCE > 0
+#define CBOR_HARDENED
+#endif
+#endif
 
 #if defined(CBOR_HARDENED) && defined(CBOR_HAS_SIMDUTF)
 #define CBOR_CHECKS_UTF8

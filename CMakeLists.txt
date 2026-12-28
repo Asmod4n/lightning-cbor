@@ -199,6 +199,8 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     if(simdutf_FOUND)
         the_wrong_use_does_not_compile(hardened_build_with_no_simdutf SAYS "simdutf was not found"
                                        OPTIONS -O2 -D_GLIBCXX_ASSERTIONS)
+        the_wrong_use_does_not_compile(fortified_build_with_no_simdutf SAYS "simdutf was not found"
+                                       OPTIONS -O2 -D_FORTIFY_SOURCE=3)
     endif()
     the_wrong_use_does_not_compile(time_without_its_header SAYS "needs #include <cbor/chrono.hpp>")
     the_wrong_use_does_not_compile(variant_with_two_unsigned_integers SAYS "no two alternatives take one head")

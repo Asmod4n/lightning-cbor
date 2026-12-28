@@ -105,16 +105,17 @@ target_link_libraries(your_target PRIVATE lightning-cbor::cbor)
 ### More checks: a hardened build
 
 The library always checks a message that it reads. A program that wants more checks turns on the hardening of its
-standard library:
+platform:
 
-| Standard library | Switch |
+| Platform | Switch |
 |---|---|
+| the C library | `-D_FORTIFY_SOURCE=3`. The GCC of Ubuntu sets it by itself in each build with optimization. |
 | libstdc++ | `-D_GLIBCXX_ASSERTIONS`, or `-fhardened` of GCC |
 | libc++ | `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST` or a stronger mode |
 | MSVC | `/D_MSVC_STL_HARDENING=1` (not tested) |
 
-The standard library then checks each index of a container, and this library checks that each `std::u8string` is
-UTF-8 when it is read and written. That check needs [simdutf](https://github.com/simdutf/simdutf) from your system,
+With one of them, this library checks that each `std::u8string` is UTF-8 when it is read and written. With a switch
+of the standard library, that library also checks each index of a container. The check of UTF-8 needs [simdutf](https://github.com/simdutf/simdutf) from your system,
 for example the package `libsimdutf-dev`. CMake finds it. Where it is missing, the compiler gives a warning. libstdc++
 turns its checks on by itself in a build with no optimization; such a build checks UTF-8 too where simdutf is there,
 and gives no warning where it is not.
