@@ -1,7 +1,7 @@
 #include "structs.hpp"
 
 // The declaration of decode says that it reads the first item and gives the place behind it.
-TEST_CASE("items one after another are read one by one, and a value can own its bytes")
+TEST_CASE("items one after another are read one by one, and a view points into its item")
 {
     const shape first{{1, -2}, {{3, 4}}, {}, std::nullopt};
     const shape second{{5, 6}, {}, {{"a", {7, 8}}}, point{9, 9}};
@@ -22,16 +22,11 @@ TEST_CASE("items one after another are read one by one, and a value can own its 
     CHECK(reads(first, cbor::schema::decode(messages, read), end));
     CHECK(reads(second, cbor::schema::decode(std::span{messages}.subspan(end), read), messages.size() - end));
 
-    cbor::owning<shape> owner;
-    CHECK(cbor::structs::decode(encoded(second), owner));
-    CHECK(*owner == second);
-
     const bytes some_bytes(3, std::byte{9});
     const bytes with_views = encoded(views{"a view", some_bytes});
-    cbor::owning<views> view;
-    REQUIRE(cbor::structs::decode(bytes{with_views}, view));
-    CHECK(view->text == "a view");
-    CHECK(std::ranges::equal(view->bytes, some_bytes));
-    CHECK(std::move(view).base() == with_views);
-    CHECK((view->text.empty() && view->bytes.empty()));
+    views view{};
+    REQUIRE(cbor::structs::decode(with_views, view));
+    CHECK(view.text == "a view");
+    CHECK(std::ranges::equal(view.bytes, some_bytes));
+    CHECK(view.bytes.data() == std::span{with_views}.last(3).data());
 }

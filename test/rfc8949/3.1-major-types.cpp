@@ -10,6 +10,7 @@
 namespace
 {
 
+using cbor::structs::decode;
 using ways::bytes;
 using ways::encoded;
 using ways::structs_refuse;
@@ -30,8 +31,8 @@ void only_the_kinds(std::string_view kinds, const std::vector<std::pair<char, by
         if (!kinds.contains(kind)) {
             structs_refuse<T>(item, cbor::errc::incorrect_type, 0);
         } else {
-            ways::destination<T> read;
-            const auto r = read.fill(item, ways::structs_decode);
+            T read{};
+            const auto r = decode(item, read);
             CHECK((r || r.ec != cbor::errc::incorrect_type || r.offset != 0));
         }
     }

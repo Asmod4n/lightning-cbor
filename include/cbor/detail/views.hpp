@@ -91,6 +91,11 @@ struct views_in<T> : std::conditional_t<holds_itself<T>::value, std::false_type,
 
 template <class T> inline constexpr bool holds_a_view = views_in<T>::value;
 
+template <class R>
+concept message_that_ends_or_changes =
+    range_of_bytes<std::remove_reference_t<R>> && (!std::ranges::view<std::remove_cvref_t<R>>) &&
+    !(std::is_lvalue_reference_v<R> && std::is_const_v<std::remove_reference_t<R>>);
+
 } // namespace cbor::detail
 
 #endif

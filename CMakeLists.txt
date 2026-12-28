@@ -235,16 +235,23 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     the_wrong_use_does_not_compile(schema_enumeration_with_a_tag SAYS "cbor::schema takes no enumeration with a tag")
     the_wrong_use_does_not_compile(schema_span_as_a_destination SAYS "a std::span of elements is written and is not read")
     the_wrong_use_does_not_compile(schema_variant_with_two_alternatives_of_one_tag SAYS "no two alternatives have one tag number")
+    the_wrong_use_does_not_compile(view_into_a_message_that_changes SAYS "cbor: a view needs a const message or a span")
+    the_wrong_use_does_not_compile(schema_view_into_a_message_that_changes SAYS "cbor: a view needs a const message or a span")
     the_wrong_use_does_not_compile(schema_path_outside_a_std_array SAYS "the std::array has no element at the index of the path")
     the_wrong_use_does_not_compile(schema_path_into_a_byte_string SAYS "a byte string has no elements")
     the_wrong_use_does_not_compile(schema_byte_string_of_fixed_size_read_as_a_view
                                    SAYS "the value has the type of the member that the path names")
     the_wrong_use_does_not_compile(schema_index_argument_into_a_tuple
                                    SAYS "the index of an element of a std::pair or of a std::tuple is written in the path")
-    the_wrong_use_does_not_compile(view_outside_an_owning SAYS "cbor: read views into a cbor::owning")
-    the_wrong_use_does_not_compile(several_views_outside_an_owning SAYS "cbor: read views into a cbor::owning<std::tuple")
-    the_wrong_use_does_not_compile(schema_view_outside_an_owning SAYS "cbor: read views into a cbor::owning")
-    the_wrong_use_does_not_compile(owning_from_a_message_that_stays SAYS "cbor: move a std::vector in")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        the_wrong_use_does_not_compile(several_paths_with_a_span_of_a_temporary
+                                       SAYS "will be destroyed at the end of the full-expression")
+    endif()
+    if(the_compiler_has_lifetime_safety)
+        the_wrong_use_does_not_compile(view_that_outlives_its_bytes
+                                   SAYS "does not live long enough"
+                                   OPTIONS -Wlifetime-safety -Wno-lifetime-safety-invalidation)
+    endif()
     get_property(wrong_uses GLOBAL PROPERTY wrong_uses)
     if(wrong_uses)
         string(REPLACE ";" "," wrong_uses_in_one_argument "${wrong_uses}")

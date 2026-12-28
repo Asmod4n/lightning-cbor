@@ -216,7 +216,7 @@ using negative_bignum = detail::signed_integer_of_128_bits;
 /// A bignum that fits no integer of 128 bits, with all that a library for larger integers needs (RFC 8949,
 /// section 3.4.3). `bytes` views the unsigned integer n in network byte order as it stands in the decoded
 /// bytes. Where `is_negative` is false the value is n; where it is true the value is -1 - n. As every view,
-/// it is read only from bytes that outlive it: `cbor::owning` keeps the bytes with the value.
+/// it is valid as long as the decoded bytes live and do not change.
 struct bignum_content {
     bool is_negative = false;
     std::span<const std::byte> bytes;

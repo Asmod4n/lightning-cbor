@@ -33,8 +33,9 @@ CBOR_DEFINE_TYPE(sample, 40100);
 int main()
 try {
     const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}};
-    std::vector<std::byte> message;
-    cbor::structs::encode(message, boiler);
+    std::vector<std::byte> written_bytes;
+    cbor::structs::encode(written_bytes, boiler);
+    const std::vector<std::byte> message = std::move(written_bytes);
 
     // The sensor that is read takes at most the bytes of this block, whatever the message says.
     constexpr std::size_t memory_limit = 4096;
@@ -54,12 +55,12 @@ try {
     }
     std::println("{} {} has {} readings", read.id, std::string_view{read.name}, read.readings.size());
 
-    // The text is read in place. The message moves in, so the text cannot outlive its bytes.
-    cbor::owning<std::string_view> building;
-    const auto found = cbor::structs::at_path<"$.places[1]">(std::move(message), building);
+    // The view points into the message and copies nothing, so the message is const and lives longer.
+    std::string_view building;
+    const auto found = cbor::structs::at_path<"$.places[1]">(message, building);
     if (!found)
         return 1;
-    std::println("the sensor stands in {}", *building);
+    std::println("the sensor stands in {}", building);
 
     const sample written{7, 1766102400, 72.25};
     std::vector<std::byte> record;

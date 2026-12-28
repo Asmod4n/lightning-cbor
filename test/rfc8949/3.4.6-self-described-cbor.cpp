@@ -18,9 +18,9 @@ TEST_CASE("decode passes the tag of self-described CBOR at the start, once and m
         CHECK(r);
         CHECK(r.offset == item.size());
         CHECK(read == text);
-        cbor::owning<std::string_view> view;
-        CHECK(cbor::structs::decode(bytes{item}, view));
-        CHECK(*view == text);
+        std::string_view view;
+        CHECK(cbor::structs::decode(std::span{item}, view));
+        CHECK(view == text);
         for (std::size_t count = 0; count < item.size(); ++count) {
             const auto cut = cbor::structs::decode(ways::the_first(count, item), read);
             CHECK(cut.ec == errc::unexpected_end);

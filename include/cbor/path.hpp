@@ -10,10 +10,7 @@
 #include <array>
 #include <ranges>
 #include <span>
-#include <tuple>
 #include <type_traits>
-#include <utility>
-#include <vector>
 
 namespace cbor
 {
@@ -39,32 +36,41 @@ constexpr const decode_result at_path(const R &encoded, T &value, const Indices.
                                     detail::bytes_of(encoded), value);
 }
 
-/// Does not compile: a view could outlive the bytes of `encoded`.
-template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T>
-void at_path(const R &, T &, Indices...) = CBOR_DELETED("cbor: read views into a cbor::owning");
+/// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
+template <path_expression path, detail::message_that_ends_or_changes R, detail::data_item T,
+          detail::index_argument... Indices>
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
+                (sizeof...(Indices) == path.count_of_arguments())
+void at_path(R &&, T &, Indices...) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
-/// Moves `encoded` into `value` and reads the item that `path` names there. The views of the value point into
-/// bytes that the value owns.
-template <path_expression path, byte B, class A, detail::data_item T, detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &value,
+/// The same read into a `value` that then points into `encoded`, which is an object that the program declared
+/// const.
+template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
+            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
                                       const Indices... indices)
 {
     const std::array<detail::path_argument, sizeof...(Indices)> arguments{
         detail::as_a_path_argument(indices)...};
-    return detail::reader_of_an_owning::read(
-        std::move(encoded), value, [&arguments](std::span<const B> bytes, T &inside) {
-            return detail::read_at_the_path(path.view(), path.steps(),
-                                            std::span<const detail::path_argument>{arguments}, bytes, inside);
-        });
+    return detail::read_at_the_path(path.view(), path.steps(),
+                                    std::span<const detail::path_argument>{arguments},
+                                    detail::bytes_of(encoded), value);
 }
 
-/// Does not compile: an `owning` holds the bytes itself.
-template <path_expression path, path_expression... more, range_of_bytes R, class T, class Bytes,
-          detail::index_argument... Indices>
-    requires(sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
-void at_path(const R &, owning<T, Bytes> &, Indices...) = CBOR_DELETED("cbor: move a std::vector in");
+/// The same read from the bytes that the view `encoded` points at.
+template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+    requires(!path.selects_several_items()) && detail::holds_a_view<T> && std::ranges::view<R> &&
+            std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
+                                      const Indices... indices)
+{
+    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
+        detail::as_a_path_argument(indices)...};
+    return detail::read_at_the_path(path.view(), path.steps(),
+                                    std::span<const detail::path_argument>{arguments},
+                                    detail::bytes_of(encoded), value);
+}
 
 /// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the
 /// bytes: `cbor::structs::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as
@@ -86,31 +92,32 @@ constexpr const decode_result at_path(const R &encoded, Ts &...values)
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
 
-/// Does not compile: a view could outlive the bytes of `encoded`. A `cbor::owning` of a `std::tuple` takes
-/// the values.
+/// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
+template <path_expression first, path_expression second, path_expression... more,
+          detail::message_that_ends_or_changes R, detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+                (detail::holds_a_view<Ts> || ...)
+void at_path(R &&, Ts &...) = CBOR_DELETED("cbor: a view needs a const message or a span");
+
+/// The same read into values of which one or more then point into `encoded`, which is an object that the
+/// program declared const.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
           detail::data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
-                (detail::holds_a_view<Ts> || ...)
-void at_path(const R &, Ts &...) = CBOR_DELETED("cbor: read views into a cbor::owning<std::tuple<...>>");
-
-/// Moves `encoded` into `values` and reads there the item that each path names, one for each element of the
-/// tuple: `cbor::structs::at_path<"$.id", "$.text">(std::move(encoded), id_and_text)`. The views of the tuple
-/// point into bytes that `values` owns.
-template <path_expression first, path_expression second, path_expression... more, byte B, class A,
-          detail::data_item... Ts>
-    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items())
-constexpr const decode_result at_path(std::vector<B, A> &&encoded,
-                                      owning<std::tuple<Ts...>, std::vector<B, A>> &values)
+            (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
-    return detail::reader_of_an_owning::read(
-        std::move(encoded), values, [](std::span<const B> bytes, std::tuple<Ts...> &inside) {
-            return std::apply(
-                [bytes](Ts &...each) {
-                    return detail::read_at_several_paths<first, second, more...>(bytes, each...);
-                },
-                inside);
-        });
+    return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
+          detail::data_item... Ts>
+    requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
+            (detail::holds_a_view<Ts> || ...) && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), Ts &...values)
+{
+    return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
 }
 
 /// Calls `each` once for every item that `path` names in the first data item of `encoded`, in the order of

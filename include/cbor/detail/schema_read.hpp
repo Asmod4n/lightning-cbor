@@ -223,11 +223,18 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
     return read_schema<types_are_checked>(std::move(at), value.emplace(), encoded, report);
 }
 
-template <bool types_are_checked, byte B, class... Ts, class Report, class F>
-constexpr cursor<B> read_the_selected_alternative(std::type_identity<std::variant<Ts...>>, cursor<B> at,
-                                                  std::span<const B> encoded, Report &report,
-                                                  const F &read_alternative)
+template <bool types_are_checked, byte B, class... Ts, class Report>
+constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded,
+                                Report &report)
 {
+    const auto read_alternative = [&]<std::size_t I>(std::in_place_index_t<I>, cursor<B> item) {
+        if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>)
+            return read_schema<types_are_checked>(std::move(item), alternative_to_fill<I>(value), encoded,
+                                                  report);
+        else
+            return read_schema<types_are_checked>(std::move(item), value.template emplace<I>(), encoded,
+                                                  report);
+    };
     const std::size_t place = place_in(encoded, at);
     if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>) {
         static_assert(the_tags_of_the_alternatives_differ<Ts...>(),
@@ -267,22 +274,6 @@ constexpr cursor<B> read_the_selected_alternative(std::type_identity<std::varian
         return call_at_the_index<cursor<B>>(index, std::index_sequence_for<Ts...>{}, read_alternative,
                                             heads.rest());
     }
-}
-
-template <bool types_are_checked, byte B, class... Ts, class Report>
-constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::span<const B> encoded,
-                                Report &report)
-{
-    return read_the_selected_alternative<types_are_checked>(
-        std::type_identity<std::variant<Ts...>>{}, std::move(at), encoded, report,
-        [&]<std::size_t I>(std::in_place_index_t<I>, cursor<B> item) {
-            if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>)
-                return read_schema<types_are_checked>(std::move(item), alternative_to_fill<I>(value), encoded,
-                                                      report);
-            else
-                return read_schema<types_are_checked>(std::move(item), value.template emplace<I>(), encoded,
-                                                      report);
-        });
 }
 
 template <bool types_are_checked, byte B, schema_set T, class Report>

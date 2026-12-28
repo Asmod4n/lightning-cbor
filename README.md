@@ -47,8 +47,9 @@ CBOR_DEFINE_TYPE(sample, 40100);
 int main()
 {
     const sensor boiler{7, "boiler", {71.5, 72.25}, {"cellar", "house 3"}, "celsius"};
-    std::vector<std::byte> message;
-    cbor::structs::encode(message, boiler);
+    std::vector<std::byte> written_bytes;
+    cbor::structs::encode(written_bytes, boiler);
+    const std::vector<std::byte> message = std::move(written_bytes);
 
     sensor read{};
     const cbor::decode_result result = cbor::structs::decode(message, read);
@@ -58,12 +59,12 @@ int main()
     }
     std::println("{} {} has {} readings", read.id, read.name, read.readings.size());
 
-    // The text is read in place. The message moves in, so the text cannot outlive its bytes.
-    cbor::owning<std::string_view> building;
-    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(std::move(message), building);
+    // The view points into the message and copies nothing, so the message is const and lives longer.
+    std::string_view building;
+    const cbor::decode_result found = cbor::structs::at_path<"$.places[1]">(message, building);
     if (!found)
         return 1;
-    std::println("the sensor stands in {}", *building);
+    std::println("the sensor stands in {}", building);
 
     const sample written{7, 1766102400, 72.25};
     std::vector<std::byte> record;
@@ -129,7 +130,8 @@ when the span is too small. A write throws `std::invalid_argument` for a value t
 `std::variant` with no value or a date that is not in the calendar, and `cbor::schema` throws
 `std::length_error` for an item longer than a `std::uint32_t` counts. The doc comment of each `encode` names
 its exceptions. A use of the library that is wrong does not compile where the compiler can see it. For example,
-a `std::string_view` is read only into a `cbor::owning`, which holds the message that the view points into.
+a `std::string_view` is read only from a message that the program declared `const`, or from a view such as a
+`std::span`. The view is valid as long as the bytes live and do not change.
 
 ## Input from outside
 

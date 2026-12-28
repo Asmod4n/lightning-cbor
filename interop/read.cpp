@@ -43,9 +43,9 @@ template <class T> std::function<std::string(const std::vector<std::byte> &)> is
 std::function<std::string(const std::vector<std::byte> &)> holds_the_content_of_17_bytes(bool is_negative)
 {
     return [is_negative](const std::vector<std::byte> &bytes) {
-        cbor::owning<cbor::bignum> number;
-        auto r = cbor::structs::decode(std::vector<std::byte>{bytes}, number);
-        const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&number->value());
+        cbor::bignum number;
+        auto r = cbor::structs::decode(bytes, number);
+        const cbor::bignum_content *content = std::get_if<cbor::bignum_content>(&number.value());
         const std::size_t count_of_the_number = 17;
         const bool is_right = r && content && content->is_negative == is_negative &&
                               content->bytes.size() == count_of_the_number && content->bytes.front() == std::byte{1};
@@ -84,11 +84,7 @@ int main(int, char **argv)
         {"nil", gives(nullptr)},
         {"undefined", gives(cbor::undefined)},
         {"text", gives(std::string{"h\xc3\xa4llo"})},
-        {"text_as_view", [](const std::vector<std::byte> &bytes) {
-             cbor::owning<std::string_view> text;
-             auto r = cbor::structs::decode(std::vector<std::byte>{bytes}, text);
-             return std::string{r && r.offset == bytes.size() && *text == "h\xc3\xa4llo" ? "ok" : "FAIL"};
-         }},
+        {"text_as_view", gives(std::string_view{"h\xc3\xa4llo"})},
         {"character", gives(U'\u20ac')},
         {"bytes", gives(std::vector<std::byte>{std::byte{1}, std::byte{2}, std::byte{255}})},
         {"bytes_into_text", is_refused_as<std::string>(cbor::errc::incorrect_type)},
@@ -153,15 +149,15 @@ int main(int, char **argv)
         {"negative_mpz_class_of_300_bits", gives(mpz_class{-1 - number_of_300_bits()})},
         {"negative_bignum_of_17_bytes", holds_the_content_of_17_bytes(true)},
         {"bignum_that_fits_128_bits", [](const std::vector<std::byte> &bytes) {
-             cbor::owning<cbor::bignum> number;
-             auto r = cbor::structs::decode(std::vector<std::byte>{bytes}, number);
-             const cbor::unsigned_bignum *value = std::get_if<cbor::unsigned_bignum>(&number->value());
+             cbor::bignum number;
+             auto r = cbor::structs::decode(bytes, number);
+             const cbor::unsigned_bignum *value = std::get_if<cbor::unsigned_bignum>(&number.value());
              return std::string{r && value && *value == static_cast<unsigned_128>(1) << 64 ? "ok" : "FAIL"};
          }},
         {"basic_integer_into_a_bignum", [](const std::vector<std::byte> &bytes) {
-             cbor::owning<cbor::bignum> number;
-             auto r = cbor::structs::decode(std::vector<std::byte>{bytes}, number);
-             const cbor::negative_bignum *value = std::get_if<cbor::negative_bignum>(&number->value());
+             cbor::bignum number;
+             auto r = cbor::structs::decode(bytes, number);
+             const cbor::negative_bignum *value = std::get_if<cbor::negative_bignum>(&number.value());
              return std::string{r && value && *value == -25 ? "ok" : "FAIL"};
          }},
         {"path", [](const std::vector<std::byte> &bytes) {

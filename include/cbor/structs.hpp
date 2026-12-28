@@ -9,11 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <memory>
 #include <ranges>
 #include <span>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #if defined(WITH_GMP)
@@ -93,24 +91,31 @@ constexpr const decode_result decode(const R &encoded, T &value)
     return detail::decode_from(detail::bytes_of(encoded), value);
 }
 
-/// Does not compile: a view could outlive the bytes of `encoded`.
-template <range_of_bytes R, detail::data_item T>
+/// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
+template <detail::message_that_ends_or_changes R, detail::data_item T>
     requires detail::holds_a_view<T>
-void decode(const R &, T &) = CBOR_DELETED("cbor: read views into a cbor::owning");
+void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
-/// Moves `encoded` into `value` and reads its first data item there. The views of the value point into bytes
-/// that the value owns.
-template <byte B, class A, detail::data_item T>
-constexpr const decode_result decode(std::vector<B, A> &&encoded, owning<T, std::vector<B, A>> &value)
+/// Reads the first data item of `encoded` into `value`. A `std::string_view`, a `std::span` of bytes and a
+/// `cbor::bignum` in it get a pointer into `encoded` and a length, and no byte is copied. They are valid as
+/// long as `encoded` lives. So `encoded` is an object that the program declared const; for a buffer that the
+/// program fills again, it gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After
+/// an exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
+template <range_of_bytes R, detail::data_item T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
-    return detail::reader_of_an_owning::read(
-        std::move(encoded), value,
-        [](std::span<const B> bytes, T &inside) { return detail::decode_from(bytes, inside); });
+    return detail::decode_from(detail::bytes_of(encoded), value);
 }
 
-/// Does not compile: an `owning` holds the bytes itself.
-template <range_of_bytes R, class T, class Bytes>
-void decode(const R &, owning<T, Bytes> &) = CBOR_DELETED("cbor: move a std::vector in");
+/// Reads the first data item of the bytes that the view `encoded` points at into `value`, which then points
+/// at the same bytes.
+template <range_of_bytes R, detail::data_item T>
+    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
+{
+    return detail::decode_from(detail::bytes_of(encoded), value);
+}
 
 /// Writes `value` to the start of `destination` as one data item in the preferred serialization of RFC 8949,
 /// section 4.1: an integer, a length and a floating-point number in the shortest form that keeps the value.

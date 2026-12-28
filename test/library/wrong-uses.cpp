@@ -7,7 +7,6 @@
 #include <deque>
 #include <list>
 #include <map>
-#include <memory_resource>
 #include <optional>
 #include <set>
 #include <string>
@@ -58,7 +57,7 @@ namespace
 template <class T>
 concept structs_takes = requires(bytes &item, T &value) {
     cbor::structs::encode(item, value);
-    cbor::structs::decode(item, value);
+    cbor::structs::decode(std::as_const(item), value);
 };
 template <class T>
 concept structs_takes_a_half = requires(bytes &item, const T &value) {
@@ -132,8 +131,9 @@ static_assert(!is_a_destination<const std::array<std::byte, 9> &> &&
 static_assert(!is_a_destination<bytes> && !is_a_destination<std::string &> &&
               !is_a_destination<std::deque<std::byte> &>);
 
-// A view points into the message, so each way of reading fills a value with a view only inside of a
-// cbor::owning, and only from a message that moves in.
+// A view points into the bytes. So where the value holds one, no way of reading takes bytes that end with the
+// call, and none that fills a value takes bytes that the program can still change. A std::span is the way for
+// such bytes. A walk takes them, because its view is valid during the call of the function only.
 template <class V, class Bytes>
 concept structs_reads =
     requires(Bytes &&item, V &value) { cbor::structs::decode(std::forward<Bytes>(item), value); };
@@ -180,77 +180,28 @@ constexpr int ways_of_schema = schema_reads<V, Bytes> + schema_reads_unverified<
 template <class Bytes>
 constexpr int walks = a_walk_reads<std::string_view, Bytes> + fields_read<std::string_view, Bytes> +
                       a_walk_of_schema_reads<std::string_view, Bytes>;
-template <class V, class Bytes>
-concept several_paths_fill_an_owning = requires(Bytes &&item, cbor::owning<std::tuple<bool, V>> &both) {
-    cbor::structs::at_path<"$.id", "$.text">(std::forward<Bytes>(item), both);
-};
-template <class V, class Bytes>
-concept schema_fills_an_owning = requires(Bytes &&item, cbor::owning<with<V>> &value) {
-    cbor::schema::decode(std::forward<Bytes>(item), value);
-};
-template <class V, class Bytes>
-concept schema_fills_an_owning_unverified = requires(Bytes &&item, cbor::owning<with<V>> &value) {
-    cbor::schema::unverified_decode(std::forward<Bytes>(item), value);
-};
-template <class V, class Bytes>
-concept a_path_of_schema_fills_an_owning = requires(Bytes &&item, cbor::owning<V> &value) {
-    cbor::schema::at_path<"$.member", with<V>>(std::forward<Bytes>(item), value);
-};
-template <class V, class Bytes>
-concept an_unverified_path_fills_an_owning = requires(Bytes &&item, cbor::owning<V> &value) {
-    cbor::schema::unverified_at_path<"$.member", with<V>>(std::forward<Bytes>(item), value);
-};
-template <class V, class Bytes>
-constexpr int ways_of_structs_into_an_owning =
-    structs_reads<cbor::owning<V>, Bytes> + a_path_reads<cbor::owning<V>, Bytes> +
-    several_paths_fill_an_owning<V, Bytes>;
-template <class V, class Bytes>
-constexpr int ways_of_schema_into_an_owning =
-    schema_fills_an_owning<V, Bytes> + schema_fills_an_owning_unverified<V, Bytes> +
-    a_path_of_schema_fills_an_owning<V, Bytes> + an_unverified_path_fills_an_owning<V, Bytes>;
-template <class V, class Bytes>
-constexpr int ways_of_structs_with_and_without_an_owning =
-    ways_of_structs<V, Bytes> + ways_of_structs_into_an_owning<V, Bytes>;
-template <class V, class Bytes>
-constexpr int ways_of_schema_with_and_without_an_owning =
-    ways_of_schema<V, Bytes> + ways_of_schema_into_an_owning<V, Bytes>;
-template <class V> constexpr bool structs_reads_it_only_into_an_owning()
+template <class V> constexpr bool only_from_bytes_that_live_on()
 {
-    return ways_of_structs_into_an_owning<V, bytes> == 3 && ways_of_structs<V, bytes> == 0 &&
-           ways_of_structs_with_and_without_an_owning<V, const bytes &> == 0 &&
-           ways_of_structs_with_and_without_an_owning<V, bytes &> == 0 &&
-           ways_of_structs_with_and_without_an_owning<V, const bytes> == 0 &&
-           ways_of_structs_with_and_without_an_owning<V, std::span<const std::byte>> == 0 &&
-           ways_of_structs_with_and_without_an_owning<V, std::vector<char>> == 0;
-}
-template <class V> constexpr bool schema_reads_it_only_into_an_owning()
-{
-    return ways_of_schema_into_an_owning<V, bytes> == 4 && ways_of_schema<V, bytes> == 0 &&
-           ways_of_schema_with_and_without_an_owning<V, const bytes &> == 0 &&
-           ways_of_schema_with_and_without_an_owning<V, bytes &> == 0 &&
-           ways_of_schema_with_and_without_an_owning<V, const bytes> == 0 &&
-           ways_of_schema_with_and_without_an_owning<V, std::span<const std::byte>> == 0 &&
-           ways_of_schema_with_and_without_an_owning<V, std::vector<char>> == 0;
-}
-template <class V> constexpr bool is_read_only_into_an_owning()
-{
-    return structs_reads_it_only_into_an_owning<V>() && schema_reads_it_only_into_an_owning<V>();
+    return ways_of_structs<V, const bytes &> == 3 && ways_of_schema<V, const bytes &> == 4 &&
+           ways_of_structs<V, bytes &> == 0 && ways_of_schema<V, bytes &> == 0 &&
+           ways_of_structs<V, bytes> == 0 && ways_of_schema<V, bytes> == 0 &&
+           ways_of_structs<V, const bytes> == 0 && ways_of_schema<V, const bytes> == 0 &&
+           ways_of_structs<V, std::span<const std::byte>> == 3 &&
+           ways_of_schema<V, std::span<const std::byte>> == 4 &&
+           ways_of_structs<V, std::span<std::byte> &> == 3 && ways_of_schema<V, std::span<std::byte> &> == 4;
 }
 static_assert(ways_of_structs<std::string, bytes> == 3 && ways_of_schema<std::string, bytes> == 4);
-static_assert(ways_of_structs_into_an_owning<std::string, bytes> == 3 &&
-              ways_of_schema_into_an_owning<std::string, bytes> == 4);
-// A struct of a fixed size holds no view, and code for any type reads it into an owning too.
-static_assert(ways_of_schema_into_an_owning<std::uint32_t, bytes> == 4);
-static_assert(is_read_only_into_an_owning<std::string_view>() &&
-              is_read_only_into_an_owning<std::span<const std::byte>>());
-static_assert(is_read_only_into_an_owning<named>() && is_read_only_into_an_owning<std::vector<named>>());
-static_assert(is_read_only_into_an_owning<std::optional<std::string_view>>());
-static_assert(is_read_only_into_an_owning<std::variant<std::uint8_t, std::string_view>>());
-static_assert(is_read_only_into_an_owning<std::pair<bool, std::string_view>>());
-static_assert(is_read_only_into_an_owning<std::array<std::string_view, 2>>());
-static_assert(is_read_only_into_an_owning<std::map<std::uint8_t, std::string_view>>());
-static_assert(is_read_only_into_an_owning<std::set<std::string_view>>());
-static_assert(is_read_only_into_an_owning<std::vector<std::tuple<bool, std::string_view>>>());
+static_assert(ways_of_structs<std::string, bytes &> == 3 && ways_of_schema<std::string, bytes &> == 4);
+static_assert(only_from_bytes_that_live_on<std::string_view>() &&
+              only_from_bytes_that_live_on<std::span<const std::byte>>());
+static_assert(only_from_bytes_that_live_on<named>() && only_from_bytes_that_live_on<std::vector<named>>());
+static_assert(only_from_bytes_that_live_on<std::optional<std::string_view>>());
+static_assert(only_from_bytes_that_live_on<std::variant<std::uint8_t, std::string_view>>());
+static_assert(only_from_bytes_that_live_on<std::pair<bool, std::string_view>>());
+static_assert(only_from_bytes_that_live_on<std::array<std::string_view, 2>>());
+static_assert(only_from_bytes_that_live_on<std::map<std::uint8_t, std::string_view>>());
+static_assert(only_from_bytes_that_live_on<std::vector<std::tuple<bool, std::string_view>>>());
+static_assert(only_from_bytes_that_live_on<std::set<std::string_view>>());
 // cbor::schema takes each type with the interface of a set, and its keys can be views too.
 template <class Key> struct set_of_the_program {
     using key_type = Key;
@@ -262,66 +213,47 @@ template <class Key> struct set_of_the_program {
     auto begin() const { return keys.begin(); }
     auto end() const { return keys.end(); }
 };
-static_assert(schema_reads_it_only_into_an_owning<set_of_the_program<std::string_view>>());
-static_assert(ways_of_schema<set_of_the_program<std::string>, const bytes &> == 4);
-// A walk gives each view to a function, and the view is valid during the call only.
+static_assert(ways_of_schema<set_of_the_program<std::string_view>, const bytes &> == 4);
+static_assert(ways_of_schema<set_of_the_program<std::string_view>, bytes &> == 0);
+static_assert(ways_of_schema<set_of_the_program<std::string_view>, bytes> == 0);
+// Every form of a message that the program can hold, as an object that is const, that changes and that ends.
+template <class Message> constexpr bool is_read_only_as_const()
+{
+    using view = std::string_view;
+    return ways_of_structs<view, const Message &> == 3 && ways_of_schema<view, const Message &> == 4 &&
+           ways_of_structs<view, Message &> == 0 && ways_of_schema<view, Message &> == 0 &&
+           ways_of_structs<view, Message> == 0 && ways_of_schema<view, Message> == 0;
+}
+static_assert(is_read_only_as_const<std::array<std::byte, 9>>() && is_read_only_as_const<std::byte[9]>());
+static_assert(is_read_only_as_const<std::string>() && is_read_only_as_const<std::vector<char>>());
+static_assert(ways_of_structs<std::string_view, std::string_view> == 3 &&
+              ways_of_schema<std::string_view, std::string_view &> == 4);
+static_assert(walks<bytes &> == 3);
 static_assert(walks<const bytes &> == 3 && walks<bytes> == 0 && walks<const bytes> == 0);
-// A cbor::schema::view points into the message too. What it gives points to the view, so a view that is a
-// temporary gives nothing, and a view has no copy. No struct holds one, and it is not written.
-template <class Value, class Bytes>
-concept schema_binds = requires(Bytes &&item, Value &value) {
-    cbor::schema::decode(std::forward<Bytes>(item), value);
-} || requires(Bytes &&item, Value &value) {
-    cbor::schema::unverified_decode(std::forward<Bytes>(item), value);
-};
-using view_of_a_text = cbor::schema::view<with<std::string>>;
-static_assert(schema_binds<cbor::owning<view_of_a_text>, bytes>);
-static_assert(!schema_binds<cbor::owning<view_of_a_text>, const bytes &> &&
-              !schema_binds<cbor::owning<view_of_a_text>, const bytes> &&
-              !schema_binds<cbor::owning<view_of_a_text>, std::span<const std::byte>>);
-static_assert(!schema_binds<view_of_a_text, const bytes &> && !schema_binds<view_of_a_text, bytes> &&
-              !schema_binds<view_of_a_text, std::span<const std::byte>>);
-template <class View>
-concept gives_a_member =
-    requires(View &&value) { std::forward<View>(value).template get<&with<std::string>::member>(); };
-static_assert(gives_a_member<cbor::schema::view<with<std::string>> &>);
-static_assert(!gives_a_member<cbor::schema::view<with<std::string>>>);
-static_assert(!std::copyable<cbor::schema::view<with<std::string>>> &&
-              !std::movable<cbor::schema::view<with<std::string>>>);
-static_assert(!schema_takes_a_half<cbor::schema::view<with<std::string>>>);
 #if defined(__SIZEOF_INT128__)
-static_assert(structs_reads_it_only_into_an_owning<cbor::bignum>());
+static_assert(ways_of_structs<cbor::bignum, const bytes &> == 3 && ways_of_structs<cbor::bignum, bytes> == 0);
 #endif
 
 // Only the object that a call fills or changes is an argument without const. So a const destination does not
-// compile, and a const message is read.
+// compile, and a const message is read, also where the value points into it.
 static_assert(ways_of_structs<const std::string, const bytes &> == 0 &&
               ways_of_schema<const std::string, const bytes &> == 0);
 static_assert(!is_a_destination<const bytes &>);
 // A result says what happened, so nothing writes to it.
 static_assert(std::is_const_v<decltype(cbor::structs::decode(std::declval<const bytes &>(),
-                                                             std::declval<std::string &>()))>);
-static_assert(std::is_const_v<decltype(cbor::structs::decode(
-                  std::declval<bytes>(), std::declval<cbor::owning<std::string_view> &>()))>);
+                                                             std::declval<std::string_view &>()))>);
 static_assert(std::is_const_v<decltype(cbor::structs::encode(std::declval<bytes &>(),
                                                              std::declval<const std::uint32_t &>()))>);
 
-// A result and an object that owns its bytes are asked while they have a name.
-template <class T>
-concept is_asked = requires(T &&object) { *std::forward<T>(object); };
+// A result is asked while it has a name.
 template <class T>
 concept is_tested = requires(T &&result) { !std::forward<T>(result); };
 template <class T>
 concept gives_its_value = requires(T &&object) { std::forward<T>(object).value(); };
-using owning_a_text = cbor::owning<std::string_view, std::vector<char>>;
-static_assert(is_asked<const owning_a_text &> && !is_asked<owning_a_text>);
 static_assert(is_tested<cbor::decode_result &> && !is_tested<cbor::decode_result>);
 #if defined(__SIZEOF_INT128__)
 static_assert(gives_its_value<const cbor::bignum &> && !gives_its_value<cbor::bignum>);
 #endif
-// A move between two memory resources copies the bytes, and the view would point into the other object.
-static_assert(std::is_move_assignable_v<cbor::owning<std::string_view, bytes>>);
-static_assert(!std::is_move_assignable_v<cbor::owning<std::string_view, std::pmr::vector<std::byte>>>);
 
 // A path is a query of RFC 9535 with names, indices, one wildcard or one slice in each bracket, and `{}`.
 template <std::size_t N> struct text {

@@ -85,36 +85,10 @@ template <class T> void read_and_write_again(const std::vector<std::byte> &input
 
 void read_the_views(const std::vector<std::byte> &input)
 {
-    cbor::owning<viewed> value;
-    std::ignore = cbor::schema::decode(std::vector<std::byte>{input}, value);
-    cbor::owning<viewed> trusted;
-    std::ignore = cbor::schema::unverified_decode(std::vector<std::byte>{input}, trusted);
-}
-
-// The unverified read of a view trusts nothing but its own compare of each length, so every member is read. A
-// message that decode accepts gives no error in a read.
-void read_each_member_in_place(const std::vector<std::byte> &input)
-{
-    const auto read_all = [](cbor::schema::view<car> &value) {
-        std::size_t sum = value.get<&car::make>().size() + value.get<&car::seats>();
-        for (const wheel &one : value.get<&car::wheels>())
-            sum += one.diameter;
-        for (const std::uint32_t one : value.get<&car::parts>())
-            sum += one;
-        for (const std::string_view one : value.get<&car::notes>())
-            sum += one.empty() ? 0 : static_cast<unsigned char>(one.back());
-        sum += value.get<&car::owner>().value_or("").size() + value.get<&car::spare>().index();
-        for (const std::int16_t one : value.get<&car::marks>())
-            sum += one < 0 ? 1U : 0U;
-        return sum + std::get<1>(value.get<&car::label>()).size();
-    };
-    cbor::owning<cbor::schema::view<car>> value;
-    const cbor::decode_result r = cbor::schema::decode(std::vector<std::byte>{input}, value);
-    std::ignore = read_all(*value);
-    if (r && !*value)
-        std::abort();
-    std::ignore = cbor::schema::unverified_decode(std::vector<std::byte>{input}, value);
-    std::ignore = read_all(*value);
+    viewed value{};
+    std::ignore = cbor::schema::decode(input, value);
+    viewed trusted{};
+    std::ignore = cbor::schema::unverified_decode(input, trusted);
 }
 
 void read_at_paths(const std::vector<std::byte> &input)
@@ -161,7 +135,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     read_and_write_again<car>(input);
     read_and_write_again<wheel>(input);
     read_the_views(input);
-    read_each_member_in_place(input);
     read_at_paths(input);
     replace_at_paths(input);
     return 0;

@@ -1,8 +1,8 @@
 // The input of a decoder comes from outside. This target gives libFuzzer every public read of cbor::structs:
 // decode into a struct of most of the types that the library reads, decode into each of these types alone, a
-// query at one path, at several paths and over a wildcard, and doc_end. Each read gets the input in a buffer of
-// its exact size, so that AddressSanitizer sees a read past its end. A read that succeeds is written again, and
-// the written bytes must be read again, because every item that the library reads it also writes.
+// query at one path, at several paths and over a wildcard, and doc_end. Each read gets the input in a buffer
+// of its exact size, so that AddressSanitizer sees a read past its end. A read that succeeds is written
+// again, and the written bytes must be read again, because every item that the library reads it also writes.
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/path.hpp>
@@ -68,7 +68,7 @@ struct viewed {
     std::span<const std::byte> bytes;
 };
 
-}
+} // namespace
 CBOR_DEFINE_TYPE(colour, 40001);
 CBOR_DEFINE_TYPE(inner, 40002);
 CBOR_DEFINE_TYPE(message, 40003);
@@ -101,14 +101,12 @@ template <class... Ts> void read_each(const std::vector<std::byte> &input)
 
 void read_what_is_not_written(const std::vector<std::byte> &input)
 {
-    cbor::owning<cbor::bignum> big;
-    std::ignore = cbor::structs::decode(std::vector<std::byte>{input}, big);
+    viewed value{};
+    std::ignore = cbor::structs::decode(input, value);
+    cbor::bignum big;
+    std::ignore = cbor::structs::decode(input, big);
     std::unordered_map<std::string, std::string> hashed;
     std::ignore = cbor::structs::decode(input, hashed);
-    cbor::owning<viewed> owned;
-    std::ignore = cbor::structs::decode(std::vector<std::byte>{input}, owned);
-    if (std::move(owned).base() != input)
-        std::abort();
 }
 
 void read_at_paths(const std::vector<std::byte> &input)
@@ -119,19 +117,21 @@ void read_at_paths(const std::vector<std::byte> &input)
     std::ignore = cbor::structs::at_path<"$.items[2].number">(input, number);
     std::ignore = cbor::structs::at_path<"$.items[-1].number">(input, number);
     std::ignore = cbor::structs::at_path<"$.items[{}].number">(input, number, std::int64_t{-3});
-    cbor::owning<std::tuple<std::uint64_t, std::string_view>> id_and_name;
-    std::ignore = cbor::structs::at_path<"$.id", "$.name">(std::vector<std::byte>{input}, id_and_name);
+    std::uint64_t id = 0;
+    std::string_view text;
+    std::ignore = cbor::structs::at_path<"$.id", "$.name">(input, id, text);
     std::size_t count = 0;
     std::ignore = cbor::structs::at_path<"$.numbers[*]">(input, [&](std::uint16_t) { ++count; });
     std::ignore = cbor::structs::at_path<"$.items[1:5:2]">(input, [&](const inner &) { ++count; });
     std::ignore = cbor::structs::at_path<"$.items[*]", "$.text">(input, [&](std::string_view) { ++count; });
 }
 
-}
+} // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
-// libFuzzer gives a pointer and a size, as a C interface does. This is the one place where they become a span.
+// libFuzzer gives a pointer and a size, as a C interface does. This is the one place where they become a
+// span.
 #pragma clang unsafe_buffer_usage begin
     const std::span<const std::uint8_t> given{data, size};
 #pragma clang unsafe_buffer_usage end
