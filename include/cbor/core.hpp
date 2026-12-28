@@ -1061,7 +1061,7 @@ inline constexpr const char *variant_holds_no_value = "cbor: a std::variant hold
 inline constexpr const char *message_is_too_large =
     "cbor: the message holds more bytes than a std::uint32_t counts";
 inline constexpr const char *view_has_no_such_element =
-    "cbor: a view into a message has no element at the index, or the message is broken there";
+    "cbor: a view into a message has no element at the index";
 
 #if defined(__cpp_lib_saturation_arithmetic) && __cpp_lib_saturation_arithmetic >= 202603L
 using std::saturating_add;
