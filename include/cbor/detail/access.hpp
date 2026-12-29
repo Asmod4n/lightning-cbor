@@ -52,9 +52,9 @@ template <std::size_t Size, std::ranges::viewable_range R> constexpr auto chunk(
 template <std::size_t Size, class R, class B, class F>
 constexpr bool every_element_passes_with_its_bytes(R &&elements, std::span<B> bytes, F passes)
 {
+    if (std::ranges::size(elements) > bytes.size() / Size) [[unlikely]]
+        return false;
     for (auto &element : elements) {
-        if (bytes.size() < Size) [[unlikely]]
-            return false;
         if (!passes(element, bytes.template first<Size>())) [[unlikely]]
             return false;
         bytes = bytes.subspan(Size);
