@@ -526,8 +526,4 @@ BENCHMARK(structs_every_member);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

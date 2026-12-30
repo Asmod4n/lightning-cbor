@@ -119,8 +119,4 @@ BENCHMARK(export_with_gmp)->Name("mpz_export")->Arg(17)->Arg(1000);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

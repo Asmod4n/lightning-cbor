@@ -107,8 +107,4 @@ BENCHMARK(maps_decode_std_flat_map);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

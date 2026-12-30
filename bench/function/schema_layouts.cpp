@@ -1002,8 +1002,4 @@ BENCHMARK(layout_raw_sum_of_a_column);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

@@ -671,8 +671,4 @@ BENCHMARK(flatbuffers_struct);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

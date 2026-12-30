@@ -123,8 +123,4 @@ BENCHMARK(encode);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

@@ -237,8 +237,4 @@ BENCHMARK(decode<cose_sign1>)->Name("cose_sign1_item_by_item_decode")->Arg(100)-
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

@@ -80,8 +80,4 @@ BENCHMARK(encode<reading, 60>)->Name("structs_encode_readings");
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

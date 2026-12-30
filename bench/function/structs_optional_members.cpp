@@ -5,6 +5,7 @@
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -47,7 +48,7 @@ std::size_t count_of_messages_in_the_cold_bytes(std::size_t size_of_a_message)
     char const *const given = std::getenv("COLD_BYTES");
     if (given == nullptr)
         throw std::logic_error("bench: COLD_BYTES is not set");
-    return static_cast<std::size_t>(std::stoull(std::string{given})) / size_of_a_message;
+    return std::max<std::size_t>(1, static_cast<std::size_t>(std::stoull(std::string{given})) / size_of_a_message);
 }
 
 void decode(benchmark::State &state)
@@ -87,10 +88,6 @@ void encode(benchmark::State &state)
 BENCHMARK(decode)->Name("structs_decode_records_with_optional_members");
 BENCHMARK(encode)->Name("structs_encode_records_with_optional_members");
 
-}
-
-namespace
-{
 }
 
 BENCHMARK_MAIN();

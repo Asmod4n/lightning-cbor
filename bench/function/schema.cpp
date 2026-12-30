@@ -190,8 +190,4 @@ BENCHMARK(structs_decode);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

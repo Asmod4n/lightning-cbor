@@ -379,8 +379,4 @@ BENCHMARK(doc_end<schema_sensor>)->Name("schema_sensor_doc_end");
 
 } // namespace
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

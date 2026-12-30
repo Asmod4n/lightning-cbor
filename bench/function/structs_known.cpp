@@ -64,8 +64,4 @@ BENCHMARK(copy_of_the_encoded)->Name("structs_copy_of_the_encoded");
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

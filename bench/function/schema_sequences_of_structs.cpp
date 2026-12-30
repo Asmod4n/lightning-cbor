@@ -246,8 +246,4 @@ BENCHMARK(encode<of_every_kind>)->Name("encode_structs_of_every_kind")->Arg(1)->
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

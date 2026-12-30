@@ -234,8 +234,4 @@ BENCHMARK(in_order_last_text);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

@@ -134,8 +134,4 @@ BENCHMARK(encode<texts>)->Name("encode_texts");
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

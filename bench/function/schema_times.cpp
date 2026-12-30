@@ -94,8 +94,4 @@ BENCHMARK(encode)->Name("schema_encode_times");
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

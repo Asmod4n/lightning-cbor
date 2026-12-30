@@ -190,8 +190,4 @@ BENCHMARK(every_tweet_by_a_wildcard);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

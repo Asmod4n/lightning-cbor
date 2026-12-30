@@ -483,8 +483,4 @@ BENCHMARK(read_last_member_by_argument);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

@@ -288,8 +288,4 @@ BENCHMARK(structs_decode_tagged_records_view);
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();

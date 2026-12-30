@@ -68,8 +68,4 @@ BENCHMARK(encode)->Name("structs_encode_extended_times");
 
 }
 
-namespace
-{
-}
-
 BENCHMARK_MAIN();
