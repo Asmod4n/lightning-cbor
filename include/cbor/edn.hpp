@@ -26,7 +26,14 @@ namespace detail::edn
 {
 
 decode_result append_the_first_data_item(std::string &text, std::span<const std::byte> encoded);
-decode_result append_the_items_of_the_text(std::vector<std::byte> &message, std::string_view text);
+
+template <class B>
+concept byte_of_a_message = std::same_as<B, std::byte> || std::same_as<B, char>;
+
+template <byte_of_a_message B>
+decode_result append_the_items_of_the_text(std::vector<B> &message, std::string_view text);
+extern template decode_result append_the_items_of_the_text(std::vector<std::byte> &, std::string_view);
+extern template decode_result append_the_items_of_the_text(std::vector<char> &, std::string_view);
 
 enum class separator_of_the_items : std::uint8_t { is_complete, is_a_blank, is_missing };
 
@@ -34,8 +41,13 @@ struct end_of_the_items {
     decode_result result;
     separator_of_the_items before_the_next;
 };
-end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &message, std::string_view text,
+template <byte_of_a_message B>
+end_of_the_items append_the_items_up_to_a_fault(std::vector<B> &message, std::string_view text,
                                                 separator_of_the_items before);
+extern template end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &, std::string_view,
+                                                                separator_of_the_items);
+extern template end_of_the_items append_the_items_up_to_a_fault(std::vector<char> &, std::string_view,
+                                                                separator_of_the_items);
 
 enum class token_of_the_stream : std::uint8_t {
     none,
@@ -108,8 +120,10 @@ template <class R> constexpr std::string_view characters_of(const R &block) noex
 /// after an exception. A text that ends where more must follow is `errc::unexpected_end`, and one that ends
 /// inside a word is `errc::not_valid_edn`. A number that is too large, or too close to zero for a `double`,
 /// is `errc::result_out_of_range`, and more than 128 arrays, maps, tags and `<<` inside each other are
-/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `text` lies in `message`.
-inline const decode_result parse_edn(std::vector<std::byte> &message, std::string_view text)
+/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `text` lies in `message`. `message` is a
+/// `std::vector` of `std::byte` or of `char`.
+template <detail::edn::byte_of_a_message B>
+const decode_result parse_edn(std::vector<B> &message, std::string_view text)
 {
     return detail::edn::append_the_items_of_the_text(message, text);
 }
@@ -133,23 +147,25 @@ class edn_stream_parser
     /// offset is the place of the fault, counted from the start of the stream, and each later call gives the
     /// same error. A fault inside of an item shows when the item has its last bracket. After a success, the
     /// offset is the count of characters that were read, without those of the item that is still open.
-    template <class R>
+    template <detail::edn::byte_of_a_message B, class R>
         requires detail::edn::block_of_a_stream<R>
-    const decode_result write(std::vector<std::byte> &message, R &&block)
+    const decode_result write(std::vector<B> &message, R &&block)
     {
         return write_characters(message, detail::edn::characters_of(std::as_const(block)));
     }
 
     /// Says that the stream has ended, and appends the last item. An item that is still open is
     /// `errc::unexpected_end`. The parser is then ready for the next stream.
-    const decode_result finish(std::vector<std::byte> &message);
+    template <detail::edn::byte_of_a_message B> const decode_result finish(std::vector<B> &message);
 
     /// Drops the open item and the error. The parser is then ready for the next stream.
     void reset() noexcept;
 
   private:
-    decode_result write_characters(std::vector<std::byte> &message, std::string_view block);
-    decode_result read(std::vector<std::byte> &message, std::string_view text);
+    template <detail::edn::byte_of_a_message B>
+    decode_result write_characters(std::vector<B> &message, std::string_view block);
+    template <detail::edn::byte_of_a_message B>
+    decode_result read(std::vector<B> &message, std::string_view text);
 
     std::pmr::string characters;
     detail::edn::place_in_the_notation place;
@@ -157,6 +173,10 @@ class edn_stream_parser
     std::size_t offset = 0;
     errc error{};
 };
+extern template decode_result edn_stream_parser::write_characters(std::vector<std::byte> &, std::string_view);
+extern template decode_result edn_stream_parser::write_characters(std::vector<char> &, std::string_view);
+extern template const decode_result edn_stream_parser::finish(std::vector<std::byte> &);
+extern template const decode_result edn_stream_parser::finish(std::vector<char> &);
 
 /// Appends the first data item of `encoded` to `text` in the diagnostic notation of CBOR (EDN), and reads no
 /// byte after the item. After a success, the offset is the count of bytes that the item took. After an error,

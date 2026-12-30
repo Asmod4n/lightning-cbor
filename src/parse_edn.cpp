@@ -396,10 +396,10 @@ constexpr std::optional<container_of_the_text> container_of_the_prefix(std::stri
     return std::nullopt;
 }
 
-class reader_of_the_notation
+template <byte_of_a_message B> class reader_of_the_notation
 {
   public:
-    reader_of_the_notation(std::vector<std::byte> &destination, std::string_view notation,
+    reader_of_the_notation(std::vector<B> &destination, std::string_view notation,
                            separator_of_the_items before) noexcept
         : message{destination}, text{notation}, whole_text{notation}, before_the_next{before},
           size_behind_the_whole_items{destination.size()}
@@ -505,28 +505,35 @@ class reader_of_the_notation
         return text.remaining().starts_with(token_that_closes(innermost().kind));
     }
 
-    void append(std::string_view characters)
+    template <byte From> void append(std::span<const From> bytes)
     {
-        message.append_range(std::as_bytes(std::span<const char>{characters}));
+        growing_sink<B, std::allocator<B>>{message}.put(bytes);
     }
-    void append(const shortest_head &head) { message.append_range(head.used()); }
+    void append(std::string_view characters) { append(std::span<const char>{characters}); }
+    void append(const shortest_head &head) { append(std::span<const std::byte>{head.used()}); }
     std::size_t reserve_the_initial_byte()
     {
         const std::size_t place = message.size();
-        message.push_back(std::byte{});
+        message.push_back(B{});
         return place;
+    }
+    std::span<std::byte> bytes_from(std::size_t place) noexcept
+    {
+        return std::as_writable_bytes(std::span{message}.subspan(place));
     }
     std::span<std::byte> content_behind(std::size_t place) noexcept
     {
-        return std::span{message}.subspan(place).subspan(rfc8949::size_of_initial_byte);
+        return bytes_from(place).subspan(rfc8949::size_of_initial_byte);
     }
     void put_the_head_at(std::size_t place, major_type major, std::uint64_t argument)
     {
         const shortest_head head = head_in_shortest_form(major, argument);
-        std::span{message}.subspan(place).front() = head.used().front();
+        bytes_from(place).front() = head.used().front();
         const auto behind_the_initial_byte =
             std::ranges::next(message.begin(), static_cast<std::ptrdiff_t>(place + 1));
-        message.insert_range(behind_the_initial_byte, head.used().subspan(rfc8949::size_of_initial_byte));
+        const std::span<const std::byte> argument_of_the_head =
+            std::span<const std::byte>{head.used()}.subspan(rfc8949::size_of_initial_byte);
+        message.insert_range(behind_the_initial_byte, view_as<B>(argument_of_the_head));
     }
     void put_the_head_of_the_string_at(std::size_t place, major_type major)
     {
@@ -705,7 +712,7 @@ class reader_of_the_notation
                 return fails_at(text_at_its_start, errc::not_valid_edn);
             const unsigned information = unsigned{rfc8949::least_information_with_following_bytes} +
                                          static_cast<unsigned>(std::countr_zero(size));
-            std::span{message}.subspan(place).front() =
+            bytes_from(place).front() =
                 static_cast<std::byte>(initial_byte_of(major_type::simple_or_float, information));
             return true;
         }
@@ -777,7 +784,7 @@ class reader_of_the_notation
                                   static_cast<std::size_t>(std::ranges::distance(zeros_at_the_end)));
         }
         append(head_in_shortest_form(major_type::byte_string, octets.size()));
-        message.append_range(octets);
+        append(octets);
         return true;
     }
 
@@ -1015,7 +1022,7 @@ class reader_of_the_notation
             return false;
         if (is_negative)
             mpz_neg(number.get_mpz_t(), number.get_mpz_t());
-        growing_sink<std::byte, std::allocator<std::byte>> sink{message};
+        growing_sink<B, std::allocator<B>> sink{message};
         detail::append(sink, number);
         return true;
     }
@@ -1031,7 +1038,7 @@ class reader_of_the_notation
                 return false;
             magnitude = magnitude * base_of_the_digits + value;
         }
-        growing_sink<std::byte, std::allocator<std::byte>> sink{message};
+        growing_sink<B, std::allocator<B>> sink{message};
         append_the_number_and_its_sign(sink, is_negative ? magnitude - 1 : magnitude, is_negative);
         return true;
     }
@@ -1077,7 +1084,8 @@ class reader_of_the_notation
              *character >= first_printable_character && *character <= last_printable_character);
         if (is_refused) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
-        message.append_range(octets_of(*character).used());
+        const octets_of_a_character octets = octets_of(*character);
+        growing_sink<B, std::allocator<B>>{message}.put(octets.used());
         return true;
     }
 
@@ -1107,7 +1115,7 @@ class reader_of_the_notation
         const std::size_t place = message.size();
         for (const auto part : content | std::views::split('\r'))
             append(std::string_view{part});
-        const std::span<std::byte> written = std::span{message}.subspan(place);
+        const std::span<std::byte> written = bytes_from(place);
         if (written.empty())
             return;
         const bool starts_with_a_newline = to_uint8(written.front()) == '\n';
@@ -1149,7 +1157,7 @@ class reader_of_the_notation
                (is_at_the_end_of_the_innermost() || text.remaining().size() != size_before);
     }
 
-    std::vector<std::byte> &message;
+    std::vector<B> &message;
     characters_of_the_notation text;
     std::string_view whole_text;
     separator_of_the_items before_the_next;
@@ -1159,11 +1167,12 @@ class reader_of_the_notation
     std::array<open_container_of_the_text, greatest_count_of_open_containers> containers{};
 };
 
-decode_result append_the_items_of_the_text(std::vector<std::byte> &message, std::string_view text)
+template <byte_of_a_message B>
+decode_result append_the_items_of_the_text(std::vector<B> &message, std::string_view text)
 {
-    if (the_two_overlap(text, view_as<char>(std::span<const std::byte>{message}))) [[unlikely]]
+    if (the_two_overlap(text, view_as<char>(std::span<const B>{message}))) [[unlikely]]
         throw_invalid_argument("cbor: parse_edn does not read a text that stands in its own message");
-    size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
+    size_that_comes_back_after_a_throw<std::vector<B>> guard{message};
     reader_of_the_notation reader{message, text, separator_of_the_items::is_complete};
     if (!reader.reads_the_sequence()) [[unlikely]]
         return {reader.offset(), reader.error()};
@@ -1171,15 +1180,23 @@ decode_result append_the_items_of_the_text(std::vector<std::byte> &message, std:
     return {text.size(), errc{}};
 }
 
-end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &message, std::string_view text,
+template <byte_of_a_message B>
+end_of_the_items append_the_items_up_to_a_fault(std::vector<B> &message, std::string_view text,
                                                 separator_of_the_items before)
 {
-    size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
+    size_that_comes_back_after_a_throw<std::vector<B>> guard{message};
     reader_of_the_notation reader{message, text, before};
     const errc error = reader.reads_the_sequence() ? errc{} : reader.error();
     guard.size = reader.size_of_the_message_behind_the_whole_items();
     return {{reader.offset(), error}, reader.separator_before_the_next()};
 }
+
+template decode_result append_the_items_of_the_text(std::vector<std::byte> &, std::string_view);
+template decode_result append_the_items_of_the_text(std::vector<char> &, std::string_view);
+template end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &, std::string_view,
+                                                         separator_of_the_items);
+template end_of_the_items append_the_items_up_to_a_fault(std::vector<char> &, std::string_view,
+                                                         separator_of_the_items);
 
 } // namespace detail::edn
 

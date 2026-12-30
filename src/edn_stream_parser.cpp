@@ -144,7 +144,8 @@ constexpr place_in_the_notation behind(place_in_the_notation place, char c) noex
 
 } // namespace detail::edn
 
-decode_result edn_stream_parser::write_characters(std::vector<std::byte> &message, std::string_view block)
+template <detail::edn::byte_of_a_message B>
+decode_result edn_stream_parser::write_characters(std::vector<B> &message, std::string_view block)
 {
     using detail::edn::token_of_the_stream;
     if (error != errc{}) [[unlikely]]
@@ -174,7 +175,8 @@ decode_result edn_stream_parser::write_characters(std::vector<std::byte> &messag
     return result;
 }
 
-const decode_result edn_stream_parser::finish(std::vector<std::byte> &message)
+template <detail::edn::byte_of_a_message B>
+const decode_result edn_stream_parser::finish(std::vector<B> &message)
 {
     const decode_result result =
         error != errc{} ? decode_result{offset, error} : read(message, std::string_view{characters});
@@ -191,7 +193,8 @@ void edn_stream_parser::reset() noexcept
     error = {};
 }
 
-decode_result edn_stream_parser::read(std::vector<std::byte> &message, std::string_view text)
+template <detail::edn::byte_of_a_message B>
+decode_result edn_stream_parser::read(std::vector<B> &message, std::string_view text)
 {
     if (text.empty())
         return {offset, errc{}};
@@ -202,5 +205,10 @@ decode_result edn_stream_parser::read(std::vector<std::byte> &message, std::stri
     error = end.result.ec;
     return {offset, error};
 }
+
+template decode_result edn_stream_parser::write_characters(std::vector<std::byte> &, std::string_view);
+template decode_result edn_stream_parser::write_characters(std::vector<char> &, std::string_view);
+template const decode_result edn_stream_parser::finish(std::vector<std::byte> &);
+template const decode_result edn_stream_parser::finish(std::vector<char> &);
 
 } // namespace cbor

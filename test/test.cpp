@@ -576,20 +576,35 @@ void check(bool holds, std::string_view text)
     std::println("failed: {}", text);
 }
 
+// A program that reads from a pipe keeps its message as characters, so each text is read into both.
+struct result_and_message {
+    std::size_t offset;
+    errc ec;
+    bytes message;
+    bool operator==(const result_and_message &) const = default;
+};
+template <class B> result_and_message read_behind_an_item(std::string_view text)
+{
+    std::vector<B> message;
+    cbor::structs::encode(message, true);
+    const auto r = cbor::parse_edn(message, text);
+    return {r.offset, r.ec, bytes(std::from_range, std::as_bytes(std::span{message}))};
+}
+
 template <class T> void all_are(const T &value, std::initializer_list<std::string_view> texts)
 {
     for (const std::string_view text : texts) {
-        bytes message = encoded(true);
-        const auto r = cbor::parse_edn(message, text);
-        check(r && r.offset == text.size() && message == joined(encoded(true), encoded(value)), text);
+        const result_and_message expected{text.size(), errc{}, joined(encoded(true), encoded(value))};
+        check(read_behind_an_item<std::byte>(text) == expected, text);
+        check(read_behind_an_item<char>(text) == expected, text);
     }
 }
 
 void is_an_error(std::string_view text, errc code, std::size_t place)
 {
-    bytes message = encoded(true);
-    const auto r = cbor::parse_edn(message, text);
-    check(r.ec == code && r.offset == place && message == encoded(true), text);
+    const result_and_message expected{place, code, encoded(true)};
+    check(read_behind_an_item<std::byte>(text) == expected, text);
+    check(read_behind_an_item<char>(text) == expected, text);
 }
 
 // Each example of RFC 8949 gives the item of the table, and what diagnose writes for the item gives it again.
@@ -808,12 +823,10 @@ void json_becomes_a_struct()
 void an_item_of_any_kind_is_shown()
 {
     constexpr std::string_view notation = R"({"name": "ann", "size": [5, {"a": null}]})";
-    bytes written;
-    check(bool{cbor::parse_edn(written, notation).ec == errc{}}, notation);
-    std::string message(written.size(), ' ');
-    std::ranges::transform(written, message.begin(), [](std::byte b) { return static_cast<char>(b); });
+    std::vector<char> message;
+    check(bool{cbor::parse_edn(message, notation).ec == errc{}}, notation);
     any_item found;
-    const auto r = cbor::structs::at_path(std::string_view{message}, found, "$.size");
+    const auto r = cbor::structs::at_path(std::as_const(message), found, "$.size");
     std::string text;
     const auto shown = cbor::diagnose(text, found);
     check(r && shown && text == R"([5, {"a": null}])", text);
@@ -934,13 +947,13 @@ void a_text_in_blocks_is_the_same_message()
               text.substr(0, place));
     }
     cbor::edn_stream_parser parser;
-    bytes message;
+    std::vector<char> message;
     for (const char c : text) {
         const auto one = parser.write(message, std::span{&c, 1});
         check(one.ec == errc{}, text);
     }
     const auto last = parser.finish(message);
-    check(last && message == whole_message, text);
+    check(last && std::ranges::equal(std::as_bytes(std::span{message}), whole_message), text);
 }
 
 // A program answers each request when it is whole, and does not wait for the next one.
