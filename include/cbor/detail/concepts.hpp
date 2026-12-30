@@ -275,8 +275,7 @@ inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class K>
 inline constexpr bool a_map_takes_the_key =
-    !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K> &&
-    !is_the_data_item<K>;
+    !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K>;
 template <class... Ts>
 inline constexpr bool a_map_takes_the_key<std::variant<Ts...>> = (a_map_takes_the_key<Ts> && ...);
 

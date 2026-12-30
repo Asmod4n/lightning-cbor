@@ -8,6 +8,7 @@
 #include "rfc8949.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -206,6 +207,8 @@ concept integer_of_128_bits = false;
 
 struct fills_a_bignum;
 struct fills_a_data_item;
+template <byte B>
+constexpr std::weak_ordering order_of_the_items(std::span<const B> left, std::span<const B> right) noexcept;
 
 } // namespace detail
 
@@ -217,8 +220,13 @@ struct fills_a_data_item;
 /// not UTF-8. `encode` writes the bytes as they stand, so the item keeps the serialization that the peer gave
 /// it; it throws `std::invalid_argument` for an empty `cbor::data_item` and for one whose bytes changed and
 /// are no longer one well-formed item. A shared reference (tag 29) inside of it means another value in
-/// another message. Two of them are equal where their bytes are equal, and two serializations of one value
-/// are not. So it is no key of a map and no element of a set. `cbor::schema` does not take it.
+/// another message. The elements of an array of any kind are a `std::vector` of it, and the pairs of a map
+/// with keys of any kind are a `std::map` of it. Two of them are equal as two keys of a map are (RFC 8949,
+/// section 5.6.1), whatever the serialization: an integer and a floating-point number are never equal, and
+/// two maps are equal only where their pairs stand in the same order. `<` gives `std::map` an order for its
+/// keys and says nothing about a greater number: items in the preferred serialization stand in the order of
+/// section 4.2.1, but floating-point numbers stand in the order of their bits in double precision, where 0.0
+/// and -0.0 are equal. A comparison needs `#include <cbor/structs.hpp>`. `cbor::schema` does not take it.
 template <byte B> class CBOR_VIEW data_item : public std::ranges::view_interface<data_item<B>>
 {
   public:
@@ -227,7 +235,11 @@ template <byte B> class CBOR_VIEW data_item : public std::ranges::view_interface
     constexpr auto end() const noexcept { return held.end(); }
     friend constexpr bool operator==(const data_item &a, const data_item &b) noexcept
     {
-        return std::ranges::equal(a.held, b.held);
+        return detail::order_of_the_items(a.held, b.held) == 0;
+    }
+    friend constexpr std::weak_ordering operator<=>(const data_item &a, const data_item &b) noexcept
+    {
+        return detail::order_of_the_items(a.held, b.held);
     }
 
   private:

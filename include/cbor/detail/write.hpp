@@ -3,6 +3,7 @@
 #ifndef CBOR_DETAIL_WRITE_HPP
 #define CBOR_DETAIL_WRITE_HPP
 
+#include "equivalence_of_keys.hpp"
 #include "floating_point.hpp"
 #include "head_write.hpp"
 #include "sink.hpp"

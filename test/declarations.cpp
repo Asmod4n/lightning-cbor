@@ -333,10 +333,9 @@ static_assert(is_read<bytes &, std::string> && is_read<bytes, std::string>);
 using any_item = cbor::data_item<std::byte>;
 static_assert(is_read<const bytes &, any_item> && is_read<any_item, any_item> && is_read<any_item, car>);
 static_assert(!is_read<bytes &, any_item> && !is_read<bytes, any_item>);
-
-// Two serializations of one key are two different data items, so a map would hold the key twice.
-static_assert(!is_read<const bytes &, std::map<any_item, int>> &&
-              !is_read<const bytes &, std::set<any_item>>);
+// A map with such keys points into the message too.
+static_assert(is_read<const bytes &, std::map<any_item, int>> && is_read<const bytes &, std::set<any_item>>);
+static_assert(!is_read<bytes &, std::map<any_item, int>> && !is_read<bytes &, std::set<any_item>>);
 
 // The tags 28 and 29 of shared values have an error of their own. The head of tag 27 with one or two added to
 // its last byte is their head.

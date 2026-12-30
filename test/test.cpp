@@ -519,6 +519,31 @@ static_assert([] {
            cbor::structs::at_path(message, found, "$.absent").ec == errc::path_not_found && found.empty();
 }());
 
+// Two items are equal as two keys of a map are (RFC 8949, section 5.6.1). The table holds NaN and Infinity in
+// three widths each, and 0.0 is equal to -0.0. The order puts each item after all that are less, or a
+// std::map would lose a key.
+struct item_with_its_text {
+    any_item item;
+    std::string_view text;
+};
+static_assert([] {
+    std::vector<item_with_its_text> all;
+    for (const test_vector &row : appendix_a.rows()) {
+        if (row.text().contains('_'))
+            continue;
+        any_item item;
+        if (cbor::structs::decode(row.item(), item).ec != errc{})
+            return false;
+        all.push_back({item, row.text() == "-0.0" ? "0.0" : row.text()});
+    }
+    std::ranges::sort(all, {}, &item_with_its_text::item);
+    for (std::size_t i = 0; i < all.size(); ++i)
+        for (std::size_t j = i; j < all.size(); ++j)
+            if ((all[i].item == all[j].item) != (all[i].text == all[j].text) || all[j].item < all[i].item)
+                return false;
+    return true;
+}());
+
 // Only valid CBOR goes to a peer. So an item that is empty, or whose buffer the program changed after the
 // read, is no message, and a write of it is no constant expression.
 enum class state { is_read, is_empty, is_changed };
@@ -794,6 +819,48 @@ void an_item_of_any_kind_is_shown()
     check(r && shown && text == R"([5, {"a": null}])", text);
 }
 
+// A tool walks over a map with keys of every kind. A peer may write one key in two widths, and then the key
+// stands twice.
+void a_map_with_keys_of_any_kind_is_read()
+{
+    constexpr std::string_view notation = R"({7: "seven", -1: [2], "a": null, h'ff': {}, [1, 2]: 1.5})";
+    bytes message;
+    check(bool{cbor::parse_edn(message, notation).ec == errc{}}, notation);
+    std::map<any_item, any_item> pairs;
+    const auto r = cbor::structs::decode(std::as_const(message), pairs);
+    std::string shown;
+    for (const auto &[key, value] : pairs) {
+        const auto k = cbor::diagnose(shown, key);
+        shown += '=';
+        const auto v = cbor::diagnose(shown, value);
+        shown += ' ';
+        check(k && v, notation);
+    }
+    check(r && shown == R"(7="seven" -1=[2] h'ff'={} "a"=null [1, 2]=1.5 )", shown);
+    bytes again;
+    cbor::structs::encode(again, pairs);
+    std::map<any_item, any_item> read_again;
+    const auto second = cbor::structs::decode(std::as_const(again), read_again);
+    check(second && read_again == pairs && again.size() == message.size(), notation);
+    for (const std::string_view twice :
+         {"{1: 0, 1_1: 0}", "{NaN: 0, NaN_3: 0}", "{0.0: 0, -0.0_2: 0}", R"({"a": 0, "a"_1: 0})",
+          "{[1, 'b']: 0, [1_0, 'b'_1]: 0}", "{1(5): 0, 1_0(5): 0}"}) {
+        bytes two_widths;
+        check(bool{cbor::parse_edn(two_widths, twice).ec == errc{}}, twice);
+        std::map<any_item, int> read;
+        check(cbor::structs::decode(std::as_const(two_widths), read).ec == errc::duplicate_key &&
+                  read.empty(),
+              twice);
+    }
+    for (const std::string_view two_keys : {"{1: 0, 1.0: 0}", "{'a': 0, \"a\": 0}", "{1: 0, 1(1): 0}"}) {
+        bytes one_width;
+        check(bool{cbor::parse_edn(one_width, two_keys).ec == errc{}}, two_keys);
+        std::map<any_item, int> read;
+        check(cbor::structs::decode(std::as_const(one_width), read).ec == errc{} && read.size() == 2,
+              two_keys);
+    }
+}
+
 // A log has one object in each line. The program reads one after the other until the message ends.
 void a_text_with_several_items_is_read()
 {
@@ -954,6 +1021,7 @@ int main()
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
     an_item_of_any_kind_is_shown();
+    a_map_with_keys_of_any_kind_is_read();
     a_text_with_several_items_is_read();
     a_name_in_a_path_holds_escapes();
     a_text_in_blocks_is_the_same_message();
