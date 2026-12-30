@@ -25,6 +25,7 @@ inline constexpr std::string_view hexadecimal_digits = "0123456789abcdef";
 inline constexpr unsigned bits_of_a_hexadecimal_digit = 4;
 inline constexpr std::uint8_t mask_of_a_hexadecimal_digit = 0xf;
 inline constexpr std::uint8_t first_character_that_is_no_control_character = 0x20;
+inline constexpr std::uint8_t delete_character = 0x7f;
 inline constexpr double least_number_with_no_exponent = 1e-6;
 inline constexpr double least_large_number_with_an_exponent = 1e21;
 
@@ -129,10 +130,10 @@ inline void append_the_simple_value_or_the_float(std::string &text, const head &
     }
 }
 
-constexpr bool stands_for_itself_in_a_string(std::uint8_t octet) noexcept
+constexpr bool stands_for_itself_in_a_string(std::uint8_t octet, char quote) noexcept
 {
     return octet >= first_character_that_is_no_control_character && octet < rfc3629::tail_octet &&
-           octet != '"' && octet != '\\';
+           octet != to_uint8(quote) && octet != '\\';
 }
 
 constexpr void append_the_escape_of(std::string &text, std::uint8_t octet)
@@ -141,6 +142,9 @@ constexpr void append_the_escape_of(std::string &text, std::uint8_t octet)
     switch (octet) {
     case '"':
         text.push_back('"');
+        return;
+    case '\'':
+        text.push_back('\'');
         return;
     case '\\':
         text.push_back('\\');
@@ -167,12 +171,12 @@ constexpr void append_the_escape_of(std::string &text, std::uint8_t octet)
 }
 
 template <byte B>
-constexpr bool the_utf8_is_appended_as_a_string(std::string &text, std::span<const B> content)
+constexpr bool the_utf8_is_appended_as_a_string(std::string &text, std::span<const B> content, char quote)
 {
-    text.push_back('"');
+    text.push_back(quote);
     while (!content.empty()) {
         const auto first_other = std::ranges::find_if_not(
-            content, [](B octet) { return stands_for_itself_in_a_string(to_uint8(octet)); });
+            content, [quote](B octet) { return stands_for_itself_in_a_string(to_uint8(octet), quote); });
         const auto count_that_stands_for_itself = static_cast<std::size_t>(first_other - content.begin());
         text.append_range(view_as<char>(content.first(count_that_stands_for_itself)));
         content = content.subspan(count_that_stands_for_itself);
@@ -187,8 +191,26 @@ constexpr bool the_utf8_is_appended_as_a_string(std::string &text, std::span<con
             text.append_range(view_as<char>(content.first(first.count_of_octets)));
         content = content.subspan(first.count_of_octets);
     }
-    text.push_back('"');
+    text.push_back(quote);
     return true;
+}
+
+constexpr bool is_a_control_character_with_no_place_in_prose(std::uint8_t octet) noexcept
+{
+    return (octet < first_character_that_is_no_control_character && octet != '\t' && octet != '\n' &&
+            octet != '\r') ||
+           octet == delete_character;
+}
+
+template <byte B> constexpr void append_the_byte_string(std::string &text, std::span<const B> content)
+{
+    const std::size_t size_before = text.size();
+    const bool holds_a_control_character = std::ranges::any_of(
+        content, [](B octet) { return is_a_control_character_with_no_place_in_prose(to_uint8(octet)); });
+    if (!holds_a_control_character && the_utf8_is_appended_as_a_string(text, content, '\''))
+        return;
+    text.resize(size_before);
+    append_the_prefixed_literal(text, "h", content);
 }
 
 template <byte B> constexpr bool fits_no_basic_integer(std::span<const B> content_of_a_bignum) noexcept
@@ -309,8 +331,12 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
             if (!content.rest()) [[unlikely]]
                 return {};
             if (found.major == major_type::byte_string) {
-                append_the_prefixed_literal(text, "h", content.front());
-            } else if (!the_utf8_is_appended_as_a_string(text, content.front())) [[unlikely]] {
+                const auto open = std::span{containers}.first(count_of_open_containers);
+                if (!open.empty() && open.back().major == major_type::tag)
+                    append_the_prefixed_literal(text, "h", content.front());
+                else
+                    append_the_byte_string(text, content.front());
+            } else if (!the_utf8_is_appended_as_a_string(text, content.front(), '"')) [[unlikely]] {
                 report(errc::invalid_utf8, place_of_the_head);
                 return {};
             }

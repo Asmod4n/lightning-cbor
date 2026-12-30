@@ -47,7 +47,9 @@ inline const decode_result parse_edn(std::vector<std::byte> &message, std::strin
 /// byte after the item. After a success, the offset is the count of bytes that the item took. After an error,
 /// the offset is the place of the error in `encoded`, and `text` holds what it held before; the same holds
 /// after an exception. A floating-point number always has a point, such as `5.0`, so it is told apart from an
-/// integer. A byte string is `h'...'`, a NaN with a payload is `float'...'`, and a tag is its number before
+/// integer. A byte string that is UTF-8 is `'...'`, and every other one is `h'...'`. One that holds a control
+/// character other than a tab and the ends of a line, and one that is the content of a tag, is always
+/// `h'...'`. A NaN with a payload is `float'...'`, and a tag is its number before
 /// the content in parentheses. A bignum that fits 128 bits is a decimal number, and in a build `WITH_GMP` a
 /// bignum of any size is one; every other bignum is `2(h'...')` or `3(h'...')`. A key that a map holds twice
 /// is written twice. A text that is not UTF-8 is `errc::invalid_utf8`, and more than 128 arrays, maps and

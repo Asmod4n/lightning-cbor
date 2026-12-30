@@ -524,6 +524,30 @@ void the_examples_of_the_draft_are_read()
     all_are(joined(encoded(hello), encoded(nullptr)), {R"(<<"Hello world", null>>)"});
 }
 
+// A person reads the bytes of a text as the text, and all other bytes in base 16. The content of a tag is a
+// number or another format, so it is no text by chance.
+void is_written_as(std::string_view text, std::string_view as_it_was_read)
+{
+    bytes message;
+    std::string written;
+    const auto read = cbor::parse_edn(message, as_it_was_read);
+    const auto shown = cbor::diagnose(written, message);
+    check(read && shown && written == text, text);
+}
+void a_byte_string_that_is_a_text_is_written_as_one()
+{
+    is_written_as("'Hello world'", "h'48656c6c6f20776f726c64'");
+    is_written_as("''", "h''");
+    is_written_as("'gr\u00fc\u00df \U0001F073'", "h'6772c3bcc39f20f09f81b3'");
+    is_written_as(R"('a\'b"c\\d\te\nf\r')", "h'61276222635c6409650a660d'");
+    is_written_as(R"("a'b\"c")", R"("a'b\"c")");
+    // Bytes stay bytes and a text stays a text, in both directions.
+    is_written_as(R"(["a", 'a', {'k': 'v'}])", R"([t1<<h'61'>>, h'61', {h'6b': h'76'}])");
+    for (const std::string_view text : {"h'ff'", "h'61ff'", "h'c3'", "h'c080'", "h'eda080'", "h'6100'",
+                                        "h'1b'", "h'7f'", "64(h'4142')", "24(h'6449455446')", "2(h'41')"})
+        is_written_as(text, text);
+}
+
 // The structure of a text is refused, and the place is the place of the fault.
 void a_text_that_is_no_notation_is_an_error()
 {
@@ -576,6 +600,7 @@ int main()
 {
     the_examples_of_the_rfc_are_read_and_written();
     the_examples_of_the_draft_are_read();
+    a_byte_string_that_is_a_text_is_written_as_one();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
     return count_of_failures == 0 ? 0 : 1;
