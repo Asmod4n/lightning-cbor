@@ -29,6 +29,63 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
     return key.major == major_type::negative_integer && key.argument == ~static_cast<std::uint64_t>(index);
 }
 
+template <byte B, class Report>
+constexpr cursor<B> read_the_head_behind_the_tags(cursor<B> at, head &found, std::span<const B> encoded,
+                                                  Report &report) noexcept
+{
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    while (at && found.major == major_type::tag) [[unlikely]]
+        at = read_head_or_report(std::move(at), found, encoded, report);
+    return at;
+}
+
+template <byte B> struct key_of_a_pair {
+    head found{};
+    std::span<const B> text{};
+};
+
+template <byte B, class Report>
+constexpr cursor<B> read_the_key(cursor<B> at, key_of_a_pair<B> &key, std::span<const B> encoded,
+                                 Report &report) noexcept
+{
+    const cursor<B> at_the_key = at;
+    at = read_head_or_report(std::move(at), key.found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (key.found.major == major_type::text_string) {
+        front_and_rest<B> content =
+            split_at_or_report_the_end(std::move(at), key.found.argument, encoded, report);
+        if (!content.rest()) [[unlikely]]
+            return {};
+        key.text = content.front();
+        return content.rest();
+    }
+    if (key.found.major == major_type::unsigned_integer || key.found.major == major_type::negative_integer)
+        return at;
+    return skip_data_items(at_the_key, 1, encoded, report);
+}
+
+template <byte B>
+constexpr bool is_selected(const key_of_a_pair<B> &key, std::string_view query, const segment &step,
+                           path_argument index) noexcept
+{
+    return step.is_a_name
+               ? key.found.major == major_type::text_string && is_the_name(key.text, name_in(query, step))
+               : index.is_in_range && is_the_integer(key.found, index.index);
+}
+
+template <byte B, class Report>
+constexpr cursor<B> skip_the_elements(cursor<B> at, std::uint64_t count, std::span<const B> encoded,
+                                      Report &report) noexcept
+{
+    if (the_count_is_more_than_the_bytes_hold(count, rfc8949::size_of_initial_byte, at.remaining()))
+        [[unlikely]] {
+        report(errc::unexpected_end, encoded.size());
+        return {};
+    }
+    return skip_data_items(std::move(at), count, encoded, report);
+}
+
 struct found_by_a_follow {
     std::uint64_t pending = 0;
     bool is_absent = false;
@@ -45,44 +102,25 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
             step.takes_an_argument ? *next_argument++ : path_argument{step.index, true};
         const std::size_t place = place_in(encoded, at);
         head container{};
-        at = read_head_or_report(std::move(at), container, encoded, report);
-        while (at && container.major == major_type::tag) [[unlikely]]
-            at = read_head_or_report(std::move(at), container, encoded, report);
+        at = read_the_head_behind_the_tags(std::move(at), container, encoded, report);
         if (!at) [[unlikely]]
             return {};
         if (container.major == major_type::map) {
-            const name_of_a_member name = name_in(text, step);
             bool is_found = false;
-            for (std::uint64_t pairs_read = 0; pairs_read < container.argument && !is_found; ++pairs_read) {
-                const cursor<B> at_the_key = at;
-                head key{};
-                at = read_head_or_report(std::move(at), key, encoded, report);
+            std::uint64_t pairs_behind = container.argument;
+            while (pairs_behind != 0 && !is_found) {
+                --pairs_behind;
+                key_of_a_pair<B> key;
+                at = read_the_key(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
-                if (key.major == major_type::text_string) {
-                    front_and_rest<B> content =
-                        split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
-                    if (!content.rest()) [[unlikely]]
-                        return {};
-                    is_found = step.is_a_name && is_the_name(content.front(), name);
-                    at = content.rest();
-                } else if (key.major == major_type::unsigned_integer ||
-                           key.major == major_type::negative_integer) {
-                    is_found = !step.is_a_name && index.is_in_range && is_the_integer(key, index.index);
-                } else {
-                    at = skip_data_items(at_the_key, 1, encoded, report);
-                    if (!at) [[unlikely]]
-                        return {};
-                }
-                if (!is_found) {
+                is_found = is_selected(key, text, step, index);
+                if (!is_found)
                     at = skip_data_items(std::move(at), 1, encoded, report);
-                    if (!at) [[unlikely]]
-                        return {};
-                } else {
-                    const std::uint64_t pairs_behind = container.argument - pairs_read - 1;
-                    found.pending = saturating_add(found.pending, saturating_add(pairs_behind, pairs_behind));
-                }
+                if (!at) [[unlikely]]
+                    return {};
             }
+            found.pending = saturating_add(found.pending, saturating_add(pairs_behind, pairs_behind));
             if (!is_found) [[unlikely]] {
                 if (absent_is_an_outcome) {
                     found.is_absent = true;
@@ -99,12 +137,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 report(errc::path_not_found, place);
                 return {};
             }
-            if (the_count_is_more_than_the_bytes_hold(before, rfc8949::size_of_initial_byte, at.remaining()))
-                [[unlikely]] {
-                report(errc::unexpected_end, encoded.size());
-                return {};
-            }
-            at = skip_data_items(std::move(at), before, encoded, report);
+            at = skip_the_elements(std::move(at), before, encoded, report);
             if (!at) [[unlikely]]
                 return {};
             if (before == container.argument) [[unlikely]] {
@@ -187,9 +220,7 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         }
         const std::size_t place = place_in(encoded, at);
         head container{};
-        at = read_head_or_report(std::move(at), container, encoded, report);
-        while (at && container.major == major_type::tag) [[unlikely]]
-            at = read_head_or_report(std::move(at), container, encoded, report);
+        at = read_the_head_behind_the_tags(std::move(at), container, encoded, report);
         if (!at) [[unlikely]]
             return {};
         if (container.major != major_type::array) [[unlikely]] {
@@ -428,44 +459,23 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         const std::span<const child_of_a_node> children = std::span{node.children}.first(node.count);
         no_report report;
         head container{};
-        at = read_head(std::move(at), container);
-        while (at && container.major == major_type::tag) [[unlikely]]
-            at = read_head(std::move(at), container);
+        at = read_the_head_behind_the_tags(std::move(at), container, encoded, report);
         if (!at) [[unlikely]]
             return {};
         std::array<bool, Paths> is_found{};
         if (container.major == major_type::map) {
             for (std::uint64_t pairs_read = 0; pairs_read < container.argument; ++pairs_read) {
-                const cursor<B> at_the_key = at;
-                head key{};
-                at = read_head(std::move(at), key);
+                key_of_a_pair<B> key;
+                at = read_the_key(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
                 std::size_t matched = no_place_in_the_tree;
-                if (key.major == major_type::text_string) {
-                    front_and_rest<B> content = split_at(std::move(at), key.argument);
-                    if (!content.rest()) [[unlikely]]
-                        return {};
-                    for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
-                        const child_of_a_node &child = element_at(children, c);
-                        if (!element_at(is_found, c) && child.step.is_a_name &&
-                            is_the_name(content.front(),
-                                        name_in(element_at(texts, child.path_with_the_name), child.step)))
-                            matched = c;
-                    }
-                    at = content.rest();
-                } else if (key.major == major_type::unsigned_integer ||
-                           key.major == major_type::negative_integer) {
-                    for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
-                        const child_of_a_node &child = element_at(children, c);
-                        if (!element_at(is_found, c) && !child.step.is_a_name &&
-                            is_the_integer(key, child.step.index))
-                            matched = c;
-                    }
-                } else {
-                    at = skip_data_items(at_the_key, 1, encoded, report);
-                    if (!at) [[unlikely]]
-                        return {};
+                for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
+                    const child_of_a_node &child = element_at(children, c);
+                    if (!element_at(is_found, c) &&
+                        is_selected(key, element_at(texts, child.path_with_the_name), child.step,
+                                    path_argument{child.step.index, true}))
+                        matched = c;
                 }
                 if (matched == no_place_in_the_tree) {
                     at = skip_data_items(std::move(at), 1, encoded, report);
@@ -501,11 +511,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                 const auto place_of_the_element = static_cast<std::uint64_t>(child.step.index);
                 if (place_of_the_element >= container.argument)
                     continue;
-                const std::uint64_t between = place_of_the_element - elements_passed;
-                if (the_count_is_more_than_the_bytes_hold(between, rfc8949::size_of_initial_byte,
-                                                          at.remaining())) [[unlikely]]
-                    return {};
-                at = skip_data_items(std::move(at), between, encoded, report);
+                at =
+                    skip_the_elements(std::move(at), place_of_the_element - elements_passed, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
                 at = take_the_child(std::move(at), child);
@@ -515,11 +522,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                     return at;
                 elements_passed = place_of_the_element + 1;
             }
-            const std::uint64_t behind = container.argument - elements_passed;
-            if (the_count_is_more_than_the_bytes_hold(behind, rfc8949::size_of_initial_byte, at.remaining()))
-                [[unlikely]]
-                return {};
-            return skip_data_items(std::move(at), behind, encoded, report);
+            return skip_the_elements(std::move(at), container.argument - elements_passed, encoded, report);
         }
         return {};
     }
