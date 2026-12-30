@@ -286,6 +286,25 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
     return {place, errc{}};
 }
 
+inline constexpr std::size_t greatest_count_of_segments_at_run_time = 32;
+
+template <byte B, data_item T>
+constexpr decode_result parse_the_path_and_read(std::string_view path, std::span<const B> encoded, T &value)
+{
+    std::array<segment, greatest_count_of_segments_at_run_time> segments{};
+    std::size_t count = 0;
+    std::string_view rest;
+    const fault_of_a_path fault =
+        parse_segments(path, selectors_that_are_read::name_and_index, segments, count, rest);
+    if (fault != fault_of_a_path::none) [[unlikely]] {
+        empty_and_keep_the_allocator(value);
+        return {path.size() - rest.size(),
+                fault == fault_of_a_path::too_many_segments ? errc::nested_too_deep : errc::not_valid_path};
+    }
+    return read_at_the_path(path, std::span<const segment>{segments}.first(count),
+                            std::span<const path_argument>{}, encoded, value);
+}
+
 inline constexpr std::size_t no_place_in_the_tree = std::numeric_limits<std::size_t>::max();
 
 enum class fault_of_several_paths : std::uint8_t {

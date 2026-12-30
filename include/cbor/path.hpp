@@ -10,6 +10,7 @@
 #include <array>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 namespace cbor
@@ -70,6 +71,43 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
     return detail::read_at_the_path(path.view(), path.steps(),
                                     std::span<const detail::path_argument>{arguments},
                                     detail::bytes_of(encoded), value);
+}
+
+/// Reads the one item that `path` names in the first data item of `encoded` into `value`, for a `path` that
+/// the program knows at run time only: `cbor::structs::at_path(encoded, value, path)`. It gives what the form
+/// with the path as a template argument gives. `path` holds name and index selectors, and no wildcard, no
+/// slice and no pair of braces. A text that is no such path is `errc::not_valid_path`, and a path of more
+/// than 32 segments is `errc::nested_too_deep`; the offset is then a place in `path`, and no byte of
+/// `encoded` was read. After an error, `value` holds `T{}`. The path takes no memory from the heap.
+template <range_of_bytes R, detail::data_item T>
+    requires(!detail::holds_a_view<T>)
+constexpr const decode_result at_path(const R &encoded, T &value, const std::string_view path)
+{
+    return detail::parse_the_path_and_read(path, detail::bytes_of(encoded), value);
+}
+
+/// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
+template <detail::message_that_ends_or_changes R, detail::data_item T>
+    requires detail::holds_a_view<T>
+void at_path(R &&, T &, std::string_view) = CBOR_DELETED("cbor: a view needs a const message or a span");
+
+/// The same read into a `value` that then points into `encoded`, which is an object that the program declared
+/// const.
+template <range_of_bytes R, detail::data_item T>
+    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
+                                      const std::string_view path)
+{
+    return detail::parse_the_path_and_read(path, detail::bytes_of(encoded), value);
+}
+
+/// The same read from the bytes that the view `encoded` points at.
+template <range_of_bytes R, detail::data_item T>
+    requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
+constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
+                                      const std::string_view path)
+{
+    return detail::parse_the_path_and_read(path, detail::bytes_of(encoded), value);
 }
 
 /// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the

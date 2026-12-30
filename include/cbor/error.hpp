@@ -25,6 +25,9 @@ enum class errc : std::uint8_t {
     /// message marks a value as shared and refers to it again. This library does not read shared values:
     /// there is no design for them yet that has not too many disadvantages.
     shared_value_not_supported,
+    /// The text of a path that the program gives at run time is no path that `at_path` reads. The offset is a
+    /// place in the text of the path.
+    not_valid_path,
 };
 
 /// What a decode gives back. It is tested as a named object: `auto r = decode(...); if (!r)`.

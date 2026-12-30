@@ -554,6 +554,72 @@ static_assert([] {
            cbor::schema::at_path<"$.w[1].r", car>(by_schema(), of_schema).ec == errc{} && of_structs == 17 &&
            of_schema == 17;
 }());
+
+// A path of the run time gives the result, the place and the value of the same path as a template argument.
+// The message of a peer is cut at each place, so both forms also give the same errors.
+template <cbor::path_expression Path, class T> constexpr bool gives_the_same_at_run_time(errc of_the_whole)
+{
+    const bytes message = by_structs();
+    for (std::size_t count = 0; count <= message.size(); ++count) {
+        const bytes cut(std::from_range, std::span{message}.first(count));
+        T of_the_template{};
+        T of_the_text{};
+        const auto a = cbor::structs::at_path<Path>(cut, of_the_template);
+        const auto b = cbor::structs::at_path(cut, of_the_text, Path.view());
+        if (a.ec != b.ec || a.offset != b.offset || of_the_template != of_the_text)
+            return false;
+        if (count == message.size() && b.ec != of_the_whole)
+            return false;
+    }
+    return true;
+}
+static_assert(gives_the_same_at_run_time<"$", car>(errc{}));
+static_assert(gives_the_same_at_run_time<"$.w[1].r", std::uint8_t>(errc{}));
+static_assert(gives_the_same_at_run_time<"$ ['w'] [ -1 ] [\"r\"]", std::uint8_t>(errc{}));
+static_assert(gives_the_same_at_run_time<"$.w[2].r", std::uint8_t>(errc::path_not_found));
+static_assert(gives_the_same_at_run_time<"$.absent", std::optional<std::string>>(errc{}));
+static_assert(gives_the_same_at_run_time<"$.make", std::uint8_t>(errc::incorrect_type));
+
+// A text that is no path is an error with its place in the text, and it empties the value.
+constexpr bool is_no_path(std::string_view path, std::size_t place, errc code = errc::not_valid_path)
+{
+    std::string value = "before";
+    const auto r = cbor::structs::at_path(by_structs(), value, path);
+    return r.ec == code && r.offset == place && value.empty();
+}
+static_assert(is_no_path("", 0));
+static_assert(is_no_path("make", 0));
+static_assert(is_no_path("$make", 1));
+static_assert(is_no_path("$.", 2));
+static_assert(is_no_path("$.1", 3));
+static_assert(is_no_path("$..make", 2));
+static_assert(is_no_path("$[", 2));
+static_assert(is_no_path("$['make", 7));
+static_assert(is_no_path("$['a\\n']", 4));
+static_assert(is_no_path("$[1", 3));
+static_assert(is_no_path("$[01]", 4));
+static_assert(is_no_path("$[-0]", 4));
+static_assert(is_no_path("$[?@.r]", 2));
+// The selectors that name several items, and the braces, stand in the form with a template argument only.
+static_assert(is_no_path("$.w[*]", 3));
+static_assert(is_no_path("$.w.*", 3));
+static_assert(is_no_path("$.w[0:1]", 3));
+static_assert(is_no_path("$.w[{}]", 3));
+// An index that no 64-bit number holds does not overflow, and a long path does not write past its room.
+static_assert(is_no_path("$[99999999999999999999999999]", 28));
+constexpr std::string path_of(std::size_t segments)
+{
+    std::string path = "$";
+    for (std::size_t i = 0; i < segments; ++i)
+        path += "[0]";
+    return path;
+}
+// The longest path is read: an index on a map is an integer key, and the message has none.
+static_assert([] {
+    std::string value;
+    return cbor::structs::at_path(by_structs(), value, path_of(32)).ec == errc::path_not_found;
+}());
+static_assert(is_no_path(path_of(33), path_of(32).size(), errc::nested_too_deep));
 static_assert([] {
     std::array<std::byte, 9> too_small{};
     return cbor::structs::encode(too_small, a_car()).ec == errc::value_too_large &&

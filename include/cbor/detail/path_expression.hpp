@@ -62,7 +62,10 @@ enum class fault_of_a_path : std::uint8_t {
     slice_with_a_negative_step_is_not_read_yet,
     bracket_has_no_end,
     braces_are_not_empty,
+    too_many_segments,
 };
+
+enum class selectors_that_are_read : std::uint8_t { every_one, name_and_index };
 
 constexpr bool is_a_blank(char c) noexcept
 {
@@ -82,11 +85,12 @@ constexpr bool is_a_name_first(char c) noexcept
 inline constexpr std::int64_t greatest_integer_of_a_query = 9007199254740991;
 inline constexpr std::int64_t base_of_decimal = 10;
 
-consteval fault_of_a_path parse_segments(std::string_view text, std::span<segment> segments,
-                                         std::size_t &count) noexcept
+constexpr fault_of_a_path parse_segments(std::string_view text, selectors_that_are_read selectors,
+                                         std::span<segment> segments, std::size_t &count,
+                                         std::string_view &rest) noexcept
 {
     count = 0;
-    std::string_view rest = text;
+    rest = text;
     const auto the_character_was_taken = [&](char character) {
         if (!rest.starts_with(character))
             return false;
@@ -109,7 +113,8 @@ consteval fault_of_a_path parse_segments(std::string_view text, std::span<segmen
         if (rest.empty())
             return fault_of_a_path::none;
         if (count == segments.size())
-            return fault_of_a_path::not_a_segment;
+            return fault_of_a_path::too_many_segments;
+        const std::string_view at_the_segment = rest;
         segment &found = segments.subspan(count).front();
         if (the_character_was_taken('.')) {
             if (rest.starts_with('.'))
@@ -205,6 +210,11 @@ consteval fault_of_a_path parse_segments(std::string_view text, std::span<segmen
         } else {
             return fault_of_a_path::not_a_segment;
         }
+        if (selectors == selectors_that_are_read::name_and_index &&
+            (found.is_a_slice || found.takes_an_argument)) {
+            rest = at_the_segment;
+            return fault_of_a_path::selector_is_not_read_yet;
+        }
         ++count;
     }
 }
@@ -266,7 +276,9 @@ template <std::size_t N> struct path_expression {
     std::size_t count = 0;
     consteval path_expression(const char (&literal)[N]) : text{std::to_array(literal)}
     {
-        const detail::fault_of_a_path fault = detail::parse_segments(view(), segments, count);
+        std::string_view rest;
+        const detail::fault_of_a_path fault =
+            detail::parse_segments(view(), detail::selectors_that_are_read::every_one, segments, count, rest);
         if (fault != detail::fault_of_a_path::none)
             throw fault;
     }
