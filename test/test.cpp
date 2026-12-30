@@ -548,13 +548,74 @@ void a_byte_string_that_is_a_text_is_written_as_one()
         is_written_as(text, text);
 }
 
+// A log holds times. Table 3 of the draft gives the numbers; the two texts of a leap second and of an offset
+// are examples of RFC 3339, section 5.8.
+void a_time_is_read_and_written()
+{
+    all_are(-14159024, {"dt'1969-07-21T02:56:16Z'"});
+    all_are(-14159024.0, {"dt'1969-07-21T02:56:16.0Z'", "dt'1969-07-21T02:56:16.000Z'"});
+    all_are(-14159023.5, {"dt'1969-07-21T02:56:16.5Z'", "dt`1969-07-21T02:56:16.5Z`",
+                          "dt<<'1969-07-21T02:56:16.5Z'>>", "dt<<\"1969-07-21T02:56:16.5Z\">>",
+                          "dt<<`1969-07-21T02:56:16.5Z`>>", "dt'1969-07-21t02:56:16.50z'"});
+    all_are(std::chrono::sys_seconds{std::chrono::seconds{-14159024}}, {"DT'1969-07-21T02:56:16Z'"});
+    all_are(662688000, {"dt'1990-12-31T23:59:60Z'", "dt'1990-12-31T15:59:60-08:00'"});
+    all_are(851042397, {"dt'1996-12-19T16:39:57-08:00'", "dt'1996-12-20T00:39:57Z'"});
+    all_are(-0.5, {"dt'1969-12-31T23:59:59.5Z'"});
+    // What a person reads in the log gives the same item again.
+    for (const std::string_view text :
+         {"DT'1969-07-21T02:56:16Z'", "DT'1969-07-21T02:56:16.0Z'", "DT'1969-07-21T02:56:16.5Z'",
+          "DT'1970-01-01T00:00:00Z'", "DT'1970-01-01T00:00:00.0Z'", "DT'1969-12-31T23:59:59.999999Z'",
+          "DT'0000-01-01T00:00:00Z'", "DT'9999-12-31T23:59:59Z'", "DT'2026-12-30T16:00:00.123Z'",
+          // No date has these values.
+          "1(253402300800)", "1(-62167219201)", "1(18446744073709551615)", "1(-18446744073709551616)",
+          "1(-0.0)", "1(1.0e-300)", "1(NaN)", "1(Infinity)", "1(\"text\")",
+          // RFC 9581: the base time of an extended time and of a period. An uncertainty is no time, and a
+          // time in TAI is not one in UTC.
+          "1001({1: dt'2023-10-19T14:12:34Z', -6: 873294, -7: {1: 0, -6: 1000}})",
+          "1001({-1: 0, 1: dt'2023-10-19T14:12:34Z'})", "1001({1: 1697724754, -1: 1})",
+          "1001({1: 1697724754, -13: \"x\"})", "1001({1: 1697724754, 13: 1})", "1001({[1]: 5})",
+          "1003([{1: dt'2023-10-19T14:12:34Z'}, null, {1: 90}])", "1002({1: 90, -3: 250})"})
+        is_written_as(text, text);
+}
+
+// A log holds addresses and networks. The first texts are table 4 of the draft and RFC 9164, section 4.2.
+void an_address_is_read_and_written()
+{
+    is_written_as("IP'192.0.2.42'", "52(h'c000022a')");
+    is_written_as("IP'192.0.2.0/24'", "52([24, h'c00002'])");
+    is_written_as("IP'2001:db8::42'", "54(h'20010db8000000000000000000000042')");
+    is_written_as("IP'2001:db8::/64'", "54([64, h'20010db8'])");
+    is_written_as("IP'2001:db8:1230::/44'", "54([44, h'20010db81230'])");
+    is_written_as("IP'::/128'", "54([128, h''])");
+    is_written_as("[h'c000022a', h'c000022a', [24, h'c00002']]",
+                  "[ip'192.0.2.42', ip<<'192.0.2.42'>>, ip'192.0.2.0/24']");
+    // One form of the text for each address: RFC 5952, sections 4 and 5.
+    is_written_as("IP'2001:db8::1'", "IP'2001:0DB8::0001'");
+    is_written_as("IP'2001:db8::2:1'", "IP'2001:db8:0:0:0:0:2:1'");
+    is_written_as("IP'2001:db8:0:1:1:1:1:1'", "IP'2001:db8::1:1:1:1:1'");
+    is_written_as("IP'2001:0:0:1::1'", "IP'2001:0:0:1:0:0:0:1'");
+    is_written_as("IP'2001:db8::1:0:0:1'", "IP'2001:db8:0:0:1:0:0:1'");
+    is_written_as("IP'::ffff:192.0.2.1'", "IP'0:0:0:0:0:ffff:c000:201'");
+    for (const std::string_view text :
+         {"IP'::'", "IP'::1'", "IP'1::'", "IP'1:2:3:4:5:6:7:8'", "IP'0.0.0.0/0'", "IP'255.255.255.0'",
+          // An address of an interface keeps its bits, and it can have a zone.
+          "52([ip'192.0.2.42', 24])", "54([ip'fe80::202:2ff:ffff:fe03:303', 64, 42])",
+          // What RFC 9164 does not allow stays as the bytes that it is.
+          "52([20, h'616263'])", "52([24, h'c0000200'])", "54([44, h'20010db81233'])", "52(h'61626364ff')",
+          "54(h'c000022a')", "52([33, h'c0'])", "54([ip'2001:db8::1', null])", "52(\"192.0.2.1\")"})
+        is_written_as(text, text);
+}
+
 // The structure of a text is refused, and the place is the place of the fault.
 void a_text_that_is_no_notation_is_an_error()
 {
-    is_an_error("", errc::unexpected_end, 0);
     is_an_error("[1", errc::unexpected_end, 2);
     is_an_error(R"("text)", errc::unexpected_end, 5);
-    is_an_error("1 2", errc::not_valid_edn, 2);
+    // Two items need a blank or a comma between them, and a fault in the last item drops all of them.
+    is_an_error("[][]", errc::not_valid_edn, 2);
+    is_an_error("1,,2", errc::not_valid_edn, 2);
+    is_an_error(",1", errc::not_valid_edn, 0);
+    is_an_error("{}\n{}\n{", errc::unexpected_end, 7);
     is_an_error("[[][]]", errc::not_valid_edn, 3);
     is_an_error("[1}", errc::not_valid_edn, 2);
     is_an_error("{1}", errc::not_valid_edn, 2);
@@ -562,7 +623,44 @@ void a_text_that_is_no_notation_is_an_error()
     is_an_error("[01]", errc::not_valid_edn, 1);
     is_an_error("// a comment\n1", errc::not_valid_edn, 1);
     is_an_error("simple(24)", errc::not_valid_edn, 7);
-    is_an_error("dt'2013-03-21T20:04:00Z'", errc::not_valid_edn, 0);
+    is_an_error("hash'foo'", errc::not_valid_edn, 0);
+    // No date of the calendar, no time of the day, a field that is missing, a second that does not leap.
+    for (const std::string_view text :
+         {"dt''", "dt'2026-02-29T00:00:00Z'", "dt'2026-13-01T00:00:00Z'", "dt'2026-1-01T00:00:00Z'",
+          "dt'2026-01-01T24:00:00Z'", "dt'2026-01-01T00:60:00Z'", "dt'2026-01-01T00:00:61Z'",
+          "dt'2026-01-01T00:00:60Z'", "dt'2026-01-01T00:00:00'", "dt'2026-01-01T00:00:00.Z'",
+          "dt'2026-01-01 00:00:00Z'", "dt'2026-01-01T00:00:00+24:00'", "dt'2026-01-01T00:00:00Z '",
+          "dt'2026-01-01'", "dt<<1>>", "dt<<'2026-01-01T00:00:00Z', 'Z'>>"})
+        is_an_error(text, errc::not_valid_edn, 0);
+    is_an_error("dt'1970-01-01T00:00:00." + std::string(400, '0') + "1Z'", errc::result_out_of_range, 0);
+    // A field that is missing or too large, two gaps, a gap of no group, and a prefix that drops a bit.
+    for (const std::string_view text : {"ip''",
+                                        "ip'192.0.2'",
+                                        "ip'192.0.2.1.1'",
+                                        "ip'192.0.2.256'",
+                                        "ip'192.0.02.1'",
+                                        "ip'192.0.2.'",
+                                        "ip'1:2:3:4:5:6:7'",
+                                        "ip'1:2:3:4:5:6:7:8:9'",
+                                        "ip'1:2:3:4:5:6:7:8::'",
+                                        "ip'1::2::3'",
+                                        "ip'12345::'",
+                                        "ip':::'",
+                                        "ip'1:'",
+                                        "ip':1::'",
+                                        "ip'::1:'",
+                                        "ip'::1.2.3'",
+                                        "ip'1:2:3:4:5:6:7:1.2.3.4'",
+                                        "ip'fe80::1%eth0'",
+                                        "ip'192.0.2.0/33'",
+                                        "ip'192.0.2.0/024'",
+                                        "ip'192.0.2.0/'",
+                                        "ip'192.0.2.0/256'",
+                                        "ip'::/129'",
+                                        "ip'192.0.2.42/24'",
+                                        "ip'2001:db8:1233::/44'",
+                                        "ip<<1>>"})
+        is_an_error(text, errc::not_valid_edn, 0);
     is_an_error("h'0'", errc::not_valid_edn, 0);
     is_an_error("b64'AB'", errc::not_valid_edn, 0);
     is_an_error("t1<<h'ff'>>", errc::invalid_utf8, 0);
@@ -594,6 +692,32 @@ void json_becomes_a_struct()
     check(read == offer{"Fiat", 5, {1.5, 2, -300}, std::nullopt}, json);
 }
 
+// A log has one object in each line. The program reads one after the other until the message ends.
+void a_text_with_several_items_is_read()
+{
+    for (const std::string_view text : {"1 2 3", "1, 2, 3", "1,2,3,", "\n1\n2\n3\n", "1/a/2 #b\n3 "}) {
+        bytes message;
+        const auto whole = cbor::parse_edn(message, text);
+        check(whole && whole.offset == text.size(), text);
+        std::vector<int> numbers;
+        std::span<const std::byte> rest{message};
+        while (!rest.empty()) {
+            int number = 0;
+            const auto one = cbor::structs::decode(rest, number);
+            if (!one)
+                break;
+            numbers.push_back(number);
+            rest = rest.subspan(one.offset);
+        }
+        check(numbers == std::vector{1, 2, 3}, text);
+    }
+    for (const std::string_view text : {"", " \n", "/no item/"}) {
+        bytes message;
+        const auto whole = cbor::parse_edn(message, text);
+        check(whole && whole.offset == text.size() && message.empty(), text);
+    }
+}
+
 } // namespace
 
 int main()
@@ -601,7 +725,10 @@ int main()
     the_examples_of_the_rfc_are_read_and_written();
     the_examples_of_the_draft_are_read();
     a_byte_string_that_is_a_text_is_written_as_one();
+    a_time_is_read_and_written();
+    an_address_is_read_and_written();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
+    a_text_with_several_items_is_read();
     return count_of_failures == 0 ? 0 : 1;
 }

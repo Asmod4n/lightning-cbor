@@ -1,9 +1,13 @@
 // The text of cbor::diagnose. A floating-point number has an exponent where Number::toString of ECMA-262
 // gives it one. https://tc39.es/ecma262/#sec-numeric-types-number-tostring
 #include "edn_common.hpp"
+#include "edn_ip.hpp"
+#include "edn_time.hpp"
 
 #include <cbor/detail/find_the_error.hpp>
 #include <cbor/detail/sink.hpp>
+#include <cbor/detail/skip.hpp>
+#include <cbor/detail/time_tags.hpp>
 #include <cbor/edn.hpp>
 #if defined(WITH_GMP)
 #include <cbor/gmp.hpp>
@@ -11,7 +15,10 @@
 
 #include <charconv>
 #include <cmath>
+#include <format>
+#include <iterator>
 #include <memory>
+#include <optional>
 
 namespace cbor
 {
@@ -29,10 +36,26 @@ inline constexpr std::uint8_t delete_character = 0x7f;
 inline constexpr double least_number_with_no_exponent = 1e-6;
 inline constexpr double least_large_number_with_an_exponent = 1e21;
 
+inline constexpr std::uint64_t tag_of_a_period = 1003;
+inline constexpr std::uint64_t no_tag = std::numeric_limits<std::uint64_t>::max();
+
 struct open_container {
     major_type major;
     std::uint64_t items_of_the_whole;
     std::uint64_t items_left;
+    std::uint64_t tag_that_gives_the_meaning = no_tag;
+    bool is_in_utc = false;
+    bool is_behind_the_key_of_the_base_time = false;
+
+    constexpr bool has_the_meaning_of(std::uint64_t tag) const noexcept
+    {
+        return tag_that_gives_the_meaning == tag;
+    }
+    constexpr std::uint64_t count_of_items_up_to_this() const noexcept
+    {
+        return items_of_the_whole - items_left;
+    }
+    constexpr bool is_at_a_key() const noexcept { return items_left % items_of_a_pair != 0; }
 };
 
 template <class Number, class... Format>
@@ -296,13 +319,276 @@ constexpr void append_what_stands_before_the_next_item(std::string &text, const 
         text.append(", ");
 }
 
-constexpr open_container container_of(const head &found) noexcept
+struct seconds_and_digits_of_the_fraction {
+    std::int64_t seconds;
+    std::string digits;
+};
+
+inline std::optional<seconds_and_digits_of_the_fraction> time_of_the_integer(const head &found)
+{
+    constexpr auto greatest = static_cast<std::uint64_t>(last_second_of_the_year_9999);
+    constexpr auto greatest_of_a_negative = static_cast<std::uint64_t>(-1 - first_second_of_the_year_0000);
+    if (found.major == major_type::unsigned_integer && found.argument <= greatest)
+        return seconds_and_digits_of_the_fraction{static_cast<std::int64_t>(found.argument), {}};
+    if (found.major == major_type::negative_integer && found.argument <= greatest_of_a_negative)
+        return seconds_and_digits_of_the_fraction{-1 - static_cast<std::int64_t>(found.argument), {}};
+    return std::nullopt;
+}
+
+inline std::optional<seconds_and_digits_of_the_fraction> time_of_the_floating_point_number(double number)
+{
+    const double seconds = std::floor(number);
+    const bool is_a_time =
+        seconds >= static_cast<double>(first_second_of_the_year_0000) &&
+        seconds <= static_cast<double>(last_second_of_the_year_9999) &&
+        (std::abs(number) >= least_number_with_no_exponent || (number == 0 && !std::signbit(number)));
+    if (!is_a_time)
+        return std::nullopt;
+    std::string decimal;
+    append_the_finite_number(decimal, number);
+    std::string digits = decimal.substr(decimal.find('.') + 1);
+    return seconds_and_digits_of_the_fraction{
+        static_cast<std::int64_t>(seconds), number < 0 ? one_minus_the_fraction(std::move(digits)) : digits};
+}
+
+inline bool the_date_time_is_appended(std::string &text, std::string_view prefix, const head &found)
+{
+    const std::optional<seconds_and_digits_of_the_fraction> time =
+        is_a_floating_point_number(found)
+            ? time_of_the_floating_point_number(std::bit_cast<double>(bits_of_double_precision(found)))
+            : time_of_the_integer(found);
+    if (!time)
+        return false;
+    std::format_to(std::back_inserter(text), "{}'{:%FT%T}{}{}Z'", prefix,
+                   std::chrono::sys_seconds{std::chrono::seconds{time->seconds}},
+                   time->digits.empty() ? "" : ".", time->digits);
+    return true;
+}
+
+template <byte B>
+constexpr bool the_time_is_in_utc(cursor<B> at, std::uint64_t pairs, std::span<const B> encoded)
+{
+    constexpr std::uint64_t critical_key_of_the_timescale = 13;
+    constexpr std::uint64_t argument_of_the_key_minus_1 = 0;
+    constexpr std::uint64_t argument_of_the_key_minus_13 = 12;
+    report_of_the_error report;
+    for (std::uint64_t pair = 0; pair < pairs; ++pair) {
+        head key{};
+        std::ignore = read_head(at, key);
+        at = skip_data_items(std::move(at), 1, encoded, report);
+        if (!at) [[unlikely]]
+            return false;
+        const bool is_the_timescale =
+            (key.major == major_type::unsigned_integer && key.argument == critical_key_of_the_timescale) ||
+            (key.major == major_type::negative_integer &&
+             (key.argument == argument_of_the_key_minus_1 || key.argument == argument_of_the_key_minus_13));
+        head value{};
+        std::ignore = read_head(at, value);
+        if (is_the_timescale && (value.major != major_type::unsigned_integer || value.argument != 0))
+            return false;
+        at = skip_data_items(std::move(at), 1, encoded, report);
+        if (!at) [[unlikely]]
+            return false;
+    }
+    return true;
+}
+
+inline void append_the_ipv4_address(std::string &text, std::span<const std::byte> octets)
+{
+    std::string_view separator;
+    for (const std::byte octet : octets) {
+        text.append(separator);
+        append_the_characters_of(text, std::to_integer<unsigned>(octet));
+        separator = ".";
+    }
+}
+
+inline void append_the_ipv6_address(std::string &text,
+                                    std::span<const std::byte, bytes_of_an_ipv6_address> octets)
+{
+    constexpr int base_sixteen = 16;
+    constexpr std::size_t count_of_groups = bytes_of_an_ipv6_address / sizeof(std::uint16_t);
+    constexpr std::array prefix_of_a_mapped_ipv4_address{
+        std::byte{}, std::byte{}, std::byte{}, std::byte{}, std::byte{},     std::byte{},
+        std::byte{}, std::byte{}, std::byte{}, std::byte{}, std::byte{0xff}, std::byte{0xff}};
+    if (std::ranges::equal(octets.first<prefix_of_a_mapped_ipv4_address.size()>(),
+                           prefix_of_a_mapped_ipv4_address)) {
+        text.append("::ffff:");
+        append_the_ipv4_address(text, octets.last<bytes_of_an_ipv4_address>());
+        return;
+    }
+    std::array<std::uint16_t, count_of_groups> groups{};
+    for (auto &&[group, pair] : std::views::zip(groups, chunk<sizeof(std::uint16_t)>(octets)))
+        group = static_cast<std::uint16_t>((unsigned{to_uint8(pair.front())} << bits_of_an_octet) |
+                                           to_uint8(pair.back()));
+    std::size_t place_of_the_zeros = count_of_groups;
+    std::size_t count_of_zeros = 1;
+    for (std::size_t place = 0; place < count_of_groups; ++place) {
+        const auto from_here = std::span{groups}.subspan(place);
+        const auto zeros = static_cast<std::size_t>(std::ranges::distance(
+            from_here | std::views::take_while([](std::uint16_t group) { return group == 0; })));
+        if (zeros > count_of_zeros) {
+            place_of_the_zeros = place;
+            count_of_zeros = zeros;
+        }
+    }
+    const auto append_the_groups = [&text](std::span<const std::uint16_t> some_groups) {
+        std::string_view separator;
+        for (const std::uint16_t group : some_groups) {
+            text.append(separator);
+            append_the_characters_of(text, group, base_sixteen);
+            separator = ":";
+        }
+    };
+    append_the_groups(std::span{groups}.first(place_of_the_zeros));
+    if (place_of_the_zeros == count_of_groups)
+        return;
+    text.append("::");
+    append_the_groups(std::span{groups}.subspan(place_of_the_zeros + count_of_zeros));
+}
+
+inline void append_the_ip_address(std::string &text, std::string_view prefix,
+                                  std::span<const std::byte> octets,
+                                  std::optional<std::uint64_t> length_of_the_prefix)
+{
+    text.append(prefix);
+    text.push_back('\'');
+    if (octets.size() == bytes_of_an_ipv4_address)
+        append_the_ipv4_address(text, octets);
+    else
+        append_the_ipv6_address(text, octets.first<bytes_of_an_ipv6_address>());
+    if (length_of_the_prefix) {
+        text.push_back('/');
+        append_the_characters_of(text, *length_of_the_prefix);
+    }
+    text.push_back('\'');
+}
+
+constexpr std::size_t size_of_the_address_of(std::uint64_t tag) noexcept
+{
+    return tag == tag_of_ipv4 ? bytes_of_an_ipv4_address : tag == tag_of_ipv6 ? bytes_of_an_ipv6_address : 0;
+}
+
+template <byte B>
+cursor<B> append_the_ip_address_behind_the_tag(std::string &text, cursor<B> behind_the_tag,
+                                               std::size_t size_of_the_address)
+{
+    constexpr std::uint64_t length_and_octets = 2;
+    std::optional<std::uint64_t> length_of_the_prefix;
+    head found{};
+    cursor<B> at = read_head(std::move(behind_the_tag), found);
+    if (at && found.major == major_type::array && found.argument == length_and_octets) {
+        head length{};
+        at = read_head(std::move(at), length);
+        if (!at || length.major != major_type::unsigned_integer ||
+            length.argument > size_of_the_address * bits_of_an_octet)
+            return {};
+        length_of_the_prefix = length.argument;
+        at = read_head(std::move(at), found);
+    }
+    if (!at || found.major != major_type::byte_string || found.argument > size_of_the_address)
+        return {};
+    const front_and_rest<B> parts = split_at(std::move(at), found.argument);
+    if (!parts.rest())
+        return {};
+    const std::span<const std::byte> content = view_as<std::byte>(parts.front());
+    const bool is_valid = length_of_the_prefix
+                              ? every_bit_behind_the_prefix_is_zero(content, *length_of_the_prefix) &&
+                                    (content.empty() || content.back() != std::byte{})
+                              : content.size() == size_of_the_address;
+    if (!is_valid)
+        return {};
+    std::array<std::byte, bytes_of_an_ipv6_address> octets{};
+    std::ranges::copy(content, octets.begin());
+    append_the_ip_address(text, "IP", std::span{octets}.first(size_of_the_address), length_of_the_prefix);
+    return parts.rest();
+}
+
+constexpr std::uint64_t tag_that_gives_the_meaning_of(const head &found,
+                                                      std::span<const open_container> around) noexcept
+{
+    constexpr std::uint64_t count_of_the_times_of_a_period = 2;
+    if (found.major == major_type::tag)
+        return found.argument;
+    if (around.empty())
+        return no_tag;
+    const open_container &parent = around.back();
+    if (parent.major == major_type::tag)
+        return parent.tag_that_gives_the_meaning;
+    const bool is_a_time_of_a_period = found.major == major_type::map && parent.major == major_type::array &&
+                                       parent.has_the_meaning_of(tag_of_a_period) &&
+                                       parent.count_of_items_up_to_this() <= count_of_the_times_of_a_period;
+    return is_a_time_of_a_period ? tag_of_an_extended_time : no_tag;
+}
+
+template <byte B>
+constexpr open_container container_of(const head &found, std::span<const open_container> around,
+                                      const cursor<B> &behind_the_head, std::span<const B> encoded)
 {
     const std::uint64_t items = found.major == major_type::tag ? 1
                                 : found.major == major_type::map
                                     ? saturating_mul(found.argument, items_of_a_pair)
                                     : found.argument;
-    return {found.major, items, items};
+    open_container opened{found.major, items, items, tag_that_gives_the_meaning_of(found, around)};
+    opened.is_in_utc = found.major == major_type::map && opened.has_the_meaning_of(tag_of_an_extended_time) &&
+                       the_time_is_in_utc(behind_the_head, found.argument, encoded);
+    return opened;
+}
+
+template <byte B>
+void append_the_byte_string_in(std::string &text, std::span<const open_container> around,
+                               std::span<const B> content)
+{
+    if (around.empty()) {
+        append_the_byte_string(text, content);
+        return;
+    }
+    const open_container &parent = around.back();
+    const std::size_t size_of_the_address =
+        parent.major == major_type::array ? size_of_the_address_of(parent.tag_that_gives_the_meaning) : 0;
+    if (size_of_the_address != 0 && content.size() == size_of_the_address &&
+        parent.count_of_items_up_to_this() == 1)
+        append_the_ip_address(text, "ip", view_as<std::byte>(content), std::nullopt);
+    else if (size_of_the_address != 0 || parent.major == major_type::tag)
+        append_the_prefixed_literal(text, "h", content);
+    else
+        append_the_byte_string(text, content);
+}
+
+inline bool the_base_time_is_appended(std::string &text, std::span<open_container> around, const head &found)
+{
+    constexpr std::uint64_t key_of_the_base_time = 1;
+    if (around.empty() || !around.back().is_in_utc)
+        return false;
+    open_container &parent = around.back();
+    if (parent.is_at_a_key()) {
+        parent.is_behind_the_key_of_the_base_time =
+            found.major == major_type::unsigned_integer && found.argument == key_of_the_base_time;
+        return false;
+    }
+    return parent.is_behind_the_key_of_the_base_time && the_date_time_is_appended(text, "dt", found);
+}
+
+template <byte B>
+cursor<B> append_the_tagged_item_as_one_literal(std::string &text, const head &tag, const cursor<B> &at)
+{
+    if (is_the_tag_of_a_bignum(tag)) {
+        std::span<const B> content;
+        cursor<B> behind_the_bignum = read_the_bignum_behind_the_tag(at, content);
+        const bool is_appended =
+            behind_the_bignum &&
+            the_bignum_is_appended_in_decimal(text, content, tag.argument == tag_of_a_negative_bignum);
+        return is_appended ? behind_the_bignum : cursor<B>{};
+    }
+    if (tag.argument == tag_of_an_epoch_based_time) {
+        head number{};
+        cursor<B> behind_the_number = read_head(at, number);
+        return behind_the_number && the_date_time_is_appended(text, "DT", number) ? behind_the_number
+                                                                                  : cursor<B>{};
+    }
+    const std::size_t size_of_the_address = size_of_the_address_of(tag.argument);
+    return size_of_the_address != 0 ? append_the_ip_address_behind_the_tag(text, at, size_of_the_address)
+                                    : cursor<B>{};
 }
 
 template <byte B>
@@ -317,12 +603,16 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
         at = read_head_or_report(std::move(at), found, encoded, report);
         if (!at) [[unlikely]]
             return {};
+        const std::span<open_container> around = std::span{containers}.first(count_of_open_containers);
+        const bool is_a_base_time = the_base_time_is_appended(text, around, found);
         switch (found.major) {
         case major_type::unsigned_integer:
-            append_the_characters_of(text, found.argument);
+            if (!is_a_base_time)
+                append_the_characters_of(text, found.argument);
             break;
         case major_type::negative_integer:
-            append_the_negative_integer(text, found.argument);
+            if (!is_a_base_time)
+                append_the_negative_integer(text, found.argument);
             break;
         case major_type::byte_string:
         case major_type::text_string: {
@@ -331,11 +621,7 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
             if (!content.rest()) [[unlikely]]
                 return {};
             if (found.major == major_type::byte_string) {
-                const auto open = std::span{containers}.first(count_of_open_containers);
-                if (!open.empty() && open.back().major == major_type::tag)
-                    append_the_prefixed_literal(text, "h", content.front());
-                else
-                    append_the_byte_string(text, content.front());
+                append_the_byte_string_in(text, around, content.front());
             } else if (!the_utf8_is_appended_as_a_string(text, content.front(), '"')) [[unlikely]] {
                 report(errc::invalid_utf8, place_of_the_head);
                 return {};
@@ -348,17 +634,13 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
                 report(errc::not_well_formed, place_of_the_head);
                 return {};
             }
-            append_the_simple_value_or_the_float(text, found);
+            if (!is_a_base_time)
+                append_the_simple_value_or_the_float(text, found);
             break;
         case major_type::tag:
-            if (is_the_tag_of_a_bignum(found)) {
-                std::span<const B> content;
-                cursor<B> behind_the_bignum = read_the_bignum_behind_the_tag(at, content);
-                if (behind_the_bignum && the_bignum_is_appended_in_decimal(
-                                             text, content, found.argument == tag_of_a_negative_bignum)) {
-                    at = std::move(behind_the_bignum);
-                    break;
-                }
+            if (cursor<B> behind_the_literal = append_the_tagged_item_as_one_literal(text, found, at)) {
+                at = std::move(behind_the_literal);
+                break;
             }
             append_the_characters_of(text, found.argument);
             [[fallthrough]];
@@ -369,7 +651,8 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
                 return {};
             }
             ++count_of_open_containers;
-            std::span{containers}.first(count_of_open_containers).back() = container_of(found);
+            std::span{containers}.first(count_of_open_containers).back() =
+                container_of(found, std::span<const open_container>{around}, at, encoded);
             text.push_back(character_that_opens(found.major));
             break;
         }
