@@ -49,7 +49,6 @@ template <unsigned_integer T> constexpr bool takes(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer;
 }
-#if defined(__SIZEOF_INT128__)
 inline constexpr std::uint64_t tag_of_an_unsigned_bignum = 2;
 inline constexpr std::uint64_t tag_of_a_negative_bignum = 3;
 
@@ -59,6 +58,7 @@ constexpr bool is_the_tag_of_a_bignum(const head &found) noexcept
            (found.argument == tag_of_an_unsigned_bignum || found.argument == tag_of_a_negative_bignum);
 }
 
+#if defined(__SIZEOF_INT128__)
 template <class T>
     requires is_the_bignum<T> || big_integer_of_a_library<T>
 constexpr bool takes(const head &found) noexcept

@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: test/run.sh [<compiler> <standard>]
-# Compiles the library and its tests with one call of the compiler, in podman. The tests are static_asserts, so they
-# passed when the call succeeds. The compiler is g++-16 with C++26 when none is named. TEST_IMAGE names the image.
+# Compiles the library and its tests with one call of the compiler, in podman, and runs the program. Most tests are
+# static_asserts, so they passed when the call succeeds. The compiler is g++-16 with C++26 when none is named. TEST_IMAGE names the image.
 # clang++ compiles with no exceptions and g++ with them, because the library works in both builds.
 # A run that passes leaves a stamp for the files as they stood at its start; the guard before a push to dev looks
 # for that stamp.
@@ -19,7 +19,8 @@ esac
 case $1 in clang*) flags+=(-fno-exceptions) ;; esac
 [ "$1 $2" != "g++-16 26" ] || flags+=(-freflection)
 start=$EPOCHSECONDS
-"$1" "-std=c++$2" "${flags[@]}" -DCBOR_HAS_SIMDUTF -Iinclude -isystem third_party/pfr/include -fsyntax-only test/test.cpp src/edn.cpp
-echo "$1, C++$2: every static_assert holds, $((EPOCHSECONDS - start)) s"' run "${1:-g++-16}" "${2:-26}"
+"$1" "-std=c++$2" "${flags[@]}" -DCBOR_HAS_SIMDUTF -Iinclude -isystem third_party/pfr/include test/test.cpp src/edn.cpp src/parse_edn.cpp -lsimdutf -o /tmp/cbor_test
+/tmp/cbor_test
+echo "$1, C++$2: the tests passed, $((EPOCHSECONDS - start)) s"' run "${1:-g++-16}" "${2:-26}"
 mkdir -p "$(dirname "$stamp")"
 touch "$stamp"

@@ -1,9 +1,11 @@
-// The tests pass when this file compiles. A read outside of the bytes, an overflow or a leak is no constant
-// expression, so it does not compile either. The first part is the test vectors of RFC 8949, which the
-// compiler reads from the text of the RFC: the examples of Appendix A, and the items of Appendix F that are
-// not well-formed. The second part is what the declarations of the library promise.
+// The tests of cbor::structs, cbor::schema and at_path pass when this file compiles. A read outside of the
+// bytes, an overflow or a leak is no constant expression, so it does not compile either. The first part is
+// the test vectors of RFC 8949, which the compiler reads from the text of the RFC: the examples of Appendix
+// A, and the items of Appendix F that are not well-formed. The second part is what the declarations of the
+// library promise. The third part is the diagnostic notation, and it passes when the program runs.
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
+#include <cbor/edn.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -15,9 +17,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <print>
 #include <span>
 #include <string>
 #include <string_view>
@@ -584,8 +588,11 @@ struct trip_of_std {
     std::vector<std::string> stops;
     std::pair<std::uint8_t, std::string> note;
 };
+// The text is one longer than the longest that a std::string holds without memory.
+constexpr std::string_view text_that_takes_memory = "a text of 16 cha";
+static_assert(text_that_takes_memory.size() == std::string{}.capacity() + 1);
 static_assert([] {
-    const std::string text = "a text that no small string holds without memory";
+    const std::string text{text_that_takes_memory};
     std::vector<trip_of_std> sent;
     sent.push_back({text, text, {text, text}, {1, text}});
     sent.push_back({text, std::nullopt, {}, {2, text}});
@@ -619,7 +626,7 @@ struct note_of_std {
     std::vector<std::string> lines;
 };
 static_assert([] {
-    const std::string text = "a text that no small string holds without memory";
+    const std::string text{text_that_takes_memory};
     note_of_std sent;
     sent.text = text;
     sent.lines.push_back(text);
@@ -745,4 +752,132 @@ static_assert(error_of_the_tag_after_27(0) == errc::incorrect_type);
 static_assert(error_of_the_tag_after_27(1) == errc::shared_value_not_supported);
 static_assert(error_of_the_tag_after_27(2) == errc::shared_value_not_supported);
 
+// ---- The diagnostic notation: draft-ietf-cbor-edn-literals-29, and JSON ----
+//
+// The standard library reads and writes no floating-point number at compile time, so these checks run.
+
+int count_of_failures = 0;
+void check(bool holds, std::string_view text)
+{
+    if (holds)
+        return;
+    ++count_of_failures;
+    std::println("failed: {}", text);
+}
+
+template <class T> void all_are(const T &value, std::initializer_list<std::string_view> texts)
+{
+    for (const std::string_view text : texts) {
+        bytes message = encoded(true);
+        const auto r = cbor::parse_edn(message, text);
+        check(r && r.offset == text.size() && message == joined(encoded(true), encoded(value)), text);
+    }
+}
+
+void is_an_error(std::string_view text, errc code, std::size_t place)
+{
+    bytes message = encoded(true);
+    const auto r = cbor::parse_edn(message, text);
+    check(r.ec == code && r.offset == place && message == encoded(true), text);
+}
+
+// Each example of RFC 8949 gives the item of the table, and what diagnose writes for the item gives it again.
+void the_examples_of_the_rfc_are_read_and_written()
+{
+    for (const test_vector &row : appendix_a.rows()) {
+        if (row.text().contains('_'))
+            continue;
+        const bool is_a_longer_form = std::ranges::any_of(appendix_a.rows(), [&](const test_vector &other) {
+            return other.text() == row.text() && other.size < row.size;
+        });
+        bytes message;
+        check(bool{cbor::parse_edn(message, row.text()).ec == errc{}}, row.text());
+        check(is_a_longer_form || std::ranges::equal(message, row.item()), row.text());
+        std::string text;
+        const auto written = cbor::diagnose(text, row.item());
+        bytes again;
+        const auto read = cbor::parse_edn(again, text);
+        check(written && read && again == message, text);
+    }
+}
+
+// The texts of one call stand in the draft as the same value: sections 2.1 to 2.4 and 3.1 to 3.5.
+void the_examples_of_the_draft_are_read()
+{
+    all_are(4711, {"4711", "0x1267", "0o11147", "0b1001001100111", "0x1267_3", "4711 /* HMAC 256/64 */"});
+    all_are(1.5, {"1.5", "0.15e1", "15e-1", "0x1.8p0", "0x18p-4", "1.5_2", "float'3e00'"});
+    all_are(0, {"0", "-0", "/HMAC 256//64/ 0 # a comment\n"});
+    all_are(std::string{"Domino's \U0001F073 + \u2318"},
+            {R"("D\u{6f}mino's \u{1F073} + \u{2318}")", R"("D\u006Fmino's \uD83C\uDC73 + \u2318")",
+             "\"Domino's \U0001F073 + \u2318\""});
+    all_are(std::string{R"([^ \t\n\r"'`])"}, {R"(``[^ \t\n\r"'`]``)", R"("[^ \\t\\n\\r\"'`]")"});
+    all_are(std::string{"``text''"}, {"```\n``text''```", "```\r\n``text''```"});
+    all_are(std::string{"a = ``foo``"}, {"``` a = ``foo`` ```"});
+    all_are(std::tuple{1, 2, 3}, {"[1, 2, 3]", "[1, 2, 3,]", "[1  2  3]", "[1  2  3,]", "[1  2, 3]",
+                                  "[1  2, 3,]", "[1, 2  3]", "[1, 2  3,]", "[_1 1, 2, 3]"});
+    all_are(one_text{"c"}, {R"({"b": "c"})", R"({"b": "c",})", "{_1 `b`:`c` }"});
+    const std::string hello = "Hello world";
+    all_are(bytes(std::from_range, std::as_bytes(std::span{hello})),
+            {"'Hello world'", "h'48656c6c6f20776f726c64'", "h'4 86 56c 6c6f /a comment/\n 20776 f726c64'",
+             "b64'SGVsbG8gd29ybGQ'", "b64'SGVsbG8gd29ybGQ= # a comment'", "b64<<`SGVsbG8gd29ybGQ`>>",
+             "b1<<'Hello', h'20', \"world\">>"});
+    all_are(hello, {"t1<<\"Hello\", h'20', 'world'>>", "t1'Hello world'"});
+    all_are(joined(encoded(hello), encoded(nullptr)), {R"(<<"Hello world", null>>)"});
+}
+
+// The structure of a text is refused, and the place is the place of the fault.
+void a_text_that_is_no_notation_is_an_error()
+{
+    is_an_error("", errc::unexpected_end, 0);
+    is_an_error("[1", errc::unexpected_end, 2);
+    is_an_error(R"("text)", errc::unexpected_end, 5);
+    is_an_error("1 2", errc::not_valid_edn, 2);
+    is_an_error("[[][]]", errc::not_valid_edn, 3);
+    is_an_error("[1}", errc::not_valid_edn, 2);
+    is_an_error("{1}", errc::not_valid_edn, 2);
+    is_an_error("+1", errc::not_valid_edn, 0);
+    is_an_error("[01]", errc::not_valid_edn, 1);
+    is_an_error("// a comment\n1", errc::not_valid_edn, 1);
+    is_an_error("simple(24)", errc::not_valid_edn, 7);
+    is_an_error("dt'2013-03-21T20:04:00Z'", errc::not_valid_edn, 0);
+    is_an_error("h'0'", errc::not_valid_edn, 0);
+    is_an_error("b64'AB'", errc::not_valid_edn, 0);
+    is_an_error("t1<<h'ff'>>", errc::invalid_utf8, 0);
+    is_an_error(R"("\ud800")", errc::not_valid_edn, 1);
+    is_an_error("\"\xff\"", errc::invalid_utf8, 1);
+    is_an_error("1e999", errc::result_out_of_range, 0);
+    is_an_error("18446744073709551616(1)", errc::result_out_of_range, 0);
+    constexpr std::size_t greatest_depth = 128;
+    is_an_error(std::string(greatest_depth, '[') + "1", errc::unexpected_end, greatest_depth + 1);
+    is_an_error(std::string(greatest_depth + 1, '['), errc::nested_too_deep, greatest_depth);
+}
+
+// A program reads JSON with it and gets its own type. JSON writes a price of 5 with no point.
+struct offer {
+    std::string make;
+    double price;
+    std::vector<double> ratings;
+    std::optional<std::string> note;
+    bool operator==(const offer &) const = default;
+};
+void json_becomes_a_struct()
+{
+    constexpr std::string_view json =
+        R"({"make": "Fiat", "price": 5, "ratings": [1.5, 2, -3e2], "note": null})";
+    bytes message;
+    offer read{};
+    check(bool{cbor::parse_edn(message, json).ec == errc{}}, json);
+    check(bool{cbor::structs::decode(message, read).ec == errc{}}, json);
+    check(read == offer{"Fiat", 5, {1.5, 2, -300}, std::nullopt}, json);
+}
+
 } // namespace
+
+int main()
+{
+    the_examples_of_the_rfc_are_read_and_written();
+    the_examples_of_the_draft_are_read();
+    a_text_that_is_no_notation_is_an_error();
+    json_becomes_a_struct();
+    return count_of_failures == 0 ? 0 : 1;
+}

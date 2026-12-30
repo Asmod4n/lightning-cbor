@@ -142,14 +142,15 @@ template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
     return content.rest();
 }
 
-template <class S, character T> constexpr void append(S &sink, T value)
+struct octets_of_a_character {
+    std::array<std::byte, rfc3629::most_octets_of_a_character> octets;
+    std::size_t count;
+    constexpr std::span<const std::byte> used() const noexcept { return std::span{octets}.first(count); }
+};
+
+constexpr octets_of_a_character octets_of(char32_t scalar_value) noexcept
 {
-    const auto scalar_value = char32_t{std::bit_cast<std::make_unsigned_t<T>>(value)};
     const std::size_t count = count_of_octets_of(scalar_value);
-    if (!is_a_unicode_scalar_value(scalar_value) || count > most_octets_of_one<T>) [[unlikely]] {
-        sink.has_invalid_utf8 = true;
-        return;
-    }
     std::array<std::byte, rfc3629::most_octets_of_a_character> octets{};
     const std::uint8_t marker_of_the_first_octet = count == 2   ? rfc3629::first_octet_of_two
                                                    : count == 3 ? rfc3629::first_octet_of_three
@@ -161,8 +162,20 @@ template <class S, character T> constexpr void append(S &sink, T value)
         bits_left >>= rfc3629::count_of_bits_of_a_tail_octet;
     }
     octets.front() = static_cast<std::byte>(marker_of_the_first_octet | bits_left);
-    sink.put(head_in_shortest_form(major_type::text_string, count).used());
-    sink.put(std::span<const std::byte>{octets}.first(count));
+    return {octets, count};
+}
+
+template <class S, character T> constexpr void append(S &sink, T value)
+{
+    const auto scalar_value = char32_t{std::bit_cast<std::make_unsigned_t<T>>(value)};
+    if (!is_a_unicode_scalar_value(scalar_value) || count_of_octets_of(scalar_value) > most_octets_of_one<T>)
+        [[unlikely]] {
+        sink.has_invalid_utf8 = true;
+        return;
+    }
+    const octets_of_a_character character = octets_of(scalar_value);
+    sink.put(head_in_shortest_form(major_type::text_string, character.count).used());
+    sink.put(character.used());
 }
 
 template <class S, string T> constexpr void append(S &sink, const T &value)

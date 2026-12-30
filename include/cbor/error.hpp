@@ -28,6 +28,8 @@ enum class errc : std::uint8_t {
     /// The text of a path that the program gives at run time is no path that `at_path` reads. The offset is a
     /// place in the text of the path.
     not_valid_path,
+    /// The text that `parse_edn` reads is no diagnostic notation. The offset is a place in the text.
+    not_valid_edn,
 };
 
 /// What a decode gives back. It is tested as a named object: `auto r = decode(...); if (!r)`.

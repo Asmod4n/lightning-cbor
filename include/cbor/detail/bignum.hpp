@@ -156,13 +156,9 @@ bytes_in_network_byte_order_of(unsigned_integer_of_128_bits number) noexcept
     return std::bit_cast<std::array<std::byte, bytes_of_128_bits>>(in_network_byte_order);
 }
 
-template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
+template <class S>
+constexpr void append_the_number_and_its_sign(S &sink, unsigned_integer_of_128_bits number, bool is_negative)
 {
-    bool is_negative = false;
-    if constexpr (std::same_as<T, signed_integer_of_128_bits>)
-        is_negative = value < 0;
-    const auto as_stored = static_cast<unsigned_integer_of_128_bits>(value);
-    const unsigned_integer_of_128_bits number = is_negative ? ~as_stored : as_stored;
     const auto upper = static_cast<std::uint64_t>(number >> bits_of_64_bits);
     const auto lower = static_cast<std::uint64_t>(number & std::numeric_limits<std::uint64_t>::max());
     if (upper == 0) {
@@ -179,6 +175,15 @@ template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T
                                         is_negative ? tag_of_a_negative_bignum : tag_of_an_unsigned_bignum));
     sink.put_head(head_in_shortest_form(major_type::byte_string, without_leading_zeroes.size()));
     sink.put(without_leading_zeroes);
+}
+
+template <class S, integer_of_128_bits T> constexpr void append(S &sink, const T &value)
+{
+    bool is_negative = false;
+    if constexpr (std::same_as<T, signed_integer_of_128_bits>)
+        is_negative = value < 0;
+    const auto as_stored = static_cast<unsigned_integer_of_128_bits>(value);
+    append_the_number_and_its_sign(sink, is_negative ? ~as_stored : as_stored, is_negative);
 }
 #endif
 

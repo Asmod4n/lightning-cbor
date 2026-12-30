@@ -1,5 +1,7 @@
 // The text of cbor::diagnose. A floating-point number has an exponent where Number::toString of ECMA-262
 // gives it one. https://tc39.es/ecma262/#sec-numeric-types-number-tostring
+#include "edn_common.hpp"
+
 #include <cbor/detail/find_the_error.hpp>
 #include <cbor/detail/sink.hpp>
 #include <cbor/edn.hpp>
@@ -9,7 +11,6 @@
 
 #include <charconv>
 #include <cmath>
-#include <functional>
 #include <memory>
 
 namespace cbor
@@ -18,7 +19,6 @@ namespace cbor
 namespace detail::edn
 {
 
-inline constexpr std::size_t greatest_count_of_open_containers = 128;
 inline constexpr std::size_t greatest_count_of_characters_of_a_number = 32;
 inline constexpr std::uint64_t items_of_a_pair = 2;
 inline constexpr std::string_view hexadecimal_digits = "0123456789abcdef";
@@ -362,18 +362,9 @@ cursor<B> append_the_data_item(std::string &text, cursor<B> at, std::span<const 
     }
 }
 
-template <byte B>
-bool the_bytes_stand_in_the_text(std::span<const B> encoded, const std::string &text) noexcept
-{
-    const std::span<const char> bytes = view_as<char>(encoded);
-    const std::less<const char *> stands_before;
-    return !bytes.empty() && stands_before(std::to_address(bytes.begin()), std::to_address(text.end())) &&
-           stands_before(std::to_address(text.begin()), std::to_address(bytes.end()));
-}
-
 decode_result append_the_first_data_item(std::string &text, std::span<const std::byte> encoded)
 {
-    if (the_bytes_stand_in_the_text(encoded, text)) [[unlikely]]
+    if (the_two_overlap(view_as<char>(encoded), text)) [[unlikely]]
         throw_invalid_argument("cbor: diagnose does not read bytes that stand in its own text");
     size_that_comes_back_after_a_throw<std::string> guard{text};
     report_of_the_error report;

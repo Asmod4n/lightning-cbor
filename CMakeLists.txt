@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(lightning-cbor VERSION 0.1.0 LANGUAGES CXX)
 
-add_library(cbor STATIC src/edn.cpp)
+add_library(cbor STATIC src/edn.cpp src/parse_edn.cpp)
 add_library(lightning-cbor::cbor ALIAS cbor)
 set_target_properties(cbor PROPERTIES OUTPUT_NAME lightning-cbor CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(cbor PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -37,10 +37,12 @@ write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-conf
 install(FILES cmake/lightning-cbor-config.cmake ${CMAKE_CURRENT_BINARY_DIR}/lightning-cbor-config-version.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/lightning-cbor)
 
-# The tests are static_asserts, so a build of the library runs them.
+# Most tests are static_asserts, so a build of the library runs them. ctest runs the rest.
 option(BUILD_TESTING "The tests are built" ${PROJECT_IS_TOP_LEVEL})
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
-    add_library(cbor_test OBJECT test/test.cpp)
+    enable_testing()
+    add_executable(cbor_test test/test.cpp)
+    add_test(NAME cbor_test COMMAND cbor_test)
     set_target_properties(cbor_test PROPERTIES CXX_SCAN_FOR_MODULES OFF)
     target_link_libraries(cbor_test PRIVATE cbor)
     file(STRINGS cmake/warnings-always.txt warnings)
