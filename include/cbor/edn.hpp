@@ -7,10 +7,16 @@
 #include "detail/bytes.hpp"
 #include "error.hpp"
 
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory_resource>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace cbor
@@ -21,6 +27,59 @@ namespace detail::edn
 
 decode_result append_the_first_data_item(std::string &text, std::span<const std::byte> encoded);
 decode_result append_the_items_of_the_text(std::vector<std::byte> &message, std::string_view text);
+
+enum class separator_of_the_items : std::uint8_t { is_complete, is_a_blank, is_missing };
+
+struct end_of_the_items {
+    decode_result result;
+    separator_of_the_items before_the_next;
+};
+end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &message, std::string_view text,
+                                                separator_of_the_items before);
+
+enum class token_of_the_stream : std::uint8_t {
+    none,
+    word,
+    string,
+    escape,
+    raw_string_delimiter,
+    raw_string,
+    slash,
+    slash_comment,
+    star_comment,
+    star_in_a_comment,
+    line_comment,
+    less_than,
+    greater_than,
+    fault
+};
+
+struct place_in_the_notation {
+    std::size_t depth = 0;
+    std::size_t width_of_the_delimiter = 0;
+    std::size_t count_of_backquotes = 0;
+    token_of_the_stream token = token_of_the_stream::none;
+    char quote = '"';
+};
+
+template <class R>
+concept array_that_can_be_written =
+    std::is_array_v<std::remove_reference_t<R>> && !std::is_const_v<std::remove_reference_t<R>>;
+
+template <class R>
+concept block_of_a_stream =
+    !array_that_can_be_written<R> &&
+    (range_of_bytes<R> || std::convertible_to<const std::remove_reference_t<R> &, std::string_view>);
+
+template <class R> constexpr std::string_view characters_of(const R &block) noexcept
+{
+    if constexpr (std::is_array_v<R> && std::convertible_to<const R &, std::string_view>)
+        return std::string_view{std::data(block)};
+    else if constexpr (std::convertible_to<const R &, std::string_view>)
+        return block;
+    else
+        return std::string_view{view_as<char>(bytes_of(block))};
+}
 
 } // namespace detail::edn
 
@@ -54,6 +113,50 @@ inline const decode_result parse_edn(std::vector<std::byte> &message, std::strin
 {
     return detail::edn::append_the_items_of_the_text(message, text);
 }
+
+/// Reads the texts of `parse_edn` from a stream that comes in blocks, such as a pipe or a socket. A block
+/// ends at any place, also inside a number, an escape or a character of UTF-8. The parser keeps the
+/// characters of the item that is still open, and it is made with the allocator for them, so a `std::pmr`
+/// resource with a limit is the limit for an item, or a comment, that never ends. After an exception, the
+/// message and the parser hold what they held before.
+class edn_stream_parser
+{
+  public:
+    edn_stream_parser() = default;
+    explicit edn_stream_parser(std::pmr::polymorphic_allocator<char> memory) : characters{memory} {}
+
+    /// Appends each item that `block` makes whole to `message`. A block is a text or the bytes that a read
+    /// gave, such as `std::span{buffer}.first(count)`; a whole array that can be written is refused, because
+    /// it holds more than was read. An array, a map and a tag are whole with their last bracket. A number, a
+    /// word and a string are whole when the next character has come, so a peer that waits for an answer ends
+    /// each item with the end of a line. After an error, `message` holds the items before the fault, the
+    /// offset is the place of the fault, counted from the start of the stream, and each later call gives the
+    /// same error. A fault inside of an item shows when the item has its last bracket. After a success, the
+    /// offset is the count of characters that were read, without those of the item that is still open.
+    template <class R>
+        requires detail::edn::block_of_a_stream<R>
+    const decode_result write(std::vector<std::byte> &message, R &&block)
+    {
+        return write_characters(message, detail::edn::characters_of(std::as_const(block)));
+    }
+
+    /// Says that the stream has ended, and appends the last item. An item that is still open is
+    /// `errc::unexpected_end`. The parser is then ready for the next stream.
+    const decode_result finish(std::vector<std::byte> &message);
+
+    /// Drops the open item and the error. The parser is then ready for the next stream.
+    void reset() noexcept;
+
+  private:
+    decode_result write_characters(std::vector<std::byte> &message, std::string_view block);
+    decode_result read(std::vector<std::byte> &message, std::string_view text);
+
+    std::pmr::string characters;
+    detail::edn::place_in_the_notation place;
+    detail::edn::separator_of_the_items before_the_next{};
+    std::size_t offset = 0;
+    errc error{};
+};
 
 /// Appends the first data item of `encoded` to `text` in the diagnostic notation of CBOR (EDN), and reads no
 /// byte after the item. After a success, the offset is the count of bytes that the item took. After an error,

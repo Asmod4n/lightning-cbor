@@ -40,7 +40,6 @@ inline constexpr std::size_t hexadecimal_digits_of_a_byte = 2;
 inline constexpr unsigned bits_of_a_digit_of_base_64 = 6;
 inline constexpr std::size_t digits_of_a_group_of_base_64 = 4;
 inline constexpr std::size_t digits_of_an_escape = 4;
-inline constexpr std::size_t greatest_count_of_backquotes = 8;
 inline constexpr unsigned bits_of_a_low_surrogate = 10;
 inline constexpr char32_t first_low_surrogate = 0xdc00;
 inline constexpr char32_t first_character_of_two_surrogates = 0x10000;
@@ -464,11 +463,18 @@ constexpr std::optional<container_of_the_text> container_of_the_prefix(std::stri
 class reader_of_the_notation
 {
   public:
-    reader_of_the_notation(std::vector<std::byte> &destination, std::string_view notation) noexcept
-        : message{destination}, text{notation}
+    reader_of_the_notation(std::vector<std::byte> &destination, std::string_view notation,
+                           separator_of_the_items before) noexcept
+        : message{destination}, text{notation}, whole_text{notation}, before_the_next{before},
+          size_behind_the_whole_items{destination.size()}
     {
     }
-    std::string_view remaining() const noexcept { return text.remaining(); }
+    std::size_t offset() const noexcept { return whole_text.size() - text.remaining().size(); }
+    separator_of_the_items separator_before_the_next() const noexcept { return before_the_next; }
+    std::size_t size_of_the_message_behind_the_whole_items() const noexcept
+    {
+        return size_behind_the_whole_items;
+    }
 
     errc error() const noexcept
     {
@@ -483,7 +489,7 @@ class reader_of_the_notation
 
     bool reads_the_sequence()
     {
-        if (!takes_the_blank_space()) [[unlikely]]
+        if (!takes_what_separates_two_items()) [[unlikely]]
             return false;
         while (!text.is_at_the_end() || count_of_open_containers != 0) {
             const std::size_t count_before = count_of_open_containers;
@@ -499,8 +505,12 @@ class reader_of_the_notation
             }
             for (bool is_before_an_item = false; !is_before_an_item;) {
                 if (count_of_open_containers == 0) {
+                    before_the_next = separator_of_the_items::is_missing;
+                    if (is_behind_a_closing_bracket() || is_at_a_separator())
+                        size_behind_the_whole_items = message.size();
                     if (!takes_what_separates_two_items()) [[unlikely]]
                         return false;
+                    size_behind_the_whole_items = message.size();
                     break;
                 }
                 ++innermost().count_of_items;
@@ -512,12 +522,31 @@ class reader_of_the_notation
     }
 
   private:
+    bool is_behind_a_closing_bracket() const noexcept
+    {
+        constexpr std::string_view closing_brackets = "]})";
+        const std::span<const char> read = std::span<const char>{whole_text}.first(offset());
+        return !read.empty() && closing_brackets.contains(read.back());
+    }
+    bool is_at_a_separator() const noexcept
+    {
+        constexpr std::string_view first_characters_of_a_separator = " \t\n\r,/#";
+        return !text.is_at_the_end() && first_characters_of_a_separator.contains(text.remaining().front());
+    }
+
     bool takes_what_separates_two_items() noexcept
     {
         const std::size_t size_before = text.remaining().size();
-        if (!takes_the_blank_space() || (text.takes(',') && !takes_the_blank_space())) [[unlikely]]
+        if (!takes_the_blank_space()) [[unlikely]]
             return false;
-        return text.is_at_the_end() || text.remaining().size() != size_before;
+        if (before_the_next == separator_of_the_items::is_missing && text.remaining().size() != size_before)
+            before_the_next = separator_of_the_items::is_a_blank;
+        if (before_the_next != separator_of_the_items::is_complete && text.takes(',')) {
+            before_the_next = separator_of_the_items::is_complete;
+            if (!takes_the_blank_space()) [[unlikely]]
+                return false;
+        }
+        return text.is_at_the_end() || before_the_next != separator_of_the_items::is_missing;
     }
     bool fails_with(errc code) noexcept
     {
@@ -1262,6 +1291,9 @@ class reader_of_the_notation
 
     std::vector<std::byte> &message;
     characters_to_read text;
+    std::string_view whole_text;
+    separator_of_the_items before_the_next;
+    std::size_t size_behind_the_whole_items;
     errc reason{};
     std::size_t count_of_open_containers = 0;
     std::array<open_container_of_the_text, greatest_count_of_open_containers> containers{};
@@ -1272,11 +1304,21 @@ decode_result append_the_items_of_the_text(std::vector<std::byte> &message, std:
     if (the_two_overlap(text, view_as<char>(std::span<const std::byte>{message}))) [[unlikely]]
         throw_invalid_argument("cbor: parse_edn does not read a text that stands in its own message");
     size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
-    reader_of_the_notation reader{message, text};
+    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete};
     if (!reader.reads_the_sequence()) [[unlikely]]
-        return {text.size() - reader.remaining().size(), reader.error()};
+        return {reader.offset(), reader.error()};
     guard.is_kept = true;
     return {text.size(), errc{}};
+}
+
+end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &message, std::string_view text,
+                                                separator_of_the_items before)
+{
+    size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
+    reader_of_the_notation reader{message, text, before};
+    const errc error = reader.reads_the_sequence() ? errc{} : reader.error();
+    guard.size = reader.size_of_the_message_behind_the_whole_items();
+    return {{reader.offset(), error}, reader.separator_before_the_next()};
 }
 
 } // namespace detail::edn

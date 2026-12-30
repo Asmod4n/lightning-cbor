@@ -18,8 +18,10 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <memory_resource>
 #include <optional>
 #include <print>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -718,6 +720,101 @@ void a_text_with_several_items_is_read()
     }
 }
 
+// A socket cuts a text at any place. Each cut into two blocks, and blocks of one character, give the message
+// that the whole text gives.
+void a_text_in_blocks_is_the_same_message()
+{
+    constexpr std::string_view text = R"({"name": "J\u00fcrgen ü", "n": [-1.5e3, 0x1F, true]} 12 simple(7)
+/a comment/ <<1, 'it\'s'>> h'01 ff' `raw ] "` 1(24_1), DT'2026-12-30T16:00:00Z' # the end
+)";
+    bytes whole_message;
+    const auto whole = cbor::parse_edn(whole_message, text);
+    check(whole.ec == errc{}, text);
+    for (const std::size_t place : std::views::iota(std::size_t{0}, text.size() + 1)) {
+        cbor::edn_stream_parser parser;
+        bytes message;
+        const auto first = parser.write(message, text.substr(0, place));
+        const auto second = parser.write(message, text.substr(place));
+        const auto last = parser.finish(message);
+        check(first && second && last && last.offset == text.size() && message == whole_message,
+              text.substr(0, place));
+    }
+    cbor::edn_stream_parser parser;
+    bytes message;
+    for (const char c : text) {
+        const auto one = parser.write(message, std::span{&c, 1});
+        check(one.ec == errc{}, text);
+    }
+    const auto last = parser.finish(message);
+    check(last && message == whole_message, text);
+}
+
+// A program answers each request when it is whole, and does not wait for the next one.
+void an_item_of_a_stream_is_there_as_soon_as_it_is_whole()
+{
+    cbor::edn_stream_parser parser;
+    bytes message;
+    const auto open = parser.write(message, "[1, 2");
+    check(open && message.empty(), "[1, 2");
+    const auto closed = parser.write(message, "]");
+    check(closed && !message.empty(), "[1, 2]");
+    message.clear();
+    const auto number = parser.write(message, " 12");
+    check(number && message.empty(), "12");
+    const auto line = parser.write(message, "3\n");
+    int value = 0;
+    const auto decoded = cbor::structs::decode(message, value);
+    check(line && decoded && value == 123, "123");
+}
+
+// The items before a fault are good, and the place of the fault leads the user to it. A stream that ends
+// inside of an item was cut off, and nobody may take that for a success.
+void a_fault_in_a_stream_is_an_error()
+{
+    for (const std::string_view text : {"1 tru 2", "1 ]", "1 //", "1,,"}) {
+        bytes whole_message;
+        const auto whole = cbor::parse_edn(whole_message, text);
+        cbor::edn_stream_parser parser;
+        bytes message;
+        for (const char c : text)
+            static_cast<void>(parser.write(message, std::span{&c, 1}));
+        const auto later = parser.write(message, "3 ");
+        const auto last = parser.finish(message);
+        check(!whole && later.ec == whole.ec && later.offset == whole.offset, text);
+        check(last.ec == whole.ec && last.offset == whole.offset && message.size() == 1, text);
+        const auto fresh = parser.write(message, "2 ");
+        check(fresh && message.size() == 2, text);
+    }
+    for (const std::string_view text : {"[1", "\"a", "<<1", "h'0", "`a", "/a"}) {
+        cbor::edn_stream_parser parser;
+        bytes message;
+        const auto open = parser.write(message, text);
+        const auto last = parser.finish(message);
+        check(open && last.ec == errc::unexpected_end && message.empty(), text);
+    }
+}
+
+// The memory of the program is the only limit for an item that never ends.
+void the_open_item_stands_in_the_memory_of_the_user()
+{
+    std::array<std::byte, 256> buffer;
+    std::pmr::monotonic_buffer_resource memory{buffer.data(), buffer.size(),
+                                               std::pmr::null_memory_resource()};
+    cbor::edn_stream_parser parser{&memory};
+    bytes message;
+    const auto open = parser.write(message, "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,");
+    const auto closed = parser.write(message, "13]");
+    check(open && closed && !message.empty(), "an item in the memory of the user");
+}
+
+// A buffer of characters holds more than a read put into it, so the user must say how much was read.
+template <class Block>
+concept block = requires(cbor::edn_stream_parser parser, bytes message, Block taken) {
+    parser.write(message, static_cast<Block>(taken));
+};
+static_assert(block<std::string_view> && block<std::span<const char>> && block<std::span<std::byte>>);
+static_assert(!block<char (&)[8]> && !block<std::byte (&)[8]>);
+
 } // namespace
 
 int main()
@@ -730,5 +827,9 @@ int main()
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
     a_text_with_several_items_is_read();
+    a_text_in_blocks_is_the_same_message();
+    an_item_of_a_stream_is_there_as_soon_as_it_is_whole();
+    a_fault_in_a_stream_is_an_error();
+    the_open_item_stands_in_the_memory_of_the_user();
     return count_of_failures == 0 ? 0 : 1;
 }
