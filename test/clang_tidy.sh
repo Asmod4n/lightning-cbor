@@ -30,7 +30,7 @@ check() {
 export -f check
 files="src/edn.cpp src/parse_edn.cpp test/install/example.cpp"
 if [ "$1" = all ]; then
-	files="$files test/test.cpp"
+	files="$files test/test.cpp test/declarations.cpp"
 fi
 printf "%s\n" $files | xargs -P "$(nproc)" -I{} bash -c "check {}"
 findings=$(cat /tmp/out/*.txt | grep -E "^(/w/)?(include|src|test/install)/[^ ]+: (warning|error):" | sort -u)

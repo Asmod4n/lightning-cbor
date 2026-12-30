@@ -41,7 +41,7 @@ install(FILES cmake/lightning-cbor-config.cmake ${CMAKE_CURRENT_BINARY_DIR}/ligh
 option(BUILD_TESTING "The tests are built" ${PROJECT_IS_TOP_LEVEL})
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     enable_testing()
-    add_executable(cbor_test test/test.cpp)
+    add_executable(cbor_test test/test.cpp test/declarations.cpp)
     add_test(NAME cbor_test COMMAND cbor_test)
     set_target_properties(cbor_test PROPERTIES CXX_SCAN_FOR_MODULES OFF)
     target_link_libraries(cbor_test PRIVATE cbor)
