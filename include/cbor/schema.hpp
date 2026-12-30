@@ -123,7 +123,8 @@ CBOR_FLATTEN constexpr const decode_result unverified_decode(const R &encoded, T
 
 /// Reads a `T` that has a text or a `std::vector` in it, and checks each type, each length and each count.
 /// The members stand in the order of `T`; a message that keeps another order is refused. The bytes of a text
-/// are not checked to be UTF-8. After an error, `value` holds `T{}`.
+/// are not checked to be UTF-8. After an error, `value` holds `T{}`. A `std::pmr` container limits the memory
+/// as `cbor::structs::decode` says, and memory that ends is `errc::not_enough_memory`.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
@@ -139,8 +140,8 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// The same read into a `value` with views. A `std::string_view` and a `std::span` of bytes in it get a
 /// pointer into `encoded` and a length, and no byte is copied. They are valid as long as `encoded` lives. So
 /// `encoded` is an object that the program declared const; for a buffer that the program fills again, it
-/// gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After an exception, such as
-/// `std::bad_alloc`, `value` can still hold views into an earlier message.
+/// gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After an exception of an
+/// allocator other than `std::bad_alloc`, `value` can still hold views into an earlier message.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)

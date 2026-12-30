@@ -150,7 +150,9 @@ constexpr cursor<B> read(cursor<B> at, T &value)
         if constexpr (is_a_deque_or_a_list<T>) {
             value.clear();
             for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-                next = read(std::move(next), value.emplace_back());
+                auto &element = value.emplace_back();
+                give_the_allocator_to_the_element(value, element);
+                next = read(std::move(next), element);
                 if (!next) [[unlikely]]
                     return {};
             }
@@ -158,6 +160,7 @@ constexpr cursor<B> read(cursor<B> at, T &value)
             if constexpr (is_a_vector<T>)
                 value.resize(static_cast<std::size_t>(found.argument));
             for (auto &element : value) {
+                give_the_allocator_to_the_element(value, element);
                 next = read(std::move(next), element);
                 if (!next) [[unlikely]]
                     return {};

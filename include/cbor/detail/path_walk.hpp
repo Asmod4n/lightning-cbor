@@ -168,27 +168,33 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
             return skip_data_items(std::move(at), found.pending, encoded, report);
         if (before_the_slice == segments.size()) {
             const std::size_t place = place_in(encoded, at);
-            if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
-                leaf = Leaf{};
-                at = leaf.fill_in_one_pass(std::move(at), encoded);
-                if (!at) [[unlikely]] {
-                    leaf = Leaf{};
-                    const decode_result inside = leaf.fill_by_the_single_reads(encoded.subspan(place));
-                    if (inside.ec != errc{}) {
-                        report(inside.ec, place + inside.offset);
-                        return {};
+            const decode_result of_the_leaf = result_or_not_enough_memory(
+                [&]() -> decode_result {
+                    if constexpr (is_the_fields_of_a_selected_item<Leaf>) {
+                        leaf = Leaf{};
+                        at = leaf.fill_in_one_pass(std::move(at), encoded);
+                        if (!at) [[unlikely]] {
+                            leaf = Leaf{};
+                            const decode_result inside =
+                                leaf.fill_by_the_single_reads(encoded.subspan(place));
+                            if (inside.ec == errc::not_enough_memory)
+                                return inside;
+                            if (inside.ec != errc{})
+                                return {place + inside.offset, inside.ec};
+                            at = skip_data_items(start_at(encoded.subspan(place)), 1, encoded, report);
+                            return report.found;
+                        }
+                    } else {
+                        at = read(std::move(at), leaf);
+                        if (!at) [[unlikely]]
+                            return find_the_error_inside_and_change(leaf, encoded, place);
                     }
-                    at = skip_data_items(start_at(encoded.subspan(place)), 1, encoded, report);
-                    if (!at) [[unlikely]]
-                        return {};
-                }
-            } else {
-                at = read(std::move(at), leaf);
-                if (!at) [[unlikely]] {
-                    const decode_result inside = find_the_error_inside_and_change(leaf, encoded, place);
-                    report(inside.ec, inside.offset);
-                    return {};
-                }
+                    return {place, errc{}};
+                },
+                [] {});
+            if (of_the_leaf.ec != errc{}) [[unlikely]] {
+                report(of_the_leaf.ec, of_the_leaf.offset);
+                return {};
             }
             each(std::as_const(leaf));
             return skip_data_items(std::move(at), found.pending, encoded, report);
@@ -243,6 +249,7 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
 {
     if (encoded.empty()) [[unlikely]]
         return {0, errc::unexpected_end};
+    every_container_gets_an_allocator<std::optional<parameter_of<F>>>();
     walk_over_plain_cbor<B, parameter_of<F>, F> walk{text, encoded, each};
     const cursor<B> end =
         walk.call_for_each_selected_item(start_at(encoded), segments, arguments, true, false);
@@ -268,22 +275,27 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
                                          std::span<const path_argument> arguments, std::span<const B> encoded,
                                          T &value)
 {
-    no_report report;
-    cursor<B> at = follow(text, segments, arguments, encoded, report);
-    const std::size_t place = place_in(encoded, at);
-    const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
-    if (!end) [[unlikely]] {
-        empty_and_keep_the_allocator(value);
-        const decode_result error =
-            find_the_error_at_the_path_and_change(value, text, segments, arguments, encoded);
-        empty_and_keep_the_allocator(value);
-        if constexpr (optional_item<T>) {
-            if (error.ec == errc::path_not_found)
-                return {0, errc{}};
-        }
-        return name_a_shared_value(encoded, error);
-    }
-    return {place, errc{}};
+    every_container_gets_an_allocator<T>();
+    return result_or_not_enough_memory(
+        [&]() -> decode_result {
+            no_report report;
+            cursor<B> at = follow(text, segments, arguments, encoded, report);
+            const std::size_t place = place_in(encoded, at);
+            const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
+            if (!end) [[unlikely]] {
+                empty_and_keep_the_allocator(value);
+                const decode_result error =
+                    find_the_error_at_the_path_and_change(value, text, segments, arguments, encoded);
+                empty_and_keep_the_allocator(value);
+                if constexpr (optional_item<T>) {
+                    if (error.ec == errc::path_not_found)
+                        return {0, errc{}};
+                }
+                return name_a_shared_value(encoded, error);
+            }
+            return {place, errc{}};
+        },
+        [&] { empty_and_keep_the_allocator(value); });
 }
 
 inline constexpr std::size_t greatest_count_of_segments_at_run_time = 32;
@@ -611,11 +623,17 @@ template <path_expression... paths, byte B, class... Ts>
 constexpr decode_result read_at_several_paths(std::span<const B> bytes, Ts &...values)
 {
     the_paths_stand_together<paths...>();
-    std::size_t place_of_the_first = 0;
-    if (fill_in_one_pass<paths...>(start_at(bytes), bytes, false, place_of_the_first, values...)) [[likely]]
-        return {place_of_the_first, errc{}};
-    (empty_and_keep_the_allocator(values), ...);
-    return the_single_reads_decide<B, paths...>(bytes, values...);
+    (every_container_gets_an_allocator<Ts>(), ...);
+    return result_or_not_enough_memory(
+        [&]() -> decode_result {
+            std::size_t place_of_the_first = 0;
+            if (fill_in_one_pass<paths...>(start_at(bytes), bytes, false, place_of_the_first, values...))
+                [[likely]]
+                return {place_of_the_first, errc{}};
+            (empty_and_keep_the_allocator(values), ...);
+            return the_single_reads_decide<B, paths...>(bytes, values...);
+        },
+        [&] { (empty_and_keep_the_allocator(values), ...); });
 }
 
 template <path_expression... paths> struct paths_inside_a_selected_item {};
@@ -662,6 +680,7 @@ constexpr decode_result call_for_the_fields_of_each_item(std::span<const path_ar
                                                          std::span<const B> bytes, F &each)
 {
     the_paths_stand_together<inside...>();
+    every_container_gets_an_allocator<std::optional<typename signature_of<F>::type>>();
     using fields =
         typename fields_for<paths_inside_a_selected_item<inside...>, typename signature_of<F>::type>::type;
     const auto call = [&](const fields &of_one_item) { std::apply(each, of_one_item.values); };

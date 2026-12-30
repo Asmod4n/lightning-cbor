@@ -546,6 +546,98 @@ static_assert(is_safe_with_each_changed_bit<heads::are_verified>(by_structs(), s
 static_assert(is_safe_with_each_changed_bit<heads::are_verified>(by_schema(), schema_decode));
 static_assert(is_safe_with_each_changed_bit<heads::are_unverified>(by_schema(), unverified_decode));
 
+// Everything that a read makes takes its memory from the allocator of the program. This allocator has no
+// memory until the program gives it a count, so memory that goes past it does not compile.
+template <class T> struct counting_allocator {
+    using value_type = T;
+    using propagate_on_container_move_assignment = std::true_type;
+    std::size_t *taken = nullptr;
+    constexpr counting_allocator() noexcept = default;
+    constexpr explicit counting_allocator(std::size_t &count) noexcept : taken{&count} {}
+    template <class U>
+    constexpr counting_allocator(const counting_allocator<U> &other) noexcept : taken{other.taken}
+    {
+    }
+    constexpr T *allocate(std::size_t count)
+    {
+        *taken += count * sizeof(T);
+        return std::allocator<T>{}.allocate(count);
+    }
+    constexpr void deallocate(T *place, std::size_t count)
+    {
+        *taken -= count * sizeof(T);
+        std::allocator<T>{}.deallocate(place, count);
+    }
+    friend constexpr bool operator==(const counting_allocator &, const counting_allocator &) = default;
+};
+using counted_text = std::basic_string<char, std::char_traits<char>, counting_allocator<char>>;
+template <class T> using counted_vector = std::vector<T, counting_allocator<T>>;
+struct trip {
+    counted_text from;
+    std::optional<counted_text> to;
+    counted_vector<counted_text> stops;
+    std::pair<std::uint8_t, counted_text> note;
+};
+struct trip_of_std {
+    std::string from;
+    std::optional<std::string> to;
+    std::vector<std::string> stops;
+    std::pair<std::uint8_t, std::string> note;
+};
+static_assert([] {
+    const std::string text = "a text that no small string holds without memory";
+    std::vector<trip_of_std> sent;
+    sent.push_back({text, text, {text, text}, {1, text}});
+    sent.push_back({text, std::nullopt, {}, {2, text}});
+    bytes message;
+    cbor::structs::encode(message, sent);
+    const auto is_the_text = [&](std::string_view one) { return one == text; };
+    std::size_t taken = 0;
+    for (std::size_t size = 0; size <= message.size(); ++size) {
+        const bytes cut(std::from_range, std::span{message}.first(size));
+        counted_vector<trip> trips{counting_allocator<trip>{taken}};
+        const auto r = cbor::structs::decode(cut, trips);
+        if (size < message.size()) {
+            if (r.ec != errc::unexpected_end || !trips.empty())
+                return false;
+        } else if (r.ec != errc{} || trips.size() != 2 || !is_the_text(*trips.front().to) ||
+                   trips.back().to.has_value() || !is_the_text(trips.back().note.second)) {
+            return false;
+        }
+    }
+    return taken == 0;
+}());
+
+// A struct that the program made keeps the allocators of its members after an error, so the next read stays
+// inside of the limit too.
+struct note {
+    counted_text text;
+    counted_vector<counted_text> lines;
+};
+struct note_of_std {
+    std::string text;
+    std::vector<std::string> lines;
+};
+static_assert([] {
+    const std::string text = "a text that no small string holds without memory";
+    note_of_std sent;
+    sent.text = text;
+    sent.lines.push_back(text);
+    bytes message;
+    cbor::structs::encode(message, sent);
+    std::size_t taken = 0;
+    {
+        note read{counted_text{counting_allocator<char>{taken}},
+                  counted_vector<counted_text>{counting_allocator<counted_text>{taken}}};
+        const bytes cut(std::from_range, std::span{message}.first(message.size() - 1));
+        if (cbor::structs::decode(cut, read).ec != errc::unexpected_end || !read.lines.empty())
+            return false;
+        if (cbor::structs::decode(message, read).ec != errc{} || std::string_view{read.text} != text)
+            return false;
+    }
+    return taken == 0;
+}());
+
 // A path reads one member, and a write into too little room is an error.
 static_assert([] {
     std::uint8_t of_structs = 0;

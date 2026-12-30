@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <exception>
 #include <memory_resource>
-#include <new>
 #include <print>
 #include <string>
 #include <string_view>
@@ -17,7 +16,7 @@
 #include <vector>
 
 struct sensor {
-    std::uint32_t id;
+    std::uint32_t id = 0;
     std::pmr::string name;
     std::pmr::vector<double> readings;
     std::pmr::vector<std::pmr::string> places;
@@ -43,17 +42,21 @@ try {
     std::pmr::monotonic_buffer_resource memory{block.data(), block.size(), std::pmr::null_memory_resource()};
     sensor read{0, std::pmr::string{&memory}, std::pmr::vector<double>{&memory},
                 std::pmr::vector<std::pmr::string>{&memory}};
-    try {
-        const auto result = cbor::structs::decode(message, read);
-        if (!result) {
-            std::println("no sensor: error {} at byte {}", std::to_underlying(result.ec), result.offset);
-            return 1;
-        }
-    } catch (const std::bad_alloc &) {
-        std::println("the message needs more memory than the block has");
+    const auto result = cbor::structs::decode(message, read);
+    if (!result) {
+        std::println("no sensor: error {} at byte {}", std::to_underlying(result.ec), result.offset);
         return 1;
     }
     std::println("{} {} has {} readings", read.id, std::string_view{read.name}, read.readings.size());
+
+    // A message that needs more than the block has is an error, and nothing takes memory past the block.
+    std::pmr::vector<sensor> many{&memory};
+    std::vector<std::byte> large;
+    cbor::structs::encode(large, std::vector<sensor>(memory_limit, boiler));
+    const auto refused = cbor::structs::decode(large, many);
+    if (refused.ec != cbor::errc::not_enough_memory)
+        return 1;
+    std::println("the large message needs more memory than the block has");
 
     // The view points into the message and copies nothing, so the message is const and lives longer.
     std::string_view building;

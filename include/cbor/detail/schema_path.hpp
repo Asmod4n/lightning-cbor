@@ -111,10 +111,18 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
     if constexpr (K == Path.count && !(is_an_optional<Current> && !is_an_optional<V>)) {
         static_assert(is_read_as<Current, V>,
                       "cbor: the value has the type of the member that the path names");
-        const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
-        if (!end) [[unlikely]]
-            return reset_and_give(value, report.found);
-        return {goes_forward_only ? place_in(encoded, end) : place, errc{}};
+        const auto read_the_item = [&]() -> decode_result {
+            const cursor<B> end = read_schema<types_are_checked>(start_at(item), value, encoded, report);
+            if (!end) [[unlikely]]
+                return reset_and_give(value, report.found);
+            return {goes_forward_only ? place_in(encoded, end) : place, errc{}};
+        };
+        if constexpr (has_a_fixed_size<Current>) {
+            return read_the_item();
+        } else {
+            every_container_gets_an_allocator<std::conditional_t<goes_forward_only, std::optional<V>, V>>();
+            return result_or_not_enough_memory(read_the_item, [&] { empty_and_keep_the_allocator(value); });
+        }
     } else if constexpr (is_an_optional<Current>) {
         if (start_at(item).starts_with(initial_byte_of_null)) [[unlikely]]
             return reset_and_give(value, {place, errc::path_not_found});

@@ -181,6 +181,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_chan
             if (!inserted)
                 return {place_of_the_key, errc::duplicate_key};
             const std::size_t place_of_the_value = place_in(encoded, next);
+            give_the_allocator_to_the_element(value, place->second);
             next = read(std::move(next), place->second);
             if (!next)
                 return find_the_error_inside_and_change(place->second, encoded, place_of_the_value);

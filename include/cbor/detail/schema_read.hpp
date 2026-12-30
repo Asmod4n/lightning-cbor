@@ -3,6 +3,7 @@
 #define CBOR_DETAIL_SCHEMA_READ_HPP
 
 #include "access.hpp"
+#include "allocator.hpp"
 #include "byte_order.hpp"
 #include "schema_load.hpp"
 #include "utf8.hpp"
@@ -196,6 +197,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
         [&, element = value.begin()](cursor<B> next) mutable {
             auto &one = *element;
             std::ranges::advance(element, 1);
+            give_the_allocator_to_the_element(value, one);
             return read_schema<types_are_checked>(std::move(next), one, encoded, report);
         });
 }
@@ -220,7 +222,7 @@ constexpr cursor<B> read_schema(cursor<B> at, std::optional<T> &value, std::span
         value.reset();
         return split_at(std::move(at), rfc8949::size_of_initial_byte).rest();
     }
-    return read_schema<types_are_checked>(std::move(at), value.emplace(), encoded, report);
+    return read_schema<types_are_checked>(std::move(at), value_to_fill(value), encoded, report);
 }
 
 template <bool types_are_checked, byte B, class... Ts, class Report>
@@ -366,6 +368,7 @@ constexpr cursor<B> read_schema(cursor<B> at, T &value, std::span<const B> encod
                 const auto [position, is_new] = value.try_emplace(std::move(key));
                 if (!the_key_is_new_or_report(is_new, place_of_the_key, report)) [[unlikely]]
                     return {};
+                give_the_allocator_to_the_element(value, position->second);
                 return read_schema<types_are_checked>(std::move(next), position->second, encoded, report);
             });
     }
@@ -442,16 +445,21 @@ constexpr decode_result decode_the_item_of_fixed_size(std::span<const B> bytes, 
 template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T>
 constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
 {
-    no_report quiet;
-    const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
-    if (!end) [[unlikely]] {
-        value = T{};
-        report_of_the_error report;
-        std::ignore = read_schema<types_are_checked>(start_at(bytes), value, bytes, report);
-        value = T{};
-        return report.found;
-    }
-    return {place_in(bytes, end), errc{}};
+    every_container_gets_an_allocator<T>();
+    return result_or_not_enough_memory(
+        [&]() -> decode_result {
+            no_report quiet;
+            const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
+            if (!end) [[unlikely]] {
+                empty_and_keep_the_allocator(value);
+                report_of_the_error report;
+                std::ignore = read_schema<types_are_checked>(start_at(bytes), value, bytes, report);
+                empty_and_keep_the_allocator(value);
+                return report.found;
+            }
+            return {place_in(bytes, end), errc{}};
+        },
+        [&] { empty_and_keep_the_allocator(value); });
 }
 
 } // namespace cbor::detail

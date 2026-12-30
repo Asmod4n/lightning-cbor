@@ -4,6 +4,7 @@
 #define CBOR_DETAIL_READ_HPP
 
 #include "access.hpp"
+#include "allocator.hpp"
 #include "least_size.hpp"
 #include "skip.hpp"
 
@@ -130,7 +131,7 @@ template <byte B, optional_item T> constexpr cursor<B> read(cursor<B> at, T &val
         std::nullptr_t null{};
         return read(std::move(at), null);
     }
-    return read(std::move(at), value.emplace());
+    return read(std::move(at), value_to_fill(value));
 }
 
 template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
@@ -199,6 +200,7 @@ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
         const auto [place, inserted] = value.try_emplace(std::move(key));
         if (!inserted) [[unlikely]]
             return {};
+        give_the_allocator_to_the_element(value, place->second);
         next = read(std::move(next), place->second);
         if (!next) [[unlikely]]
             return {};

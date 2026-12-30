@@ -298,34 +298,6 @@ concept map = a_map_takes_the_key<typename T::key_type> && requires(T &value, ty
     value.size();
 };
 
-template <class V, class Container> constexpr V value_with_the_allocator_of(const Container &container)
-{
-    if constexpr (requires { typename Container::allocator_type; }) {
-        if constexpr (std::allocator_traits<typename Container::allocator_type>::is_always_equal::value)
-            return V{};
-        else
-            return std::make_obj_using_allocator<V>(container.get_allocator());
-    } else if constexpr (requires { container.keys().get_allocator(); }) {
-        return value_with_the_allocator_of<V>(container.keys());
-    } else {
-        return V{};
-    }
-}
-
-template <class T>
-concept has_an_allocator_with_a_state = requires(T &value) {
-    value.clear();
-    value.get_allocator();
-} && !std::allocator_traits<typename T::allocator_type>::is_always_equal::value;
-
-template <class T> constexpr void empty_and_keep_the_allocator(T &value)
-{
-    if constexpr (has_an_allocator_with_a_state<T>)
-        value.clear();
-    else
-        value = T{};
-}
-
 template <class T>
 concept has_a_description = sizeof(cbor::describe_members<T>) != 0 &&
                             !requires { typename cbor::describe_members<T>::is_the_primary_template; };

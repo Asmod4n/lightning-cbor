@@ -77,7 +77,7 @@ constexpr cursor<B> read_or_report(cursor<B> at, M &place, std::span<const B> en
     const std::size_t offset = place_in(encoded, at);
     cursor<B> next;
     if constexpr (is_an_optional<M> && !optional_item<M>)
-        next = read(std::move(at), place.emplace());
+        next = read(std::move(at), value_to_fill(place));
     else
         next = read(std::move(at), place);
     if constexpr (Report::is_wanted) {
@@ -183,7 +183,7 @@ constexpr cursor<B> read_the_member(cursor<B> at, T &value, std::span<const B> e
     } else if constexpr (is_an_optional<std::remove_cvref_t<decltype(place)>>) {
         if (at.starts_with(initial_byte_of_null))
             return read_or_report(std::move(at), place, encoded, report);
-        return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), place.emplace(), encoded,
+        return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), value_to_fill(place), encoded,
                                                                report);
     } else {
         return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), place, encoded, report);

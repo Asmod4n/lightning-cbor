@@ -46,10 +46,15 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
 
 template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
 {
-    const cursor<B> end = read(start_at(bytes), value);
-    if (!end) [[unlikely]]
-        return decode_behind_the_tags_of_self_described_cbor(bytes, value);
-    return {place_in(bytes, end), errc{}};
+    every_container_gets_an_allocator<T>();
+    return result_or_not_enough_memory(
+        [&]() -> decode_result {
+            const cursor<B> end = read(start_at(bytes), value);
+            if (!end) [[unlikely]]
+                return decode_behind_the_tags_of_self_described_cbor(bytes, value);
+            return {place_in(bytes, end), errc{}};
+        },
+        [&] { empty_and_keep_the_allocator(value); });
 }
 
 } // namespace detail
@@ -79,11 +84,13 @@ namespace structs
 /// in memory and small on the wire, such as a `std::vector` of `std::optional` of a large struct read from
 /// nulls, takes that factor more memory than `encoded` has bytes. A `std::unordered_map` and a
 /// `std::unordered_set` hash the keys of the peer with their own hash: for input from outside, give them a
-/// keyed hash. A container keeps its allocator, also after an error, and gives it to its elements as the
-/// standard library does. So a `std::pmr` container takes memory only from its resource, and a resource that
-/// is full throws `std::bad_alloc`. The standard library gives no allocator to the member of a struct, to a
-/// `std::optional` or to a `std::variant`: a container that `decode` makes inside of one takes its memory
-/// from `std::pmr::get_default_resource()`.
+/// keyed hash. A container keeps its allocator, also after an error, and gives it to everything that `decode`
+/// makes inside of it, also to the member of a struct and to a `std::optional`. So a `std::pmr` container
+/// takes memory only from its resource, and a `std::pmr::monotonic_buffer_resource` over a block of the
+/// program, with `std::pmr::null_memory_resource()` behind it, is a hard limit. A `value` with a `std::pmr`
+/// container that no container around it gives an allocator, such as one in a `std::variant`, does not
+/// compile. A container with `std::allocator` has no limit. Where an allocator throws `std::bad_alloc`, the
+/// result is `errc::not_enough_memory`.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
@@ -100,7 +107,8 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// `cbor::bignum` in it get a pointer into `encoded` and a length, and no byte is copied. They are valid as
 /// long as `encoded` lives. So `encoded` is an object that the program declared const; for a buffer that the
 /// program fills again, it gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After
-/// an exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
+/// an exception of an allocator other than `std::bad_alloc`, `value` can still hold views into an earlier
+/// message.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
