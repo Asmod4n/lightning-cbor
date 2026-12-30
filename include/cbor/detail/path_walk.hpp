@@ -45,8 +45,8 @@ template <byte B> struct key_of_a_pair {
 };
 
 template <byte B, class Report>
-constexpr cursor<B> read_the_key(cursor<B> at, key_of_a_pair<B> &key, std::span<const B> encoded,
-                                 Report &report) noexcept
+[[gnu::always_inline]] constexpr cursor<B> read_the_key(cursor<B> at, key_of_a_pair<B> &key,
+                                                        std::span<const B> encoded, Report &report) noexcept
 {
     const cursor<B> at_the_key = at;
     at = read_head_or_report(std::move(at), key.found, encoded, report);
@@ -65,13 +65,9 @@ constexpr cursor<B> read_the_key(cursor<B> at, key_of_a_pair<B> &key, std::span<
     return skip_data_items(at_the_key, 1, encoded, report);
 }
 
-template <byte B>
-constexpr bool is_selected(const key_of_a_pair<B> &key, std::string_view query, const segment &step,
-                           path_argument index) noexcept
+template <byte B> constexpr bool is_selected(const key_of_a_pair<B> &key, name_of_a_member name) noexcept
 {
-    return step.is_a_name
-               ? key.found.major == major_type::text_string && is_the_name(key.text, name_in(query, step))
-               : index.is_in_range && is_the_integer(key.found, index.index);
+    return key.found.major == major_type::text_string && is_the_name(key.text, name);
 }
 
 template <byte B, class Report>
@@ -106,6 +102,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
         if (!at) [[unlikely]]
             return {};
         if (container.major == major_type::map) {
+            const name_of_a_member name = name_in(text, step);
             bool is_found = false;
             std::uint64_t pairs_behind = container.argument;
             while (pairs_behind != 0 && !is_found) {
@@ -114,7 +111,8 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
                 at = read_the_key(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
-                is_found = is_selected(key, text, step, index);
+                is_found = step.is_a_name ? is_selected(key, name)
+                                          : index.is_in_range && is_the_integer(key.found, index.index);
                 if (!is_found)
                     at = skip_data_items(std::move(at), 1, encoded, report);
                 if (!at) [[unlikely]]
@@ -453,6 +451,29 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         return at;
     }
 
+    template <std::size_t Node, std::size_t Child>
+    constexpr bool selects_the_child(const key_of_a_pair<B> &key) const noexcept
+    {
+        constexpr child_of_a_node child = std::get<Child>(std::get<Node>(tree.nodes).children);
+        if constexpr (child.step.is_a_name)
+            return is_selected(key, name_in(std::get<child.path_with_the_name>(texts), child.step));
+        else
+            return is_the_integer(key.found, child.step.index);
+    }
+
+    template <std::size_t Node>
+    constexpr std::size_t child_that_the_key_selects(const key_of_a_pair<B> &key,
+                                                     const std::array<bool, Paths> &is_found) const noexcept
+    {
+        std::size_t matched = no_place_in_the_tree;
+        [&]<std::size_t... C>(std::index_sequence<C...>) {
+            std::ignore =
+                ((!std::get<C>(is_found) && selects_the_child<Node, C>(key) ? (matched = C, true) : false) ||
+                 ...);
+        }(std::make_index_sequence<std::get<Node>(tree.nodes).count>{});
+        return matched;
+    }
+
     template <std::size_t Node> constexpr cursor<B> pass_the_node(cursor<B> at)
     {
         const node_of_several_paths<Paths> &node = std::get<Node>(tree.nodes);
@@ -469,14 +490,7 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                 at = read_the_key(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
-                std::size_t matched = no_place_in_the_tree;
-                for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
-                    const child_of_a_node &child = element_at(children, c);
-                    if (!element_at(is_found, c) &&
-                        is_selected(key, element_at(texts, child.path_with_the_name), child.step,
-                                    path_argument{child.step.index, true}))
-                        matched = c;
-                }
+                const std::size_t matched = child_that_the_key_selects<Node>(key, is_found);
                 if (matched == no_place_in_the_tree) {
                     at = skip_data_items(std::move(at), 1, encoded, report);
                 } else {

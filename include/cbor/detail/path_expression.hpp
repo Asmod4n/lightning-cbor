@@ -93,7 +93,11 @@ template <byte B> constexpr bool is_the_name(std::span<const B> key, name_of_a_m
 {
     if (name.has_an_escape) [[unlikely]]
         return is_the_name_with_escapes(key, name.characters);
-    return std::ranges::equal(key, name.characters, {}, to_uint8<B>, to_uint8<char>);
+    if consteval {
+        return std::ranges::equal(key, name.characters, {}, to_uint8<B>, to_uint8<char>);
+    } else {
+        return std::string_view{view_as<char>(key)} == name.characters;
+    }
 }
 
 constexpr std::optional<std::uint8_t> octet_of_the_name(std::string_view characters_with_escapes,
