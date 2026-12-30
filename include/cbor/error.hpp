@@ -4,6 +4,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+#include <utility>
 
 namespace cbor
 {
@@ -32,6 +37,76 @@ enum class errc : std::uint8_t {
     not_valid_edn,
 };
 
+namespace detail
+{
+
+constexpr std::string_view name_and_meaning_of(errc code) noexcept
+{
+    if (code == errc{})
+        return "no error";
+    switch (code) {
+    case errc::not_well_formed:
+        return "not_well_formed: the bytes are not well-formed CBOR";
+    case errc::unexpected_end:
+        return "unexpected_end: the input ends before the item does";
+    case errc::incorrect_type:
+        return "incorrect_type: the item has another type than the program asks for";
+    case errc::result_out_of_range:
+        return "result_out_of_range: the value does not fit into the type";
+    case errc::indefinite_length:
+        return "indefinite_length: an item does not state its length, and this library reads no such item";
+    case errc::duplicate_key:
+        return "duplicate_key: a map holds a key twice, or a set holds an element twice";
+    case errc::path_not_found:
+        return "path_not_found: the message has no item at the path";
+    case errc::key_not_found:
+        return "key_not_found: a map has no key for a member of the struct";
+    case errc::value_too_large:
+        return "value_too_large: the item does not fit into the destination";
+    case errc::invalid_utf8:
+        return "invalid_utf8: a text is not UTF-8";
+    case errc::nested_too_deep:
+        return "nested_too_deep: the nesting is deeper than this library reads";
+    case errc::shared_value_not_supported:
+        return "shared_value_not_supported: the message shares a value with tag 28 or 29";
+    case errc::not_valid_path:
+        return "not_valid_path: the text is no path that at_path reads";
+    case errc::not_valid_edn:
+        return "not_valid_edn: the text is neither diagnostic notation nor JSON";
+    }
+    return "unknown error";
+}
+
+class error_category_of_cbor final : public std::error_category
+{
+  public:
+    const char *name() const noexcept override { return "cbor"; }
+    std::string message(int code) const override
+    {
+        return std::string{std::in_range<std::underlying_type_t<errc>>(code)
+                               ? name_and_meaning_of(errc{static_cast<std::underlying_type_t<errc>>(code)})
+                               : "unknown error"};
+    }
+};
+
+} // namespace detail
+
+/// The category of the error codes of this library, as `std::generic_category` is the one of `std::errc`. Its
+/// name is "cbor".
+inline const std::error_category &error_category() noexcept
+{
+    static const detail::error_category_of_cbor category;
+    return category;
+}
+
+/// Gives `code` as a `std::error_code`, whose `message()` is the name of the error and what it means, such as
+/// "path_not_found: the message has no item at the path". The text is made only by that call. A `cbor::errc`
+/// also becomes a `std::error_code` by itself, as `std::io_errc` does: `throw std::system_error{r.ec}`.
+inline std::error_code make_error_code(errc code) noexcept
+{
+    return {std::to_underlying(code), error_category()};
+}
+
 /// What a decode gives back. It is tested as a named object: `auto r = decode(...); if (!r)`.
 struct [[nodiscard]] decode_result {
     /// After a success, the count of bytes that the data item took. After an error, the place of the error.
@@ -53,5 +128,7 @@ struct encode_result {
 };
 
 } // namespace cbor
+
+template <> struct std::is_error_code_enum<cbor::errc> : std::true_type {};
 
 #endif

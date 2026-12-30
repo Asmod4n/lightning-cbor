@@ -27,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -874,6 +875,35 @@ void a_map_with_keys_of_any_kind_is_read()
     }
 }
 
+// A person reads the name of the error and what it means, not its number.
+void each_error_has_a_name_and_a_meaning()
+{
+    constexpr std::array<std::pair<errc, std::string_view>, 14> names{{
+        {errc::not_well_formed, "not_well_formed"},
+        {errc::unexpected_end, "unexpected_end"},
+        {errc::incorrect_type, "incorrect_type"},
+        {errc::result_out_of_range, "result_out_of_range"},
+        {errc::indefinite_length, "indefinite_length"},
+        {errc::duplicate_key, "duplicate_key"},
+        {errc::path_not_found, "path_not_found"},
+        {errc::key_not_found, "key_not_found"},
+        {errc::value_too_large, "value_too_large"},
+        {errc::invalid_utf8, "invalid_utf8"},
+        {errc::nested_too_deep, "nested_too_deep"},
+        {errc::shared_value_not_supported, "shared_value_not_supported"},
+        {errc::not_valid_path, "not_valid_path"},
+        {errc::not_valid_edn, "not_valid_edn"},
+    }};
+    for (const auto &[code, name] : names) {
+        const std::error_code error = code;
+        const std::string text = error.message();
+        check(error && text.starts_with(std::string{name} + ": ") && text.size() > name.size() + 2, name);
+    }
+    check(!make_error_code(errc{}), "a success is no error");
+    const std::string path_not_found = make_error_code(errc::path_not_found).message();
+    check(path_not_found == "path_not_found: the message has no item at the path", path_not_found);
+}
+
 // A log has one object in each line. The program reads one after the other until the message ends.
 void a_text_with_several_items_is_read()
 {
@@ -1033,6 +1063,7 @@ int main()
     an_address_is_read_and_written();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
+    each_error_has_a_name_and_a_meaning();
     an_item_of_any_kind_is_shown();
     a_map_with_keys_of_any_kind_is_read();
     a_text_with_several_items_is_read();
