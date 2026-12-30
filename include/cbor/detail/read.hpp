@@ -105,6 +105,18 @@ template <byte B, simple T> constexpr cursor<B> read(cursor<B> at, T &value) noe
     return next;
 }
 
+template <byte B, byte To>
+constexpr cursor<B> read(cursor<B> at, cbor::data_item<To> &value CBOR_CAPTURED_BY(at)) noexcept
+{
+    const std::span<const B> bytes = at.remaining_bytes();
+    no_report report;
+    cursor<B> next = skip_data_items(std::move(at), 1, bytes, report);
+    if (!next) [[unlikely]]
+        return {};
+    fills_a_data_item::with(value, view_as<To>(bytes.first(bytes.size() - next.remaining())));
+    return next;
+}
+
 template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};

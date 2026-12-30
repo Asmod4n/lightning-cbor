@@ -273,7 +273,7 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
     return {walk.place_of_the_first_array, errc{}};
 }
 
-template <byte B, data_item T>
+template <byte B, stands_for_a_data_item T>
 CBOR_COLD constexpr decode_result
 find_the_error_at_the_path_and_change(T &value, std::string_view text, std::span<const segment> segments,
                                       std::span<const path_argument> arguments, std::span<const B> encoded)
@@ -285,7 +285,7 @@ find_the_error_at_the_path_and_change(T &value, std::string_view text, std::span
     return find_the_error_inside_and_change(value, encoded, place_in(encoded, at));
 }
 
-template <byte B, data_item T>
+template <byte B, stands_for_a_data_item T>
 constexpr decode_result read_at_the_path(std::string_view text, std::span<const segment> segments,
                                          std::span<const path_argument> arguments, std::span<const B> encoded,
                                          T &value)
@@ -311,7 +311,7 @@ constexpr decode_result read_at_the_path(std::string_view text, std::span<const 
 
 inline constexpr std::size_t greatest_count_of_segments_at_run_time = 32;
 
-template <byte B, data_item T>
+template <byte B, stands_for_a_data_item T>
 constexpr decode_result parse_the_path_and_read(std::string_view path, std::span<const B> encoded, T &value)
 {
     std::array<segment, greatest_count_of_segments_at_run_time> segments{};
@@ -650,7 +650,8 @@ template <class Paths, class... Ts> struct fields_for<Paths, std::tuple<Ts...>> 
 };
 
 template <class Parameters> inline constexpr bool each_is_a_data_item = false;
-template <class... Ts> inline constexpr bool each_is_a_data_item<std::tuple<Ts...>> = (data_item<Ts> && ...);
+template <class... Ts>
+inline constexpr bool each_is_a_data_item<std::tuple<Ts...>> = (stands_for_a_data_item<Ts> && ...);
 template <class Parameters> inline constexpr bool one_holds_a_view = false;
 template <class... Ts> inline constexpr bool one_holds_a_view<std::tuple<Ts...>> = (holds_a_view<Ts> || ...);
 

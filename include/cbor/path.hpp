@@ -25,7 +25,8 @@ namespace structs
 /// replacement field of `std::format` takes its argument; with braces the query is no query of RFC 9535. A
 /// count of indices that is not the count of pairs does not compile. After an error, `value` holds `T{}`.
 /// After a success, the offset of the result is the place of the item. Bytes after the item are not read.
-template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
+          detail::index_argument... Indices>
     requires(!path.selects_several_items()) && (!detail::holds_a_view<T>) &&
             (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R &encoded, T &value, const Indices... indices)
@@ -38,7 +39,7 @@ constexpr const decode_result at_path(const R &encoded, T &value, const Indices.
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
-template <path_expression path, detail::message_that_ends_or_changes R, detail::data_item T,
+template <path_expression path, detail::message_that_ends_or_changes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
                 (sizeof...(Indices) == path.count_of_arguments())
@@ -46,7 +47,8 @@ void at_path(R &&, T &, Indices...) = CBOR_DELETED("cbor: a view needs a const m
 
 /// The same read into a `value` that then points into `encoded`, which is an object that the program declared
 /// const.
-template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
+          detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
@@ -60,7 +62,8 @@ constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), 
 }
 
 /// The same read from the bytes that the view `encoded` points at.
-template <path_expression path, range_of_bytes R, detail::data_item T, detail::index_argument... Indices>
+template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
+          detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> && std::ranges::view<R> &&
             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
@@ -79,7 +82,7 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
 /// slice and no pair of braces. A text that is no such path is `errc::not_valid_path`, and a path of more
 /// than 32 segments is `errc::nested_too_deep`; the offset is then a place in `path`, and no byte of
 /// `encoded` was read. After an error, `value` holds `T{}`. The path takes no memory from the heap.
-template <range_of_bytes R, detail::data_item T>
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result at_path(const R &encoded, T &value, const std::string_view path)
 {
@@ -87,13 +90,13 @@ constexpr const decode_result at_path(const R &encoded, T &value, const std::str
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
-template <detail::message_that_ends_or_changes R, detail::data_item T>
+template <detail::message_that_ends_or_changes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T>
 void at_path(R &&, T &, std::string_view) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`, which is an object that the program declared
 /// const.
-template <range_of_bytes R, detail::data_item T>
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
                                       const std::string_view path)
@@ -102,7 +105,7 @@ constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), 
 }
 
 /// The same read from the bytes that the view `encoded` points at.
-template <range_of_bytes R, detail::data_item T>
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
                                       const std::string_view path)
@@ -122,7 +125,7 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
 /// the place of the item of the first path, or zero where that item is not there. Bytes after the last item
 /// that a path names are not read.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
-          detail::data_item... Ts>
+          detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (!(detail::holds_a_view<Ts> || ...))
 constexpr const decode_result at_path(const R &encoded, Ts &...values)
@@ -132,7 +135,7 @@ constexpr const decode_result at_path(const R &encoded, Ts &...values)
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
 template <path_expression first, path_expression second, path_expression... more,
-          detail::message_that_ends_or_changes R, detail::data_item... Ts>
+          detail::message_that_ends_or_changes R, detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
                 (detail::holds_a_view<Ts> || ...)
 void at_path(R &&, Ts &...) = CBOR_DELETED("cbor: a view needs a const message or a span");
@@ -140,7 +143,7 @@ void at_path(R &&, Ts &...) = CBOR_DELETED("cbor: a view needs a const message o
 /// The same read into values of which one or more then point into `encoded`, which is an object that the
 /// program declared const.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
-          detail::data_item... Ts>
+          detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
@@ -150,7 +153,7 @@ constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(values),
 
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
-          detail::data_item... Ts>
+          detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
             (detail::holds_a_view<Ts> || ...) && std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), Ts &...values)
@@ -172,7 +175,7 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), 
 /// stands on.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
-            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
             (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
@@ -187,7 +190,7 @@ constexpr const decode_result at_path(const R &encoded, F &&each, const Indices.
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
-                detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+                detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
                 detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
                 (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
@@ -196,7 +199,7 @@ constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices
 /// compile as `encoded`.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
-            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
@@ -211,7 +214,7 @@ constexpr const decode_result at_path(const R &encoded, F &&each, const Indices.
 /// The same from the bytes that the view `encoded` points at.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires(path.selects_several_items()) &&
-            detail::data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
             detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
 constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)

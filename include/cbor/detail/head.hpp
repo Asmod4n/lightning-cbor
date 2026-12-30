@@ -113,6 +113,12 @@ template <simple T> constexpr bool takes(const head &found) noexcept
             (found.information == rfc8949::information_of_a_simple_value_in_a_following_byte &&
              found.argument >= rfc8949::least_simple_value_in_a_following_byte));
 }
+template <class T>
+    requires is_the_data_item<T>
+constexpr bool takes(const head &) noexcept
+{
+    return true;
+}
 constexpr bool is_an_integer(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer || found.major == major_type::negative_integer;

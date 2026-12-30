@@ -54,7 +54,7 @@ template <extended_time_or_duration T> struct tag_number_of_the_alternative<T> {
     static constexpr std::uint64_t value = tag_of_the_extended_type<T>;
 };
 template <class... Ts>
-inline constexpr bool is_a_variant_of_data_items<std::variant<Ts...>> = (data_item<Ts> && ...);
+inline constexpr bool is_a_variant_of_data_items<std::variant<Ts...>> = (stands_for_a_data_item<Ts> && ...);
 
 template <class T> inline constexpr bool holds_no_negative_number = unsigned_integer<T>;
 template <class T>
@@ -262,7 +262,7 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
 }
 
 template <byte B, class... Ts>
-    requires data_item<std::variant<Ts...>>
+    requires stands_for_a_data_item<std::variant<Ts...>>
 constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
 {
     no_report report;
@@ -270,7 +270,7 @@ constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
 }
 
 template <class S, class... Ts>
-    requires data_item<std::variant<Ts...>>
+    requires stands_for_a_data_item<std::variant<Ts...>>
 constexpr void append(S &sink, const std::variant<Ts...> &value)
 {
     static_assert(the_head_selects_the_alternative<Ts...>);

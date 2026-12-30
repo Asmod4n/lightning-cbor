@@ -205,6 +205,49 @@ concept integer_of_128_bits = false;
 #endif
 
 struct fills_a_bignum;
+struct fills_a_data_item;
+
+} // namespace detail
+
+/// One data item of any kind (RFC 8949, section 1.2), as it stands in the message: a pointer to its first
+/// byte and its length. Nothing is copied. It is valid as long as the decoded bytes live and do not change. A
+/// new `cbor::data_item` is empty, and only `decode` and `at_path` of `cbor::structs` fill it, with a
+/// well-formed item and each of its tags. It is a range of bytes, so `decode`, `at_path`, `diagnose` and
+/// `doc_end` take it as they take a message. A well-formed item can still hold a key twice or a text that is
+/// not UTF-8. `encode` writes the bytes as they stand, so the item keeps the serialization that the peer gave
+/// it; it throws `std::invalid_argument` for an empty `cbor::data_item` and for one whose bytes changed and
+/// are no longer one well-formed item. A shared reference (tag 29) inside of it means another value in
+/// another message. Two of them are equal where their bytes are equal, and two serializations of one value
+/// are not. So it is no key of a map and no element of a set. `cbor::schema` does not take it.
+template <byte B> class CBOR_VIEW data_item : public std::ranges::view_interface<data_item<B>>
+{
+  public:
+    constexpr data_item() noexcept = default;
+    constexpr auto begin() const noexcept { return held.begin(); }
+    constexpr auto end() const noexcept { return held.end(); }
+    friend constexpr bool operator==(const data_item &a, const data_item &b) noexcept
+    {
+        return std::ranges::equal(a.held, b.held);
+    }
+
+  private:
+    std::span<const B> held;
+    friend struct detail::fills_a_data_item;
+};
+
+namespace detail
+{
+
+template <class T> inline constexpr bool is_the_data_item = false;
+template <byte B> inline constexpr bool is_the_data_item<cbor::data_item<B>> = true;
+
+struct fills_a_data_item {
+    template <byte B>
+    static constexpr void with(cbor::data_item<B> &destination, std::span<const B> bytes) noexcept
+    {
+        destination.held = bytes;
+    }
+};
 
 } // namespace detail
 
@@ -251,5 +294,7 @@ class bignum
 #endif
 
 } // namespace cbor
+
+template <cbor::byte B> inline constexpr bool std::ranges::enable_borrowed_range<cbor::data_item<B>> = true;
 
 #endif

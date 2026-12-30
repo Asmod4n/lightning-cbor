@@ -43,6 +43,8 @@ namespace cbor::detail
 
 inline constexpr const char *text_is_not_utf8 = "cbor: a text or a character is not UTF-8";
 inline constexpr const char *variant_holds_no_value = "cbor: a std::variant holds no value";
+inline constexpr const char *item_is_not_well_formed =
+    "cbor: a cbor::data_item is empty, or its bytes changed and are no longer one well-formed item";
 inline constexpr const char *message_is_too_large =
     "cbor: the message holds more bytes than a std::uint32_t counts";
 

@@ -24,6 +24,7 @@ template <byte B, class A> struct growing_sink {
     bool has_invalid_utf8 = false;
     bool has_a_variant_with_no_value = false;
     bool has_a_date_that_is_no_date = false;
+    bool has_an_item_that_is_not_well_formed = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes)
     {
         if constexpr (std::same_as<std::ranges::range_value_t<R>, B>) {
@@ -57,6 +58,7 @@ template <byte B, class A> struct blocked_sink {
     bool has_invalid_utf8 = false;
     bool has_a_variant_with_no_value = false;
     bool has_a_date_that_is_no_date = false;
+    bool has_an_item_that_is_not_well_formed = false;
     constexpr void flush()
     {
         destination.append_range(std::span{block}.first(held));
@@ -127,6 +129,7 @@ template <byte B> struct fixed_sink {
     bool has_invalid_utf8 = false;
     bool has_a_variant_with_no_value = false;
     bool has_a_date_that_is_no_date = false;
+    bool has_an_item_that_is_not_well_formed = false;
     template <std::ranges::contiguous_range R> constexpr void put(const R &bytes) noexcept
     {
         if (is_too_small || the_room_is_less_than(std::ranges::size(bytes), destination.size(), size))
@@ -160,10 +163,11 @@ template <byte B> struct fixed_sink {
 
 template <class S> constexpr void throw_for_a_wrong_value_in(const S &sink)
 {
-    const char *const what = sink.has_invalid_utf8              ? text_is_not_utf8
-                             : sink.has_a_date_that_is_no_date  ? date_is_not_valid
-                             : sink.has_a_variant_with_no_value ? variant_holds_no_value
-                                                                : nullptr;
+    const char *const what = sink.has_invalid_utf8                      ? text_is_not_utf8
+                             : sink.has_a_date_that_is_no_date          ? date_is_not_valid
+                             : sink.has_a_variant_with_no_value         ? variant_holds_no_value
+                             : sink.has_an_item_that_is_not_well_formed ? item_is_not_well_formed
+                                                                        : nullptr;
     if (what != nullptr) [[unlikely]]
         throw_invalid_argument(what);
 }

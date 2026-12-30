@@ -275,7 +275,8 @@ inline constexpr std::uint64_t tag_of_a_set = 258;
 
 template <class K>
 inline constexpr bool a_map_takes_the_key =
-    !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K>;
+    !floating_point<K> && !integer_of_128_bits<K> && !is_the_bignum<K> && !big_integer_of_a_library<K> &&
+    !is_the_data_item<K>;
 template <class... Ts>
 inline constexpr bool a_map_takes_the_key<std::variant<Ts...>> = (a_map_takes_the_key<Ts> && ...);
 
@@ -399,17 +400,17 @@ concept typed_array_that_is_read =
     vector_of_numbers<T> || std_array_of_numbers<T> || deque_or_list_of_numbers<T>;
 
 template <class T>
-concept data_item =
+concept stands_for_a_data_item =
     scalar<T> || character<T> || string<T> || byte_string_of_fixed_size<T> || container<T> ||
     optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> || span_that_is_written<T> ||
-    (time_without_its_header<T> && refuses_a_time_without_its_header<T>());
+    is_the_data_item<T> || (time_without_its_header<T> && refuses_a_time_without_its_header<T>());
 
-template <class T> struct is_a_data_item : std::bool_constant<data_item<T>> {};
+template <class T> struct is_a_data_item : std::bool_constant<stands_for_a_data_item<T>> {};
 
 template <class T, tag_of_the_type Tag>
-inline constexpr bool is_a_tagged_data_item<basic_tagged_item<T, Tag>> = data_item<T>;
+inline constexpr bool is_a_tagged_data_item<basic_tagged_item<T, Tag>> = stands_for_a_data_item<T>;
 
 template <class T> inline constexpr bool is_a_variant = false;
 template <class... Ts> inline constexpr bool is_a_variant<std::variant<Ts...>> = true;

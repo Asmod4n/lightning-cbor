@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -455,6 +456,88 @@ static_assert(is_never_read<bytes>(one_to_four()));
 static_assert(is_never_read<std::vector<std::string>>({"before"}));
 static_assert(is_never_read<nothing_that_must_be_there>({true}));
 
+// ---- A data item of any kind: RFC 8949, section 1.2 ----
+
+// A program that does not know what a peer sends keeps the item and writes the same bytes to the next peer.
+using any_item = cbor::data_item<std::byte>;
+static_assert(std::ranges::all_of(appendix_a.rows(), [](const test_vector &row) {
+    any_item item;
+    const auto r = cbor::structs::decode(row.item(), item);
+    if (row.text().contains('_'))
+        return r.ec == errc::indefinite_length && item.empty();
+    return r && r.offset == row.size && std::ranges::equal(item, row.item()) &&
+           std::ranges::equal(encoded(item), row.item());
+}));
+
+// It never holds bytes that are no whole item, also where it held an item before.
+constexpr any_item first_example = [] {
+    any_item item;
+    const auto r = cbor::structs::decode(appendix_a.rows().front().item(), item);
+    return r ? item : any_item{};
+}();
+static_assert(!first_example.empty() && is_never_read<any_item>(first_example));
+
+// The program finds out the kind of each element, and an item takes nothing of the item behind it.
+static_assert([] {
+    const bytes message = encoded(std::tuple{std::uint8_t{7}, std::string{"a"}, nullptr, one_to_four()});
+    std::vector<any_item> items;
+    const auto r = cbor::structs::decode(message, items);
+    std::uint8_t number = 0;
+    std::string text;
+    bytes last;
+    return r && items.size() == 4 && cbor::structs::decode(items.front(), number).ec == errc{} &&
+           number == 7 && cbor::structs::decode(items[1], number).ec == errc::incorrect_type &&
+           cbor::structs::decode(items[1], text).ec == errc{} && text == "a" &&
+           cbor::structs::decode(items.back(), last).ec == errc{} && last == one_to_four() &&
+           encoded(items) == message;
+}());
+
+// A record with one open member, and a tag of the program around an item that only the tag describes.
+struct list_of_a_peer {
+    std::string name;
+    std::vector<std::string> what;
+};
+struct entry {
+    std::string name;
+    any_item what;
+    std::optional<any_item> note;
+};
+static_assert([] {
+    using secret = cbor::tagged_item<any_item, 40000>;
+    const bytes message = encoded(list_of_a_peer{"ann", {"x", "y"}});
+    entry read;
+    const auto r = cbor::structs::decode(message, read);
+    std::vector<std::string> what;
+    const bool is_kept = r && !read.note.has_value() && cbor::structs::decode(read.what, what).ec == errc{} &&
+                         what.size() == 2;
+    const bytes tagged = encoded(secret{read.what});
+    secret opened;
+    any_item found;
+    return is_kept && cbor::structs::decode(tagged, opened).ec == errc{} && opened.content == read.what &&
+           cbor::structs::at_path<"$.what[1]">(message, found).ec == errc{} &&
+           std::ranges::equal(found, encoded(std::string{"y"})) &&
+           cbor::structs::at_path(message, found, "$.absent").ec == errc::path_not_found && found.empty();
+}());
+
+// Only valid CBOR goes to a peer. So an item that is empty, or whose buffer the program changed after the
+// read, is no message, and a write of it is no constant expression.
+enum class state { is_read, is_empty, is_changed };
+template <state State> constexpr std::size_t size_after_a_write()
+{
+    bytes message = encoded(std::string{"a"});
+    any_item item;
+    const auto r = cbor::structs::decode(std::span<const std::byte>{message}, item);
+    if (!r || State == state::is_empty)
+        item = {};
+    if (State == state::is_changed)
+        message.front() = head(major_type_text_string, 2).front();
+    return encoded(item).size();
+}
+template <state State>
+concept is_written = requires { typename std::integral_constant<std::size_t, size_after_a_write<State>()>; };
+static_assert(is_written<state::is_read>);
+static_assert(!is_written<state::is_empty> && !is_written<state::is_changed>);
+
 // ---- The diagnostic notation: draft-ietf-cbor-edn-literals-29, and JSON ----
 //
 // The standard library reads and writes no floating-point number at compile time, so these checks run.
@@ -696,6 +779,21 @@ void json_becomes_a_struct()
     check(read == offer{"Fiat", 5, {1.5, 2, -300}, std::nullopt}, json);
 }
 
+// A tool gets a message as characters from a pipe and shows a person one member of any kind.
+void an_item_of_any_kind_is_shown()
+{
+    constexpr std::string_view notation = R"({"name": "ann", "size": [5, {"a": null}]})";
+    bytes written;
+    check(bool{cbor::parse_edn(written, notation).ec == errc{}}, notation);
+    std::string message(written.size(), ' ');
+    std::ranges::transform(written, message.begin(), [](std::byte b) { return static_cast<char>(b); });
+    any_item found;
+    const auto r = cbor::structs::at_path(std::string_view{message}, found, "$.size");
+    std::string text;
+    const auto shown = cbor::diagnose(text, found);
+    check(r && shown && text == R"([5, {"a": null}])", text);
+}
+
 // A log has one object in each line. The program reads one after the other until the message ends.
 void a_text_with_several_items_is_read()
 {
@@ -855,6 +953,7 @@ int main()
     an_address_is_read_and_written();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
+    an_item_of_any_kind_is_shown();
     a_text_with_several_items_is_read();
     a_name_in_a_path_holds_escapes();
     a_text_in_blocks_is_the_same_message();

@@ -44,6 +44,18 @@ template <class S, scalar T> constexpr void append(S &sink, const T &value)
     }
 }
 
+template <class S, byte B> constexpr void append(S &sink, const cbor::data_item<B> &value)
+{
+    const std::span<const B> bytes{value};
+    no_report report;
+    const cursor<B> end = skip_data_items(start_at(bytes), 1, bytes, report);
+    if (!end || end.remaining() != 0) [[unlikely]] {
+        sink.has_an_item_that_is_not_well_formed = true;
+        return;
+    }
+    sink.put(bytes);
+}
+
 template <class S, enumeration T> constexpr void append(S &sink, const T &value)
 {
     append_the_tag(sink, tag_of_the_enumeration<T>());

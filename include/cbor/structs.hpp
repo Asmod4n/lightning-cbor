@@ -23,7 +23,7 @@ namespace cbor
 
 namespace detail
 {
-template <byte B, data_item T>
+template <byte B, stands_for_a_data_item T>
 CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(std::span<const B> bytes,
                                                                                 T &value)
 {
@@ -44,7 +44,8 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
     return name_a_shared_value(bytes, {passed + of_the_item.offset, of_the_item.ec});
 }
 
-template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
+template <byte B, stands_for_a_data_item T>
+constexpr decode_result decode_from(std::span<const B> bytes, T &value)
 {
     every_container_gets_an_allocator<T>();
     const cursor<B> end = read(start_at(bytes), value);
@@ -61,10 +62,10 @@ namespace structs
 /// Reads the first data item of `encoded` into `value`. After an error, `value` holds `T{}`.
 /// A `std::string` and a `std::vector<std::byte>` get a copy of the bytes. Every `decode` of `cbor::structs`
 /// passes tag 55799 of self-described CBOR (RFC 8949, section 3.4.6) at the start of `encoded` and reads the
-/// item behind it. An enumeration is read as its underlying type, and every value of that type is taken: the
-/// value need not be an enumerator. A type of `std::chrono` needs `#include <cbor/chrono.hpp>`. A
-/// `std::chrono::sys_seconds` is tag 1 with an integer, or with a floating-point number that has no fraction,
-/// or the extended time of RFC 9581 (tag 1001) with no fraction;
+/// item behind it; only a `cbor::data_item` keeps that tag. An enumeration is read as its underlying type,
+/// and every value of that type is taken: the value need not be an enumerator. A type of `std::chrono` needs
+/// `#include <cbor/chrono.hpp>`. A `std::chrono::sys_seconds` is tag 1 with an integer, or with a
+/// floating-point number that has no fraction, or the extended time of RFC 9581 (tag 1001) with no fraction;
 /// a `std::chrono::year_month_day` is tag 100 with the days since 1970-01-01. A `std::chrono::sys_time` of
 /// milliseconds, microseconds or nanoseconds is the extended time of RFC 9581 (tag 1001), and a
 /// `std::chrono::seconds`, `milliseconds`, `microseconds` or `nanoseconds` is its duration (tag 1002): key 1
@@ -87,7 +88,7 @@ namespace structs
 /// container that no container around it gives an allocator, such as one in a `std::variant`, does not
 /// compile. A container with `std::allocator` has no limit. Where the memory ends, the `std::bad_alloc` of
 /// the allocator goes to the caller, and `value` then holds a part of the message.
-template <range_of_bytes R, detail::data_item T>
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
 {
@@ -95,16 +96,17 @@ constexpr const decode_result decode(const R &encoded, T &value)
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
-template <detail::message_that_ends_or_changes R, detail::data_item T>
+template <detail::message_that_ends_or_changes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T>
 void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
-/// Reads the first data item of `encoded` into `value`. A `std::string_view`, a `std::span` of bytes and a
-/// `cbor::bignum` in it get a pointer into `encoded` and a length, and no byte is copied. They are valid as
-/// long as `encoded` lives. So `encoded` is an object that the program declared const; for a buffer that the
-/// program fills again, it gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After
-/// an exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
-template <range_of_bytes R, detail::data_item T>
+/// Reads the first data item of `encoded` into `value`. A `std::string_view`, a `std::span` of bytes, a
+/// `cbor::bignum` and a `cbor::data_item` in it get a pointer into `encoded` and a length, and no byte is
+/// copied. They are valid as long as `encoded` lives. So `encoded` is an object that the program declared
+/// const; for a buffer that the program fills again, it gives a `std::span<const std::byte>` and keeps the
+/// bytes as they are itself. After an exception, such as `std::bad_alloc`, `value` can still hold views into
+/// an earlier message.
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
@@ -113,7 +115,7 @@ constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T
 
 /// Reads the first data item of the bytes that the view `encoded` points at into `value`, which then points
 /// at the same bytes.
-template <range_of_bytes R, detail::data_item T>
+template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T> && std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
 {
@@ -125,9 +127,10 @@ constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T 
 /// So the size of the item depends on the value; a number takes at most the bytes of its type and one more.
 /// It throws `std::invalid_argument` for a `std::u8string` whose content is not UTF-8, for a `char8_t`,
 /// `char16_t` or `char32_t` that is no single character, for a `std::chrono::year_month_day` that is no date
-/// of the calendar and for a `std::variant` that holds no value. `destination` is a contiguous range of bytes
+/// of the calendar, for a `std::variant` that holds no value and for a `cbor::data_item` that is empty or
+/// whose bytes changed and are no longer one well-formed item. `destination` is a contiguous range of bytes
 /// of a fixed size that outlives the call, such as a `std::array`, a C array or a `std::span`.
-template <detail::output_range_of_bytes R, detail::data_item T>
+template <detail::output_range_of_bytes R, detail::stands_for_a_data_item T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
@@ -143,9 +146,10 @@ template <detail::output_range_of_bytes R, detail::data_item T>
 /// the item depends on the value. It throws `std::invalid_argument` for a
 /// `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
 /// character, for a `std::chrono::year_month_day` that is no date of the
-/// calendar and for a `std::variant` that holds no value. After any exception, also one of the allocator,
+/// calendar, for a `std::variant` that holds no value and for a `cbor::data_item` that is empty or whose
+/// bytes changed and are no longer one well-formed item. After any exception, also one of the allocator,
 /// `destination` holds what it held before. It returns the size of `destination` after the item.
-template <byte B, class A, detail::data_item T>
+template <byte B, class A, detail::stands_for_a_data_item T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
@@ -193,7 +197,7 @@ namespace structs
 /// that is no date of the calendar, does not compile. The compiler evaluates the item within its limit of
 /// steps for a constant expression, which a value of several kilobytes can pass.
 template <const auto &value>
-    requires detail::data_item<std::remove_cvref_t<decltype(value)>>
+    requires detail::stands_for_a_data_item<std::remove_cvref_t<decltype(value)>>
 constexpr const std::array<std::byte, detail::size_of_the_encoded_item_of<value>> &encode() noexcept
 {
     return detail::encoded_item_of<value>;

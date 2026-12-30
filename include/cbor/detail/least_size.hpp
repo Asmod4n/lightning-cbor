@@ -76,7 +76,8 @@ template <class T> consteval std::size_t least_size_on_the_wire() noexcept
     } else {
         static_assert(is_an_optional<T> || scalar<T> || character<T> || string<T> || enumeration<T> ||
                           array_of_any_count<T> || typed_array_that_is_read<T> || set<T> || map<T> ||
-                          is_the_bignum<T> || integer_of_128_bits<T> || big_integer_of_a_library<T>,
+                          is_the_bignum<T> || integer_of_128_bits<T> || big_integer_of_a_library<T> ||
+                          is_the_data_item<T>,
                       "cbor: each kind of item names the least size it takes on the wire");
         return rfc8949::size_of_initial_byte;
     }

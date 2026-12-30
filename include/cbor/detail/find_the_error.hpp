@@ -26,10 +26,10 @@ constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded
 template <tagged_standard_type T, byte B>
 constexpr decode_result find_the_error_of_a_standard_type(std::span<const B> encoded);
 
-template <data_item T, byte B>
+template <stands_for_a_data_item T, byte B>
 constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded);
 
-template <data_item T, byte B>
+template <stands_for_a_data_item T, byte B>
 constexpr decode_result find_the_error_inside_and_change(T &value, std::span<const B> encoded,
                                                          std::size_t place)
 {
@@ -69,7 +69,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_byte_string(std::span<co
     return {place_of_the_bytes, errc{}};
 }
 
-template <data_item T, byte B>
+template <stands_for_a_data_item T, byte B>
 CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_change(T &value,
                                                                                    std::span<const B> encoded)
 {
@@ -213,7 +213,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_chan
     }
 }
 
-template <data_item T, byte B>
+template <stands_for_a_data_item T, byte B>
 CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded)
 {
     if constexpr (optional_item<T>) {
@@ -221,6 +221,10 @@ CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, std::span<
     } else if constexpr (structure<T>) {
         report_of_the_error report;
         std::ignore = read_structure(start_at(encoded), value, encoded, report);
+        return report.found;
+    } else if constexpr (is_the_data_item<T>) {
+        report_of_the_error report;
+        std::ignore = skip_data_items(start_at(encoded), 1, encoded, report);
         return report.found;
     } else if constexpr (is_a_tagged_item<T>) {
         return [&]<class C, tag_of_the_type Tag>(basic_tagged_item<C, Tag> &item) {
