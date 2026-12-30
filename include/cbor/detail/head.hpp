@@ -248,7 +248,7 @@ constexpr bool is_a_reserved_two_byte_encoding_of_a_simple_value(const head &fou
            found.argument < rfc8949::least_simple_value_in_a_following_byte;
 }
 
-template <byte B> constexpr cursor<B> read_head(cursor<B> at, head &found) noexcept
+template <byte B> CBOR_ALWAYS_INLINE constexpr cursor<B> read_head(cursor<B> at, head &found) noexcept
 {
     front_and_rest<B> initial = split_at(std::move(at), rfc8949::size_of_initial_byte);
     if (!initial.rest()) [[unlikely]]
