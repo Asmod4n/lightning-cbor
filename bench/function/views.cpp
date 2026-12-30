@@ -1,7 +1,5 @@
 // The bench of the reads that give a view into the message, and of the same reads into a std::string.
 // Each row reads every message of a buffer of COLD_BYTES bytes into one object that is used again.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
@@ -155,7 +153,6 @@ BENCHMARK(schema_decode_line_view);
 BENCHMARK(schema_decode_20_lines_view);
 BENCHMARK(schema_unverified_decode_20_lines_view);
 BENCHMARK(schema_decode_20_lines_string);
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 
 }
 

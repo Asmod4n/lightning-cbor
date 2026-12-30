@@ -23,8 +23,6 @@
 // message. The other rows also check that each value has the type that the reader expects.
 // Each iteration reads 64 messages that lie one after the other in one buffer; with the map layout that
 // buffer is about 4 MiB.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>
@@ -1006,7 +1004,6 @@ BENCHMARK(layout_raw_sum_of_a_column);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

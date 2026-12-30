@@ -12,8 +12,6 @@
 // schema_signature: a key identifier and a signature of 64 bytes as one struct of cbor::schema, written with
 // encode and read with decode and with unverified_decode. The signature is a std::array<std::byte, 64> that the
 // read copies; its bytes count up, and the last read is compared with the value that was written.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
@@ -241,7 +239,6 @@ BENCHMARK(decode<cose_sign1>)->Name("cose_sign1_item_by_item_decode")->Arg(100)-
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

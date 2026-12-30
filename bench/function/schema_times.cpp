@@ -3,8 +3,6 @@
 // times as fill COLD_BYTES. decode checks each head and the range; unverified_decode checks the bounds only;
 // encode writes into a std::vector that keeps its memory. bench/function/structs_times.cpp holds the rows of
 // cbor::structs for the same times.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #if __has_include(<cbor/chrono.hpp>)
@@ -98,7 +96,6 @@ BENCHMARK(encode)->Name("schema_encode_times");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

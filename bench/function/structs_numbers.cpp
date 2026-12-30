@@ -2,8 +2,6 @@
 // negative, one of one byte), 26 bytes on the wire. readings: two unsigned integers, a negative integer, a double
 // and a time of RFC 9581, 60 bytes on the wire. Each row encodes a std::vector of as many structs as fill
 // COLD_BYTES into a std::vector that keeps its memory.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 #if __has_include(<cbor/chrono.hpp>)
@@ -84,7 +82,6 @@ BENCHMARK(encode<reading, 60>)->Name("structs_encode_readings");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

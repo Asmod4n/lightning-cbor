@@ -99,7 +99,7 @@ build() {
 
 one_round() {
 	local try=$1 attempt=$2 tags arms tag arm filter=
-	[ -z "${ROWS:-}" ] || filter="--benchmark_filter=memory_probe|$ROWS"
+	[ -z "${ROWS:-}" ] || filter="--benchmark_filter=$ROWS"
 	if [ $((attempt % 2)) -eq 0 ]; then tags="gxx clang"; else tags="clang gxx"; fi
 	if [ $((attempt / 2 % 2)) -eq 0 ]; then arms="aa a b"; else arms="b a aa"; fi
 	for tag in $tags; do
@@ -113,15 +113,14 @@ one_round() {
 	done
 }
 
-each_pair_has_enough_steady_starts() {
-	python3 -I /bench/pairs.py enough "$dir/out" "$STEADY_PAIRS" $binaries
+each_row_has_a_narrow_interval() {
+	python3 -I /bench/pairs.py enough "$dir/out" "$LEAST_PAIRS"
 }
 
 measure() {
 	runner=$(ask_priority "$dir/out")
 	echo "priority: $(cat "$dir/out/priority")"
-	binaries=$(cd "$dir/bin" && ls)
-	run_rounds "$ROUNDS" "$dir/out" one_round each_pair_has_enough_steady_starts "$ROUND_SECONDS"
+	run_rounds "$ROUNDS" "$dir/out" one_round each_row_has_a_narrow_interval "$ROUND_SECONDS"
 	export EVENTS_OF_THE_MACHINE_PROBE=$events_of_the_machine_probe COMPILERS_USED=$compilers
 	python3 -I /bench/context.py "$dir" "$steal_limit_percent" g++-16 clang++-23 -- "$dir/bin/a.gxx" "$dir/bin/a.clang" \
 		> "$dir/out/context.json"
@@ -135,7 +134,7 @@ import pairs
 d, flags, warnings_gxx, warnings_clang = sys.argv[1:5]
 env = os.environ
 machine_floor = float(env["NOISE_FLOOR_PERCENT"]) / 100
-needed_pairs = int(env["STEADY_PAIRS"])
+least_pairs = int(env["LEAST_PAIRS"])
 
 
 def read(path):
@@ -147,21 +146,11 @@ error_text_bytes = 2000
 errors = {f: read(os.path.join(d, "log", f))[:error_text_bytes] for f in os.listdir(os.path.join(d, "log"))} if os.path.isdir(os.path.join(d, "log")) else {}
 tags = ("gxx", "clang")
 arms = ("a", "aa", "b")
-functions = sorted({name for r in rounds.values() for t in r.values() for start in t.values() for name in start} - set(pairs.probes))
+functions = sorted({name for r in rounds.values() for t in r.values() for start in t.values() for name in start})
 
 
-def ratios_of(tag, name, arm, steady_only):
-    found = []
-    for number in sorted(rounds):
-        starts = rounds[number].get(tag, {})
-        if "a" in starts and arm in starts and name in starts["a"] and name in starts[arm]:
-            if not steady_only or pairs.is_steady(starts["a"], starts[arm]):
-                found.append(starts[arm][name] / starts["a"][name])
-    return found
-
-
-def outside_one(summary):
-    return summary["interval"] is not None and not summary["interval"]["low"] <= 1 <= summary["interval"]["high"]
+def lies_beyond_the_floor(summary):
+    return summary["interval"]["low"] > 1 + machine_floor or summary["interval"]["high"] < 1 - machine_floor
 
 
 cells = {}
@@ -175,23 +164,16 @@ for tag in tags:
             else:
                 row[arm] = {"error": errors.get(f"{arm}.{tag}", "no result")}
         for arm, key in (("aa", "a_over_a"), ("b", "b_over_a")):
-            row[key] = dict(pairs.summary_of(ratios_of(tag, name, arm, True)),
-                            median_of_all_pairs=pairs.summary_of(ratios_of(tag, name, arm, False))["median"],
-                            all_pairs=len(ratios_of(tag, name, arm, False)))
+            row[key] = pairs.summary_of(pairs.ratios_of(rounds, tag, name, arm))
         control, change = row["a_over_a"], row["b_over_a"]
         if control["pairs"] and change["pairs"]:
             row["a_over_a_ratio"], row["b_over_a_ratio"] = control["median"], change["median"]
-            control_failed = outside_one(control) and abs(control["median"] - 1) > machine_floor
-            row["reliable"] = min(control["pairs"], change["pairs"]) >= needed_pairs and not control_failed
-            row["difference_over_noise"] = (row["reliable"] and outside_one(change) and
-                                            abs(change["median"] - 1) > max(abs(control["median"] - 1), machine_floor))
+            row["reliable"] = (pairs.is_narrow(control, least_pairs) and pairs.is_narrow(change, least_pairs) and
+                               not lies_beyond_the_floor(control))
+            row["difference_over_noise"] = (row["reliable"] and lies_beyond_the_floor(change) and
+                                            abs(change["median"] - 1) > abs(control["median"] - 1))
         cells.setdefault(tag, {})[name] = row
 
-starts = [{"round": n, "tag": tag, "arm": arm, **{p: rounds[n][tag][arm].get(p) for p in pairs.probes}}
-          for n in sorted(rounds) for tag in sorted(rounds[n]) for arm in sorted(rounds[n][tag])]
-steady = {tag: {arm: [n for n in sorted(rounds) if "a" in rounds[n].get(tag, {}) and arm in rounds[n][tag] and
-                      pairs.is_steady(rounds[n][tag]["a"], rounds[n][tag][arm])] for arm in ("aa", "b")} for tag in tags}
-levels = {tag: [rounds[n][tag]["a"]["memory_probe_before"] for arm in steady[tag] for n in steady[tag][arm]] for tag in tags}
 probes = [line.split() for line in open(os.path.join(d, "out", "probes"))]
 seconds_of_the_probes = [float(seconds) for _, seconds in probes if seconds != "failed"]
 context = json.load(open(os.path.join(d, "out", "context.json")))
@@ -200,7 +182,7 @@ aa_dev = [abs(r["a_over_a_ratio"] - 1) for c in cells.values() for r in c.values
 print(json.dumps({
     "time": env["STAMP"],
     "block": env["BLOCK"],
-    "what": "each function of bench/function/%s.cpp over a buffer of COLD_BYTES bytes of items; a = commit a, aa = commit a built again, b = commit b; a ratio is the median over the pairs of starts of one round whose memory probes lie within %g %%" % (env["BLOCK"], 100 * pairs.steady_limit),
+    "what": "each function of bench/function/%s.cpp over a buffer of COLD_BYTES bytes of items; a = commit a, aa = commit a built again, b = commit b; a ratio is the median over the pairs of starts of all kept rounds" % env["BLOCK"],
     "rows": env.get("ROWS", ""),
     "commit_a": {"given": env["COMMIT_A"], "id": read(os.path.join(d, "src", "a", "id"))},
     "commit_b": {"given": env["COMMIT_B"], "id": read(os.path.join(d, "src", "b", "id"))},
@@ -217,7 +199,8 @@ print(json.dumps({
     "rounds": len(rounds),
     "rounds_limit": int(env["ROUNDS"]),
     "round_seconds_limit": int(env["ROUND_SECONDS"]),
-    "steady_pairs_needed": needed_pairs,
+    "least_pairs": least_pairs,
+    "widest_interval_percent": 100 * pairs.narrow_limit,
     "min_time": env["MIN_TIME"],
     "cold_bytes": int(env["COLD_BYTES"]),
     "build": read(os.path.join(d, "out", "build")),
@@ -229,16 +212,8 @@ print(json.dumps({
         "least_seconds": min(seconds_of_the_probes, default=None),
         "greatest_seconds": max(seconds_of_the_probes, default=None),
     },
-    "memory_probe": {
-        "what": "ns of one read pass over COLD_BYTES bytes, as the first and the last row of each start; a pair of starts is steady when its four probes lie within %g %% (greatest over least)" % (100 * pairs.steady_limit),
-        "steady_rounds": steady,
-        "median_ns_of_the_steady_pairs": {tag: statistics.median(levels[tag]) if levels[tag] else None for tag in tags},
-        "least_ns_of_the_steady_pairs": {tag: min(levels[tag], default=None) for tag in tags},
-        "greatest_ns_of_the_steady_pairs": {tag: max(levels[tag], default=None) for tag in tags},
-        "starts": starts,
-    },
     "noise_floor": {"a_over_a_max_deviation_percent": 100 * max(aa_dev, default=0)},
-    "difference_test": "B differs from A when the cell has at least %d steady pairs for A/A and for B/A, the interval of A/A holds 1 or A/A lies within the floor, the interval of B/A does not hold 1, and B/A lies further from 1 than A/A and than the floor of %s %%; an interval is the distribution-free interval of the median from the order statistics, coverage at least %g %%" % (needed_pairs, env["NOISE_FLOOR_PERCENT"], 100 * pairs.confidence),
+    "difference_test": "A cell is reliable when A/A and B/A each have at least %d pairs and an interval of at most %g %% of the median, and the interval of A/A does not lie wholly more than %s %% from 1. B differs from A when the cell is reliable, the interval of B/A lies wholly more than %s %% from 1, and B/A lies further from 1 than A/A. A difference under 3 %% counts when a second run shows it too. An interval is the distribution-free interval of the median from the order statistics, coverage at least %g %%" % (least_pairs, 100 * pairs.narrow_limit, env["NOISE_FLOOR_PERCENT"], env["NOISE_FLOOR_PERCENT"], 100 * pairs.confidence),
     "cells": cells,
 }, indent=1))
 PY

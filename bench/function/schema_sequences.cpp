@@ -5,8 +5,6 @@
 // texts: texts of 8 characters behind a table of offsets. Each row handles as many copies of the message as fill
 // COLD_BYTES, at least one, each copy in a block of its own. decode checks each head; unverified_decode checks the bounds only;
 // encode writes into a std::vector that keeps its memory.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
@@ -138,7 +136,6 @@ BENCHMARK(encode<texts>)->Name("encode_texts");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

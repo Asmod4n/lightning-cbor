@@ -2,8 +2,6 @@
 // name as a text view that is present in every second struct, a count that is present in every third, and a flag.
 // decode reads every message of a buffer of COLD_BYTES bytes into one value that is used again; encode writes
 // as many messages into one std::vector that keeps its memory.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
@@ -93,7 +91,6 @@ BENCHMARK(encode)->Name("structs_encode_records_with_optional_members");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

@@ -2,8 +2,6 @@
 // an item of tag 1001 with the whole seconds and a fraction of nanoseconds. As many times as fill COLD_BYTES.
 // decode: cbor::structs::decode into a std::vector that keeps its memory. encode: cbor::structs::encode into a
 // std::vector that keeps its memory.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 #if __has_include(<cbor/chrono.hpp>)
@@ -72,7 +70,6 @@ BENCHMARK(encode)->Name("structs_encode_extended_times");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

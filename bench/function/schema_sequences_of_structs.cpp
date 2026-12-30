@@ -7,8 +7,6 @@
 // COLD_BYTES, into a std::vector that keeps its memory. The rows with a_page take the greatest count of structs whose message
 // fills at most one page of 4096 bytes; decode checks each head, unverified_decode checks the bounds only. The
 // counter messages_for_each_iteration and the time of an iteration give the messages for each second.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #if __has_include(<cbor/chrono.hpp>)
@@ -250,7 +248,6 @@ BENCHMARK(encode<of_every_kind>)->Name("encode_structs_of_every_kind")->Arg(1)->
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

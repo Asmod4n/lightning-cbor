@@ -5,8 +5,6 @@
 // from std::string_view to uint32, where try_emplace refuses a key that is there.
 // Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again. A
 // message is an array of 100 maps.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
@@ -111,7 +109,6 @@ BENCHMARK(maps_decode_std_flat_map);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

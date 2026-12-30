@@ -8,8 +8,6 @@
 // jsoncons runs on clang++ only: its headers give a warning on g++ -O2, and a warning is an error here. Each
 // row handles count_of_messages messages in one iteration; a row that reads takes each from a block of its
 // own.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/doc_end.hpp>
 #include <cbor/path.hpp>
@@ -383,7 +381,6 @@ BENCHMARK(doc_end<schema_sensor>)->Name("schema_sensor_doc_end");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

@@ -2,8 +2,6 @@
 // the four members take one, two, three and four octets of UTF-8, so every length of RFC 3629 is written and read.
 // decode reads every message of a buffer of COLD_BYTES bytes into one value that is used again; encode writes
 // as many messages into one std::vector that keeps its memory.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
@@ -100,7 +98,6 @@ BENCHMARK(encode)->Name("structs_encode_records_of_characters");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

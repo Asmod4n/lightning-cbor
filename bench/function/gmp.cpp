@@ -6,8 +6,6 @@
 // words of 1 byte, as the manual of GMP shows it for bytes of any alignment. encode: cbor::structs::encode into a
 // std::vector that keeps its memory. export: mpz_export of the number into a std::vector of its size.
 #define WITH_GMP
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
@@ -123,7 +121,6 @@ BENCHMARK(export_with_gmp)->Name("mpz_export")->Arg(17)->Arg(1000);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

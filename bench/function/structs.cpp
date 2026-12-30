@@ -10,8 +10,6 @@
 // ARM_VARIANT_OF_EIGHT with seven other alternatives before it, so the struct is the last that is compared.
 // structs_decode_times: one array of 400000 std::chrono::sys_seconds (tag 1), read into one std::vector.
 // Each iteration reads every message of a buffer of COLD_BYTES bytes into one value that is used again.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 #if __has_include(<cbor/chrono.hpp>)
@@ -292,7 +290,6 @@ BENCHMARK(structs_decode_tagged_records_view);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

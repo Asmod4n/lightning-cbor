@@ -30,8 +30,6 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #endif
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <carsales_generated.h>
 #include <cbor/path.hpp>
@@ -530,7 +528,6 @@ BENCHMARK(structs_every_member);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

@@ -11,8 +11,6 @@
 // Each row reads the same count of messages, which lie one after the other in one buffer of about COLD_BYTES
 // bytes. The rows of one binary
 // are compared with each other; commit a and commit b are the same commit.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 
@@ -238,7 +236,6 @@ BENCHMARK(in_order_last_text);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

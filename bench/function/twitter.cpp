@@ -12,8 +12,6 @@
 //   further paths and a function object with four parameters.
 // Every row fills views and copies no text. Each row reads as many copies of the document as fill COLD_BYTES,
 // each copy in a block of its own.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/path.hpp>
 #include <cbor/structs.hpp>
@@ -194,7 +192,6 @@ BENCHMARK(every_tweet_by_a_wildcard);
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();

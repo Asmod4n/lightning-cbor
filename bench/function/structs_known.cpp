@@ -2,8 +2,6 @@
 // number, 24 bytes on the wire. encode: cbor::structs::encode of the value, as many times as fill COLD_BYTES, into
 // a std::vector that keeps its memory. copy_of_the_encoded: the std::array that the compiler made with
 // cbor::structs::encode<value>(), appended to the same std::vector as many times.
-#include "memory_probe.hpp"
-
 #include <benchmark/benchmark.h>
 #include <cbor/structs.hpp>
 
@@ -68,7 +66,6 @@ BENCHMARK(copy_of_the_encoded)->Name("structs_copy_of_the_encoded");
 
 namespace
 {
-BENCHMARK(memory_probe)->Name("memory_probe_after");
 }
 
 BENCHMARK_MAIN();
