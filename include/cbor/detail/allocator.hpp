@@ -1,9 +1,7 @@
-// How a container gives its allocator to what a read makes inside of it, and what a read gives back where the
-// memory ends.
+// How a container gives its allocator to what a read makes inside of it.
 #ifndef CBOR_DETAIL_ALLOCATOR_HPP
 #define CBOR_DETAIL_ALLOCATOR_HPP
 
-#include "../error.hpp"
 #include "concepts.hpp"
 #include "members.hpp"
 #include "views.hpp"
@@ -11,7 +9,6 @@
 #include <cstddef>
 #include <memory>
 #include <memory_resource>
-#include <new>
 #include <optional>
 #include <ranges>
 #include <type_traits>
@@ -240,21 +237,6 @@ template <class T> constexpr T &value_to_fill(std::optional<T> &value)
         return value.has_value() ? *value : value.emplace();
     else
         return value.emplace();
-}
-
-template <class Read, class Empty>
-constexpr decode_result result_or_not_enough_memory(Read read, Empty empty_the_values)
-{
-#if defined(__cpp_exceptions)
-    try {
-        return read();
-    } catch (const std::bad_alloc &) {
-        empty_the_values();
-        return {0, errc::not_enough_memory};
-    }
-#else
-    return read();
-#endif
 }
 
 } // namespace cbor::detail

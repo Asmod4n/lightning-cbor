@@ -446,20 +446,16 @@ template <bool types_are_checked, byte B, schema_struct_of_dynamic_size T>
 constexpr decode_result decode_schema_from(std::span<const B> bytes, T &value)
 {
     every_container_gets_an_allocator<T>();
-    return result_or_not_enough_memory(
-        [&]() -> decode_result {
-            no_report quiet;
-            const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
-            if (!end) [[unlikely]] {
-                empty_and_keep_the_allocator(value);
-                report_of_the_error report;
-                std::ignore = read_schema<types_are_checked>(start_at(bytes), value, bytes, report);
-                empty_and_keep_the_allocator(value);
-                return report.found;
-            }
-            return {place_in(bytes, end), errc{}};
-        },
-        [&] { empty_and_keep_the_allocator(value); });
+    no_report quiet;
+    const cursor<B> end = read_schema<types_are_checked>(start_at(bytes), value, bytes, quiet);
+    if (!end) [[unlikely]] {
+        empty_and_keep_the_allocator(value);
+        report_of_the_error report;
+        std::ignore = read_schema<types_are_checked>(start_at(bytes), value, bytes, report);
+        empty_and_keep_the_allocator(value);
+        return report.found;
+    }
+    return {place_in(bytes, end), errc{}};
 }
 
 } // namespace cbor::detail

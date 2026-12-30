@@ -3,6 +3,7 @@
 #ifndef CBOR_DETAIL_TAGS_HPP
 #define CBOR_DETAIL_TAGS_HPP
 
+#include "checks.hpp"
 #include "macros.hpp"
 #include "rfc8949.hpp"
 
@@ -13,7 +14,6 @@
 #include <limits>
 #include <ranges>
 #include <span>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -92,7 +92,7 @@ class simple_value
     constexpr explicit simple_value(std::same_as<std::uint8_t> auto number) : number_{number}
     {
         if (!detail::is_an_unassigned_simple_value(number)) [[unlikely]]
-            throw std::invalid_argument("cbor: a simple value is a number from 0 to 19 or from 32 to 255");
+            detail::throw_invalid_argument("cbor: a simple value is a number from 0 to 19 or from 32 to 255");
     }
     constexpr std::uint8_t number() const noexcept { return number_; }
     constexpr bool operator==(const simple_value &) const = default;

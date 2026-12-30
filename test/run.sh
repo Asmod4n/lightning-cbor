@@ -2,6 +2,7 @@
 # usage: test/run.sh [<compiler> <standard>]
 # Compiles the library and its tests with one call of the compiler, in podman. The tests are static_asserts, so they
 # passed when the call succeeds. The compiler is g++-16 with C++26 when none is named. TEST_IMAGE names the image.
+# clang++ compiles with no exceptions and g++ with them, because the library works in both builds.
 # A run that passes leaves a stamp for the files as they stood at its start; the guard before a push to dev looks
 # for that stamp.
 set -eu
@@ -15,6 +16,7 @@ case $1 in
 clang*) mapfile -t -O ${#flags[@]} flags < <(cat cmake/warnings-clang.txt cmake/limits-of-a-constant-clang.txt) ;;
 *) mapfile -t -O ${#flags[@]} flags < cmake/limits-of-a-constant-gcc.txt ;;
 esac
+case $1 in clang*) flags+=(-fno-exceptions) ;; esac
 [ "$1 $2" != "g++-16 26" ] || flags+=(-freflection)
 start=$EPOCHSECONDS
 "$1" "-std=c++$2" "${flags[@]}" -DCBOR_HAS_SIMDUTF -Iinclude -isystem third_party/pfr/include -fsyntax-only test/test.cpp src/edn.cpp

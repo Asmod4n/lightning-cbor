@@ -20,7 +20,6 @@
 #include <simd>
 #endif
 #include <span>
-#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -232,7 +231,7 @@ template <class T, std::size_t I>
 inline constexpr std::size_t place_in_the_object_of_member = [] {
     const std::ptrdiff_t bytes = std::meta::offset_of(public_members_of<T>[I]).bytes;
     if (!std::in_range<std::size_t>(bytes))
-        throw std::logic_error("cbor: a member has a place before its object");
+        throw_invalid_argument("cbor: a member has a place before its object");
     return static_cast<std::size_t>(bytes);
 }();
 

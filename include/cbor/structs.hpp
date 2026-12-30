@@ -47,14 +47,10 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
 template <byte B, data_item T> constexpr decode_result decode_from(std::span<const B> bytes, T &value)
 {
     every_container_gets_an_allocator<T>();
-    return result_or_not_enough_memory(
-        [&]() -> decode_result {
-            const cursor<B> end = read(start_at(bytes), value);
-            if (!end) [[unlikely]]
-                return decode_behind_the_tags_of_self_described_cbor(bytes, value);
-            return {place_in(bytes, end), errc{}};
-        },
-        [&] { empty_and_keep_the_allocator(value); });
+    const cursor<B> end = read(start_at(bytes), value);
+    if (!end) [[unlikely]]
+        return decode_behind_the_tags_of_self_described_cbor(bytes, value);
+    return {place_in(bytes, end), errc{}};
 }
 
 } // namespace detail
@@ -89,8 +85,8 @@ namespace structs
 /// takes memory only from its resource, and a `std::pmr::monotonic_buffer_resource` over a block of the
 /// program, with `std::pmr::null_memory_resource()` behind it, is a hard limit. A `value` with a `std::pmr`
 /// container that no container around it gives an allocator, such as one in a `std::variant`, does not
-/// compile. A container with `std::allocator` has no limit. Where an allocator throws `std::bad_alloc`, the
-/// result is `errc::not_enough_memory`.
+/// compile. A container with `std::allocator` has no limit. Where the memory ends, the `std::bad_alloc` of
+/// the allocator goes to the caller, and `value` then holds a part of the message.
 template <range_of_bytes R, detail::data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
@@ -107,8 +103,7 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// `cbor::bignum` in it get a pointer into `encoded` and a length, and no byte is copied. They are valid as
 /// long as `encoded` lives. So `encoded` is an object that the program declared const; for a buffer that the
 /// program fills again, it gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After
-/// an exception of an allocator other than `std::bad_alloc`, `value` can still hold views into an earlier
-/// message.
+/// an exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
 template <range_of_bytes R, detail::data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)

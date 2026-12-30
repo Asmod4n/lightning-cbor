@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <ranges>
 #include <span>
@@ -64,6 +65,11 @@ enum class fault_of_a_path : std::uint8_t {
     braces_are_not_empty,
     too_many_segments,
 };
+
+[[noreturn]] inline void the_path_is_not_valid(fault_of_a_path) noexcept
+{
+    std::terminate();
+}
 
 enum class selectors_that_are_read : std::uint8_t { every_one, name_and_index };
 
@@ -280,7 +286,7 @@ template <std::size_t N> struct path_expression {
         const detail::fault_of_a_path fault =
             detail::parse_segments(view(), detail::selectors_that_are_read::every_one, segments, count, rest);
         if (fault != detail::fault_of_a_path::none)
-            throw fault;
+            detail::the_path_is_not_valid(fault);
     }
     constexpr std::string_view view() const & noexcept
     {
