@@ -22,7 +22,8 @@
 namespace cbor::detail
 {
 
-template <byte B, unsigned_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <byte B, unsigned_integer T>
+CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
@@ -43,7 +44,8 @@ constexpr bool the_head_gives_the_signed_integer(const head &found, T &value) no
     return true;
 }
 
-template <byte B, signed_integer T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <byte B, signed_integer T>
+CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);

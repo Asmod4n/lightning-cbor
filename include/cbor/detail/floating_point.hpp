@@ -124,7 +124,8 @@ constexpr bool the_integer_gives_the_number_with_no_loss(const head &found, T &v
     return true;
 }
 
-template <byte B, floating_point T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <byte B, floating_point T>
+CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};
     cursor<B> next = read_head(std::move(at), found);
