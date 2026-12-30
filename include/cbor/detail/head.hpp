@@ -221,7 +221,8 @@ template <byte B> constexpr cursor<B> start_at(std::span<const B> encoded) noexc
     return cursor<B>{encoded};
 }
 
-template <byte B> constexpr front_and_rest<B> split_at(cursor<B> at, std::uint64_t count) noexcept
+template <byte B>
+CBOR_ALWAYS_INLINE constexpr front_and_rest<B> split_at(cursor<B> at, std::uint64_t count) noexcept
 {
     if (count > at.bytes.size() || at.is_after_an_error()) [[unlikely]]
         return {};
