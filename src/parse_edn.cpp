@@ -5,6 +5,7 @@
 #include "edn_time.hpp"
 
 #include <cbor/detail/bignum.hpp>
+#include <cbor/detail/characters_to_read.hpp>
 #include <cbor/detail/floating_point.hpp>
 #include <cbor/detail/sink.hpp>
 #include <cbor/detail/utf8.hpp>
@@ -34,24 +35,13 @@ namespace detail::edn
 
 inline constexpr int base_two = 2;
 inline constexpr int base_eight = 8;
-inline constexpr int base_ten = 10;
-inline constexpr int base_sixteen = 16;
 inline constexpr std::size_t hexadecimal_digits_of_a_byte = 2;
 inline constexpr unsigned bits_of_a_digit_of_base_64 = 6;
 inline constexpr std::size_t digits_of_a_group_of_base_64 = 4;
-inline constexpr std::size_t digits_of_an_escape = 4;
-inline constexpr unsigned bits_of_a_low_surrogate = 10;
-inline constexpr char32_t first_low_surrogate = 0xdc00;
-inline constexpr char32_t first_character_of_two_surrogates = 0x10000;
-inline constexpr char32_t first_printable_character = 0x20;
 inline constexpr char32_t last_printable_character = 0x7e;
 inline constexpr std::string_view alphabet_of_base_64 =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-constexpr bool is_a_decimal_digit(char c) noexcept
-{
-    return c >= '0' && c <= '9';
-}
 constexpr bool is_a_lowercase_letter(char c) noexcept
 {
     return c >= 'a' && c <= 'z';
@@ -63,10 +53,6 @@ constexpr bool is_an_uppercase_letter(char c) noexcept
 constexpr bool is_a_character_of_a_word(char c) noexcept
 {
     return is_a_lowercase_letter(c) || is_an_uppercase_letter(c) || is_a_decimal_digit(c) || c == '-';
-}
-constexpr bool is_a_hexadecimal_digit(char c) noexcept
-{
-    return is_a_decimal_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 constexpr bool is_a_digit_of(int base, char c) noexcept
 {
@@ -90,17 +76,6 @@ constexpr bool is_ascii(char c) noexcept
 {
     return to_uint8(c) < rfc3629::tail_octet;
 }
-constexpr bool is_a_control_character(char c) noexcept
-{
-    return to_uint8(c) < first_printable_character;
-}
-
-template <class Number, class... Format>
-std::errc number_of_the_digits(std::string_view digits, Number &number, Format... format) noexcept
-{
-    return std::from_chars(std::to_address(digits.begin()), std::to_address(digits.end()), number, format...)
-        .ec;
-}
 
 struct blank_space {
     std::string_view characters;
@@ -112,43 +87,15 @@ inline constexpr blank_space blank_of_the_notation{" \t\n\r", true, true, false}
 inline constexpr blank_space blank_of_h{" \n", true, false, true};
 inline constexpr blank_space blank_of_b64{" \n", false, false, true};
 
-class characters_to_read
+class characters_of_the_notation : public characters_to_read
 {
   public:
-    constexpr explicit characters_to_read(std::string_view text) noexcept : rest{text} {}
-    constexpr std::string_view remaining() const noexcept { return rest; }
-    constexpr bool is_at_the_end() const noexcept { return rest.empty(); }
-    constexpr bool is_at(char c) const noexcept { return rest.starts_with(c); }
+    using characters_to_read::characters_to_read;
 
-    constexpr bool takes(char c) noexcept
-    {
-        const bool is_there = rest.starts_with(c);
-        rest.remove_prefix(is_there ? 1 : 0);
-        return is_there;
-    }
-    constexpr bool takes(std::string_view token) noexcept
-    {
-        const bool is_there = rest.starts_with(token);
-        rest.remove_prefix(is_there ? token.size() : 0);
-        return is_there;
-    }
-    constexpr std::string_view take(std::size_t count) noexcept
-    {
-        const std::string_view taken{std::span<const char>{rest}.first(count)};
-        rest.remove_prefix(count);
-        return taken;
-    }
-    template <class Predicate> constexpr std::string_view take_while(Predicate predicate) noexcept
-    {
-        const auto end = std::ranges::find_if_not(rest, predicate);
-        const std::string_view taken{rest.begin(), end};
-        rest.remove_prefix(taken.size());
-        return taken;
-    }
     std::optional<unsigned> take_the_number_of(std::size_t count_of_digits) noexcept
     {
         unsigned number = 0;
-        if (rest.size() < count_of_digits) [[unlikely]]
+        if (remaining().size() < count_of_digits) [[unlikely]]
             return std::nullopt;
         const std::string_view digits = take(count_of_digits);
         if (!std::ranges::all_of(digits, is_a_decimal_digit) ||
@@ -156,18 +103,9 @@ class characters_to_read
             return std::nullopt;
         return number;
     }
-    template <class Number> std::optional<Number> take_the_number_without_leading_zeros() noexcept
-    {
-        Number number = 0;
-        const std::string_view digits = take_while(is_a_decimal_digit);
-        if ((digits.starts_with('0') && digits.size() > 1) ||
-            number_of_the_digits(digits, number, base_ten) != std::errc{}) [[unlikely]]
-            return std::nullopt;
-        return number;
-    }
     constexpr std::string_view take_the_character_of_several_octets() noexcept
     {
-        return take(first_character_of(std::span<const char>{rest}).count_of_octets);
+        return take(first_character_of(std::span<const char>{remaining()}).count_of_octets);
     }
 
     constexpr bool takes_the_characters_before(char stop, std::string_view control_characters) noexcept
@@ -177,10 +115,10 @@ class characters_to_read
                 return c != stop && is_ascii(c) &&
                        (!is_a_control_character(c) || control_characters.contains(c));
             });
-            if (rest.starts_with(stop))
+            if (is_at(stop))
                 return true;
-            if (rest.empty() || is_ascii(rest.front()) || take_the_character_of_several_octets().empty())
-                [[unlikely]]
+            if (is_at_the_end() || is_ascii(remaining().front()) ||
+                take_the_character_of_several_octets().empty()) [[unlikely]]
                 return false;
         }
     }
@@ -191,7 +129,7 @@ class characters_to_read
             take_while([blank](char c) { return blank.characters.contains(c); });
             if (takes('#')) {
                 if (!takes_the_characters_before('\n', blank.characters) &&
-                    !(rest.empty() && blank.ends_a_comment_with_the_text)) [[unlikely]]
+                    !(is_at_the_end() && blank.ends_a_comment_with_the_text)) [[unlikely]]
                     return false;
             } else if (blank.has_comments_in_slashes && takes('/')) {
                 if (!takes_the_comment_behind_a_slash(blank)) [[unlikely]]
@@ -217,8 +155,6 @@ class characters_to_read
         }
         return !is_at('/') && takes_the_characters_before('/', blank.characters) && takes('/');
     }
-
-    std::string_view rest;
 };
 
 struct epoch_based_time {
@@ -226,7 +162,7 @@ struct epoch_based_time {
     std::string_view digits_of_the_fraction;
 };
 
-inline std::optional<std::chrono::seconds> take_the_time_of_day(characters_to_read &text) noexcept
+inline std::optional<std::chrono::seconds> take_the_time_of_day(characters_of_the_notation &text) noexcept
 {
     constexpr std::size_t digits_of_a_field = 2;
     constexpr unsigned hours_of_a_day = 24;
@@ -240,7 +176,7 @@ inline std::optional<std::chrono::seconds> take_the_time_of_day(characters_to_re
     return std::chrono::hours{*hour} + std::chrono::minutes{*minute};
 }
 
-inline std::optional<std::chrono::sys_days> take_the_date(characters_to_read &text) noexcept
+inline std::optional<std::chrono::sys_days> take_the_date(characters_of_the_notation &text) noexcept
 {
     constexpr std::size_t digits_of_a_year = 4;
     constexpr std::size_t digits_of_a_field = 2;
@@ -260,7 +196,7 @@ inline std::optional<std::chrono::sys_days> take_the_date(characters_to_read &te
     return std::chrono::sys_days{date};
 }
 
-inline std::optional<std::chrono::seconds> take_the_offset(characters_to_read &text) noexcept
+inline std::optional<std::chrono::seconds> take_the_offset(characters_of_the_notation &text) noexcept
 {
     if (text.takes('Z') || text.takes('z'))
         return std::chrono::seconds{0};
@@ -281,7 +217,7 @@ inline std::optional<epoch_based_time> epoch_based_time_of(std::string_view date
 {
     constexpr std::size_t digits_of_a_second = 2;
     constexpr unsigned second_that_leaps = 60;
-    characters_to_read text{date_time};
+    characters_of_the_notation text{date_time};
     const std::optional<std::chrono::sys_days> date = take_the_date(text);
     if (!date || !(text.takes('T') || text.takes('t'))) [[unlikely]]
         return std::nullopt;
@@ -322,7 +258,7 @@ struct ip_address {
     constexpr std::span<const std::byte> used() const noexcept { return std::span{octets}.first(size); }
 };
 
-inline bool takes_the_ipv4_address(characters_to_read &text, std::span<std::byte> octets) noexcept
+inline bool takes_the_ipv4_address(characters_of_the_notation &text, std::span<std::byte> octets) noexcept
 {
     bool is_the_first = true;
     for (std::byte &octet : octets) {
@@ -337,7 +273,7 @@ inline bool takes_the_ipv4_address(characters_to_read &text, std::span<std::byte
     return true;
 }
 
-inline bool takes_the_ipv6_address(characters_to_read &text,
+inline bool takes_the_ipv6_address(characters_of_the_notation &text,
                                    std::span<std::byte, bytes_of_an_ipv6_address> octets) noexcept
 {
     constexpr std::size_t greatest_count_of_digits = 4;
@@ -349,7 +285,7 @@ inline bool takes_the_ipv6_address(characters_to_read &text,
     if (text.takes("::"))
         place_of_the_zeros = 0;
     while (is_at_a_group()) {
-        characters_to_read behind_the_group = text;
+        characters_of_the_notation behind_the_group = text;
         const std::string_view digits = behind_the_group.take_while(is_a_hexadecimal_digit);
         if (behind_the_group.is_at('.')) {
             if (room.size() < bytes_of_an_ipv4_address ||
@@ -385,7 +321,7 @@ inline bool takes_the_ipv6_address(characters_to_read &text,
 
 inline std::optional<ip_address> ip_address_of(std::string_view characters) noexcept
 {
-    characters_to_read text{characters};
+    characters_of_the_notation text{characters};
     ip_address address;
     const bool is_ipv6 = characters.contains(':');
     address.size = is_ipv6 ? bytes_of_an_ipv6_address : bytes_of_an_ipv4_address;
@@ -555,7 +491,7 @@ class reader_of_the_notation
     }
     bool fails_at(std::string_view place, errc code) noexcept
     {
-        text = characters_to_read{place};
+        text = characters_of_the_notation{place};
         return fails_with(code);
     }
     bool takes_the_blank_space() noexcept { return text.takes_the_blank_space(blank_of_the_notation); }
@@ -864,7 +800,7 @@ class reader_of_the_notation
 
     bool the_digits_of_base_16_become_bytes_behind(std::size_t place)
     {
-        characters_to_read digits{content_as_characters_behind(place)};
+        characters_of_the_notation digits{content_as_characters_behind(place)};
         std::span<std::byte> room = content_behind(place);
         for (;;) {
             if (!digits.takes_the_blank_space(blank_of_h)) [[unlikely]]
@@ -891,7 +827,7 @@ class reader_of_the_notation
 
     bool the_digits_of_base_64_become_bytes_behind(std::size_t place)
     {
-        characters_to_read digits{content_as_characters_behind(place)};
+        characters_of_the_notation digits{content_as_characters_behind(place)};
         std::span<std::byte> room = content_behind(place);
         std::size_t count_of_digits = 0;
         unsigned bits = 0;
@@ -1131,94 +1067,18 @@ class reader_of_the_notation
     bool takes_an_escape(char quote)
     {
         const std::string_view text_at_its_start = text.remaining();
-        text.take(1);
-        if (text.is_at_the_end()) [[unlikely]]
-            return false;
-        const char escaped = text.take(1).front();
-        switch (escaped) {
-        case 'b':
-            append("\b");
-            return true;
-        case 'f':
-            append("\f");
-            return true;
-        case 'n':
-            append("\n");
-            return true;
-        case 'r':
-            append("\r");
-            return true;
-        case 't':
-            append("\t");
-            return true;
-        case '\\':
-            append("\\");
-            return true;
-        case '"':
-        case '\'':
-            if (escaped != quote) [[unlikely]]
-                return fails_at(text_at_its_start, errc::not_valid_edn);
-            message.push_back(static_cast<std::byte>(escaped));
-            return true;
-        case '/':
-            if (quote != '"') [[unlikely]]
-                return fails_at(text_at_its_start, errc::not_valid_edn);
-            append("/");
-            return true;
-        case 'u':
-            break;
-        default:
-            return fails_at(text_at_its_start, errc::not_valid_edn);
-        }
-        const std::optional<char32_t> character = take_the_character_of_its_number();
+        const std::optional<char32_t> character = text.take_the_number_of_an_escape(
+            {.quote = quote, .has_a_slash = quote == '"', .has_a_number_in_braces = true});
         if (!character && text.is_at_the_end()) [[unlikely]]
             return false;
-        const bool is_refused = !character || !is_a_unicode_scalar_value(*character) ||
-                                (quote == '\'' && *character >= first_printable_character &&
-                                 *character <= last_printable_character);
+        const bool is_refused =
+            !character || !is_a_unicode_scalar_value(*character) ||
+            (quote == '\'' && text_at_its_start.starts_with("\\u") &&
+             *character >= first_printable_character && *character <= last_printable_character);
         if (is_refused) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
         message.append_range(octets_of(*character).used());
         return true;
-    }
-
-    std::optional<char32_t> take_the_character_of_its_number() noexcept
-    {
-        if (text.takes('{')) {
-            const std::string_view digits = text.take_while(is_a_hexadecimal_digit);
-            const std::optional<char32_t> number = character_of_the_digits(digits);
-            return text.takes('}') ? number : std::nullopt;
-        }
-        const std::optional<char32_t> first = take_four_digits();
-        if (!first || *first < rfc3629::first_surrogate || *first >= first_low_surrogate)
-            return first;
-        if (!text.takes("\\u")) [[unlikely]]
-            return std::nullopt;
-        const std::optional<char32_t> second = take_four_digits();
-        if (!second || *second < first_low_surrogate || *second > rfc3629::last_surrogate) [[unlikely]]
-            return std::nullopt;
-        return first_character_of_two_surrogates +
-               ((*first - rfc3629::first_surrogate) << bits_of_a_low_surrogate) +
-               (*second - first_low_surrogate);
-    }
-
-    std::optional<char32_t> take_four_digits() noexcept
-    {
-        std::size_t count = 0;
-        return character_of_the_digits(text.take_while([&count](char c) {
-            return is_a_hexadecimal_digit(c) && count++ < digits_of_an_escape;
-        }),
-                                       digits_of_an_escape);
-    }
-
-    static std::optional<char32_t> character_of_the_digits(std::string_view digits,
-                                                           std::size_t least_count = 1) noexcept
-    {
-        std::uint32_t number = 0;
-        if (digits.size() < least_count || number_of_the_digits(digits, number, base_sixteen) != std::errc{})
-            [[unlikely]]
-            return std::nullopt;
-        return char32_t{number};
     }
 
     bool takes_a_raw_string()
@@ -1290,7 +1150,7 @@ class reader_of_the_notation
     }
 
     std::vector<std::byte> &message;
-    characters_to_read text;
+    characters_of_the_notation text;
     std::string_view whole_text;
     separator_of_the_items before_the_next;
     std::size_t size_behind_the_whole_items;

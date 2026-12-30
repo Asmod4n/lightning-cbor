@@ -28,10 +28,10 @@ namespace cbor::detail
 template <class T, path_expression Path, std::size_t K>
 inline constexpr std::size_t index_of_the_member_at_the_segment = [] {
     const std::array<std::string_view, count_of_members<T>> names = names_of_members<T>();
-    const segment &step = std::get<K>(Path.segments);
-    const std::string_view name{
-        std::span<const char>{Path.view()}.subspan(step.start_of_the_name, step.size_of_the_name)};
-    return static_cast<std::size_t>(std::ranges::distance(names.begin(), std::ranges::find(names, name)));
+    const name_of_a_member name = name_in(Path.view(), std::get<K>(Path.segments));
+    const auto member = std::ranges::find_if(
+        names, [name](std::string_view one) { return is_the_name(std::span<const char>{one}, name); });
+    return static_cast<std::size_t>(std::ranges::distance(names.begin(), member));
 }();
 
 template <class Named, class V>

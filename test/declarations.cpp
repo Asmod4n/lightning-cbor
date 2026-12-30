@@ -253,6 +253,17 @@ static_assert(gives_the_same_at_run_time<"$.w[2].r", std::uint8_t>(errc::path_no
 static_assert(gives_the_same_at_run_time<"$.absent", std::optional<std::string>>(errc{}));
 static_assert(gives_the_same_at_run_time<"$.make", std::uint8_t>(errc::incorrect_type));
 
+// A name may be written with an escape, and it stays the same name for one path, several paths and a schema.
+static_assert([] {
+    std::uint8_t of_schema = 0;
+    std::uint16_t id = 0;
+    std::uint8_t r = 0;
+    return cbor::schema::at_path<"$['\\u0077'][1].r", car>(by_schema(), of_schema).ec == errc{} &&
+           cbor::structs::at_path<"$['i\\u0064']", "$[\"\\u0077\"][1]['r']">(by_structs(), id, r).ec ==
+               errc{} &&
+           of_schema == 17 && r == 17;
+}());
+
 // A text that is no path is an error with its place in the text, and it empties the value.
 constexpr bool is_no_path(std::string_view path, std::size_t place, errc code = errc::not_valid_path)
 {
@@ -268,7 +279,14 @@ static_assert(is_no_path("$.1", 3));
 static_assert(is_no_path("$..make", 2));
 static_assert(is_no_path("$[", 2));
 static_assert(is_no_path("$['make", 7));
-static_assert(is_no_path("$['a\\n']", 4));
+static_assert(is_no_path("$['a\\x']", 4));
+static_assert(is_no_path("$['a\\", 4));
+static_assert(is_no_path("$['a\\\"']", 4));
+static_assert(is_no_path("$['a\\u00']", 4));
+static_assert(is_no_path("$['a\\u{61}']", 4));
+static_assert(is_no_path("$['a\\udc00']", 4));
+static_assert(is_no_path("$['a\\ud83d']", 4));
+static_assert(is_no_path("$['a\n']", 4));
 static_assert(is_no_path("$[1", 3));
 static_assert(is_no_path("$[01]", 4));
 static_assert(is_no_path("$[-0]", 4));

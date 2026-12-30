@@ -6,6 +6,7 @@
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
+#include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory_resource>
 #include <optional>
 #include <print>
@@ -720,6 +722,33 @@ void a_text_with_several_items_is_read()
     }
 }
 
+// A name in a path may hold the escapes of RFC 9535, table 4. The message also has a key that looks like the
+// path before its escape is read, and nobody may take that key.
+template <cbor::path_expression Path> void the_path_names(std::string_view key)
+{
+    bytes message;
+    cbor::structs::encode(message, std::map<std::string, int>{{"a\\n", 1}, {std::string{key}, 2}});
+    int of_the_template = 0;
+    int of_the_text = 0;
+    const auto a = cbor::structs::at_path<Path>(message, of_the_template);
+    const auto b = cbor::structs::at_path(message, of_the_text, Path.view());
+    check(a && b && a.offset == b.offset && of_the_template == 2 && of_the_text == 2, Path.view());
+}
+void a_name_in_a_path_holds_escapes()
+{
+    the_path_names<R"($['a\n'])">("a\n");
+    the_path_names<R"($["\b\t\n\f\r"])">("\b\t\n\f\r");
+    the_path_names<R"($['\'\/\\"'])">(R"('/\")");
+    the_path_names<R"($["\"'"])">(R"("')");
+    the_path_names<R"($['\u00fC\ud83D\uDE00!'])">("ü😀!");
+    the_path_names<"$['ü']">("ü");
+    bytes message;
+    cbor::structs::encode(message, std::map<std::string, int>{{"\n\n", 1}, {"", 2}});
+    int value = 0;
+    const auto longer = cbor::structs::at_path(message, value, R"($['\n'])");
+    check(longer.ec == errc::path_not_found, "a key that is longer than the name");
+}
+
 // A socket cuts a text at any place. Each cut into two blocks, and blocks of one character, give the message
 // that the whole text gives.
 void a_text_in_blocks_is_the_same_message()
@@ -827,6 +856,7 @@ int main()
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
     a_text_with_several_items_is_read();
+    a_name_in_a_path_holds_escapes();
     a_text_in_blocks_is_the_same_message();
     an_item_of_a_stream_is_there_as_soon_as_it_is_whole();
     a_fault_in_a_stream_is_an_error();

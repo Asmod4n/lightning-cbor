@@ -22,13 +22,6 @@
 namespace cbor::detail
 {
 
-template <byte B> constexpr bool is_the_name(std::span<const B> key, std::span<const char> name) noexcept
-{
-    return std::ranges::equal(key, name, [](B from_the_key, char from_the_name) {
-        return to_uint8(from_the_key) == static_cast<std::uint8_t>(from_the_name);
-    });
-}
-
 constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
 {
     if (index >= 0)
@@ -58,8 +51,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
         if (!at) [[unlikely]]
             return {};
         if (container.major == major_type::map) {
-            const std::span<const char> name =
-                std::span<const char>{text}.subspan(step.start_of_the_name, step.size_of_the_name);
+            const name_of_a_member name = name_in(text, step);
             bool is_found = false;
             for (std::uint64_t pairs_read = 0; pairs_read < container.argument && !is_found; ++pairs_read) {
                 const cursor<B> at_the_key = at;
@@ -294,16 +286,14 @@ template <byte B, data_item T>
 constexpr decode_result parse_the_path_and_read(std::string_view path, std::span<const B> encoded, T &value)
 {
     std::array<segment, greatest_count_of_segments_at_run_time> segments{};
-    std::size_t count = 0;
-    std::string_view rest;
-    const fault_of_a_path fault =
-        parse_segments(path, selectors_that_are_read::name_and_index, segments, count, rest);
+    reader_of_a_query reader{path, selectors_that_are_read::name_and_index};
+    const fault_of_a_path fault = reader.read(segments);
     if (fault != fault_of_a_path::none) [[unlikely]] {
         empty_and_keep_the_allocator(value);
-        return {path.size() - rest.size(),
+        return {reader.offset(),
                 fault == fault_of_a_path::too_many_segments ? errc::nested_too_deep : errc::not_valid_path};
     }
-    return read_at_the_path(path, std::span<const segment>{segments}.first(count),
+    return read_at_the_path(path, std::span<const segment>{segments}.first(reader.count_of_segments()),
                             std::span<const path_argument>{}, encoded, value);
 }
 
@@ -319,11 +309,8 @@ enum class fault_of_several_paths : std::uint8_t {
 };
 
 struct child_of_a_node {
-    bool is_a_name = false;
+    segment step{};
     std::size_t path_with_the_name = 0;
-    std::size_t start_of_the_name = 0;
-    std::size_t size_of_the_name = 0;
-    std::int64_t index = 0;
     std::size_t node = no_place_in_the_tree;
     std::size_t destination = no_place_in_the_tree;
 };
@@ -339,15 +326,14 @@ template <std::size_t Nodes, std::size_t Paths> struct tree_of_several_paths {
     fault_of_several_paths fault = fault_of_several_paths::none;
 };
 
-constexpr bool is_the_same_selector(const child_of_a_node &child, std::string_view text_of_the_child,
-                                    const segment &step, std::string_view text_of_the_step) noexcept
+constexpr bool is_the_same_selector(const segment &a, std::string_view text_of_a, const segment &b,
+                                    std::string_view text_of_b) noexcept
 {
-    if (child.is_a_name != step.is_a_name)
+    if (a.is_a_name != b.is_a_name)
         return false;
-    if (!step.is_a_name)
-        return child.index == step.index;
-    return text_of_the_child.substr(child.start_of_the_name, child.size_of_the_name) ==
-           text_of_the_step.substr(step.start_of_the_name, step.size_of_the_name);
+    if (!a.is_a_name)
+        return a.index == b.index;
+    return is_the_same_name(name_in(text_of_a, a), name_in(text_of_b, b));
 }
 
 template <path_expression... paths>
@@ -373,8 +359,8 @@ inline constexpr auto tree_of_the_paths = [] {
                 auto &here = element_at(tree.nodes, node);
                 const auto found = std::ranges::find_if(
                     std::span{here.children}.first(here.count), [&](const child_of_a_node &child) {
-                        return is_the_same_selector(child, element_at(texts, child.path_with_the_name), step,
-                                                    element_at(texts, path));
+                        return is_the_same_selector(child.step, element_at(texts, child.path_with_the_name),
+                                                    step, element_at(texts, path));
                     });
                 if (found != std::span{here.children}.first(here.count).end()) {
                     const child_of_a_node &child = *found;
@@ -386,11 +372,8 @@ inline constexpr auto tree_of_the_paths = [] {
                         node = child.node;
                 } else {
                     child_of_a_node &child = element_at(here.children, here.count++);
-                    child.is_a_name = step.is_a_name;
+                    child.step = step;
                     child.path_with_the_name = path;
-                    child.start_of_the_name = step.start_of_the_name;
-                    child.size_of_the_name = step.size_of_the_name;
-                    child.index = step.index;
                     if (is_the_last) {
                         child.destination = path;
                     } else {
@@ -465,11 +448,9 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                         return {};
                     for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
                         const child_of_a_node &child = element_at(children, c);
-                        if (!element_at(is_found, c) && child.is_a_name &&
-                            is_the_name(
-                                content.front(),
-                                std::span<const char>{element_at(texts, child.path_with_the_name)}.subspan(
-                                    child.start_of_the_name, child.size_of_the_name)))
+                        if (!element_at(is_found, c) && child.step.is_a_name &&
+                            is_the_name(content.front(),
+                                        name_in(element_at(texts, child.path_with_the_name), child.step)))
                             matched = c;
                     }
                     at = content.rest();
@@ -477,7 +458,8 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
                            key.major == major_type::negative_integer) {
                     for (std::size_t c = 0; c < children.size() && matched == no_place_in_the_tree; ++c) {
                         const child_of_a_node &child = element_at(children, c);
-                        if (!element_at(is_found, c) && !child.is_a_name && is_the_integer(key, child.index))
+                        if (!element_at(is_found, c) && !child.step.is_a_name &&
+                            is_the_integer(key, child.step.index))
                             matched = c;
                     }
                 } else {
@@ -500,22 +482,23 @@ template <byte B, const auto &tree, std::size_t Paths, class... Ts> struct walk_
         }
         if (container.major == major_type::array) {
             for (const child_of_a_node &child : children)
-                if (!child.is_a_name && child.index < 0) [[unlikely]]
+                if (!child.step.is_a_name && child.step.index < 0) [[unlikely]]
                     return {};
             std::uint64_t elements_passed = 0;
             for (;;) {
                 std::size_t next = no_place_in_the_tree;
                 for (std::size_t c = 0; c < children.size(); ++c) {
                     const child_of_a_node &child = element_at(children, c);
-                    if (!element_at(is_found, c) && !child.is_a_name &&
-                        (next == no_place_in_the_tree || child.index < element_at(children, next).index))
+                    if (!element_at(is_found, c) && !child.step.is_a_name &&
+                        (next == no_place_in_the_tree ||
+                         child.step.index < element_at(children, next).step.index))
                         next = c;
                 }
                 if (next == no_place_in_the_tree)
                     break;
                 element_at(is_found, next) = true;
                 const child_of_a_node &child = element_at(children, next);
-                const auto place_of_the_element = static_cast<std::uint64_t>(child.index);
+                const auto place_of_the_element = static_cast<std::uint64_t>(child.step.index);
                 if (place_of_the_element >= container.argument)
                     continue;
                 const std::uint64_t between = place_of_the_element - elements_passed;
