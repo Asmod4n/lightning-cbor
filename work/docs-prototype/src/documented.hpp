@@ -196,27 +196,6 @@ template <path_expression path, detail::schema_struct T, range_of_bytes R, class
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<V>)
 constexpr const decode_result unverified_at_path(const R &encoded, V &value, const Indices... indices);
 
-/// change one member in the bytes of a message
-///
-/// \tparam path The place of the member in the struct, such as `"$.id"`.
-/// \tparam T The struct that the message was written from.
-/// \param[out] encoded The message. It keeps its size.
-/// \param member The new value.
-/// \par Constraints
-/// The member has a fixed size, such as a number, and `V` is its type.
-/// \par Effects
-/// Writes `member` over the bytes of the member that `path` names. No other byte changes. After an error nothing was
-/// written.
-/// \returns After a success, `offset` is the place of the member. After an error, `ec` is its code and `offset` its
-/// place.
-/// \throws std::invalid_argument `member` is a date that is not in the calendar. Then nothing was written.
-/// \retval incorrect_type The message was written from another struct.
-/// \retval unexpected_end The message is shorter than the struct.
-template <path_expression path, detail::schema_struct T, byte B, class A, class V>
-    requires detail::names_an_item_of_fixed_place<T, path> &&
-             std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-constexpr const decode_result replace_at_path(std::vector<B, A> &encoded, const V &member);
-
 } // namespace schema
 
 /// show a message as text

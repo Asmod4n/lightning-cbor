@@ -28,8 +28,6 @@ tables = [
      "The reference is structs::decode of the whole struct. The member of the numbers is the time in the middle. "
      "The member of the texts is the last text of the message.", "structs_{}_decode",
      [ours("schema", "unverified_at_path"), ours("schema", "at_path"), ours("structs", "at_path"), ours("structs", "decode")]),
-    ("change", "Change one number in a message", "The reference is schema::encode, which writes the whole struct again.",
-     "schema_{}_encode", [ours("schema", "replace_at_path"), ours("schema", "encode")]),
     ("end", "Find the end of a message", "The reference is structs::decode of the same message.", "structs_{}_decode",
      [("doc_end", True, "structs_{}_doc_end"), ours("structs", "decode")]),
 ]

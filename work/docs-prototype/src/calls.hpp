@@ -149,12 +149,6 @@ inline constexpr function functions[] = {
      [](std::string_view path, value &from, value &to) {
          return read_at(way_to_read::unverified, path, from, to);
      }},
-    {"cbor::schema::replace_at_path", "<<Mv",
-     [](std::string_view path, value &to, value &from) {
-         if (path != "$.id" || from.kind != type::number)
-             throw wrong_use{"only the member id has a fixed size here, and it is a std::uint32_t"};
-         return cbor::schema::replace_at_path<"$.id", with_a_tag::sensor>(to.message, std::as_const(from.whole.id));
-     }},
     {"cbor::doc_end", "m", [](std::string_view, value &from, value &) { return cbor::doc_end(from.message); }},
     {"cbor::from_chars", "tD",
      [](std::string_view, value &from, value &to) {

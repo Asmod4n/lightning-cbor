@@ -75,7 +75,6 @@ You prefer an exception? `throw std::system_error{result.ec}` makes one.
 | `structs::at_path` | the same, and `path_not_found`. With a path at run time also `not_valid_path` and `nested_too_deep`. |
 | `schema::decode` | `unexpected_end`, `incorrect_type`, `result_out_of_range`, `invalid_utf8` |
 | `schema::at_path` | the same, and `path_not_found` |
-| `schema::replace_at_path` | `unexpected_end`, `incorrect_type` |
 | `doc_end` | `unexpected_end`, `not_well_formed`, `indefinite_length` |
 | `diagnose` | the same, and `invalid_utf8`, `nested_too_deep` |
 | `parse_edn`, `edn_stream_parser` | `not_valid_edn`, `unexpected_end`, `result_out_of_range`, `invalid_utf8`, `nested_too_deep` |
