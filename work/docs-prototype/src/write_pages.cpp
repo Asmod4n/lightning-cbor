@@ -103,11 +103,13 @@ struct example {
     std::string id;
     std::string of_the_function;
     std::string source;
-    // The struct, which stands before each example.
+    // The struct, which stands before each example that has a message.
     std::vector<word> fixed;
     std::vector<word> words;
     std::string printed;
     std::string messages;
+    bool has_fixed = !fixed.empty();
+    bool has_messages = !messages.empty();
 };
 struct function {
     std::string id;
@@ -310,15 +312,18 @@ int main(int, char **arguments)
     std::vector<group> groups{
         {"structs", "cbor::structs", "For any CBOR. A struct is a map with the names of its members.", {}},
         {"schema", "cbor::schema", "For two programs that share a struct. Each member has a fixed place.", {}},
-        {"cbor", "cbor", "For the bytes of any message.", {}}};
+        {"cbor", "cbor", "For the bytes of any message, and for the times in a text.", {}}};
     const auto group_of = [&](const function &f) -> group & {
         const std::string scope = f.qualified.substr(0, f.qualified.rfind("::"));
         return *std::ranges::find(groups, scope, &group::name);
     };
     for (function &f : functions) {
         const std::string fixed = f.id.starts_with("schema.") ? "sensor_with_a_tag" : "sensor";
-        const std::string source = read(out / (fixed + ".declaration")) + '\n' + read(examples / (f.id + ".inc"));
-        f.example = example{f.id, f.qualified, source, words_of(read(out / (fixed + ".declaration.words"))),
+        const bool has_a_message = f.id != "from_chars";
+        const std::string source = (has_a_message ? read(out / (fixed + ".declaration")) + '\n' : "") +
+                                   read(examples / (f.id + ".inc"));
+        f.example = example{f.id, f.qualified, source,
+                            words_of(has_a_message ? read(out / (fixed + ".declaration.words")) : ""),
                             words_of(read(out / (f.id + ".example.words"))),
                             read(out / (f.id + ".printed")), read(out / (f.id + ".messages"))};
         f.synopsis = words_of(read(out / (f.id + ".declaration.words")));

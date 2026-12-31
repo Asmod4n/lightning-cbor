@@ -2,6 +2,7 @@
 // library.
 #pragma once
 
+#include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
 #include <cbor/path.hpp>
@@ -20,22 +21,25 @@ CBOR_DEFINE_TYPE(with_a_tag::sensor, 40100);
 namespace interpreter
 {
 
-enum class type : std::uint8_t { number, text, texts, sensor, bytes, result, error };
+enum class type : std::uint8_t { number, text, texts, sensor, bytes, result, error, date_time, time, period, truth };
 
 // A value of each type. A number, a text and a list of texts stand in the member of `whole` that has their type, so
-// a member of a sensor is the same value with another type.
+// a member of a sensor is the same value with another type. A time stands in `clock.local`, and a truth in `whole.id`.
 struct value {
     type kind;
     ::sensor whole;
     std::vector<std::byte> message;
     cbor::decode_result result;
+    cbor::date_time clock{};
+    cbor::local_period between{};
 };
 
 using wrong_use = const char *;
 
 
 // Each letter of `arguments` is one argument: m a message that is read, M one that is written, v any value, V any
-// variable that is written, s a sensor, S a sensor that is written, T a text that is written. A '<' at the start
+// variable that is written, s a sensor, S a sensor that is written, t a text, T a text that is written, D a
+// cbor::date_time or a cbor::local_period that is written. A '<' at the start
 // stands for a path, and a second one for the struct behind the path.
 struct function {
     std::string_view name;
@@ -152,6 +156,11 @@ inline constexpr function functions[] = {
          return cbor::schema::replace_at_path<"$.id", with_a_tag::sensor>(to.message, std::as_const(from.whole.id));
      }},
     {"cbor::doc_end", "m", [](std::string_view, value &from, value &) { return cbor::doc_end(from.message); }},
+    {"cbor::from_chars", "tD",
+     [](std::string_view, value &from, value &to) {
+         return to.kind == type::period ? cbor::from_chars(from.whole.name, to.between)
+                                        : cbor::from_chars(from.whole.name, to.clock);
+     }},
     {"cbor::diagnose", "Tm",
      [](std::string_view, value &to, value &from) { return cbor::diagnose(to.whole.name, from.message); }},
 };

@@ -1,4 +1,5 @@
 // Compiles the lines of one example with a real compiler, and prints the value of its last line.
+#include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
 #include <cbor/path.hpp>
@@ -12,7 +13,8 @@
 #include "tag.hpp"
 #endif
 
-std::string shown(std::integral auto number) { return std::to_string(number); }
+std::string shown(std::integral auto number) { return std::format("{}", number); }
+std::string shown(std::chrono::local_time<std::chrono::nanoseconds> time) { return std::format("{}", time); }
 std::string shown(const std::string &text) { return std::format("{:?}", text); }
 std::string shown(const std::vector<std::byte> &message) { return std::format("{} bytes", message.size()); }
 std::string shown(const std::vector<std::string> &texts)

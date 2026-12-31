@@ -34,6 +34,8 @@ inline constexpr member members[] = {
     {type::sensor, "places", type::texts},  {type::result, "offset", type::number},
     {type::result, "ec", type::error},      {type::text, "size()", type::number},
     {type::texts, "size()", type::number},  {type::bytes, "size()", type::number},
+    {type::date_time, "local", type::time}, {type::period, "start", type::time},
+    {type::period, "end", type::time},      {type::period, "contains(", type::truth},
 };
 struct name_of_a_type {
     std::string_view name;
@@ -43,10 +45,13 @@ inline constexpr name_of_a_type names_of_types[] = {{"sensor", type::sensor},
                                                     {"std::string", type::text},
                                                     {"std::uint32_t", type::number},
                                                     {"std::vector<std::byte>", type::bytes},
-                                                    {"std::vector<std::string>", type::texts}};
+                                                    {"std::vector<std::string>", type::texts},
+                                                    {"cbor::date_time", type::date_time},
+                                                    {"cbor::local_period", type::period}};
 inline constexpr std::string_view errors[] = {
     "{}", "not_well_formed", "unexpected_end", "incorrect_type", "result_out_of_range", "indefinite_length",
-    "duplicate_key", "path_not_found", "key_not_found", "value_too_large", "invalid_utf8", "nested_too_deep"};
+    "duplicate_key", "path_not_found", "key_not_found", "value_too_large", "invalid_utf8", "nested_too_deep",
+    "shared_value_not_supported", "not_valid_path", "not_valid_edn", "invalid_argument"};
 
 class program
 {
@@ -201,6 +206,8 @@ class program
             refuse("cbor::schema takes a struct here");
         if (wanted == 't' && v->kind != type::text)
             refuse("a std::string stands here");
+        if (wanted == 'd' && v->kind != type::date_time && v->kind != type::period)
+            refuse("a cbor::date_time or a cbor::local_period stands here");
         return *v;
     }
     value call(const function &f)
@@ -280,6 +287,15 @@ class program
                 v.whole.id = static_cast<std::uint32_t>(v.kind == type::text    ? v.whole.name.size()
                                                         : v.kind == type::texts ? v.whole.places.size()
                                                                                 : v.message.size());
+            } else if (name == "start" || name == "end") {
+                v.clock.local = name == "start" ? v.between.start : v.between.end;
+            } else if (name == "contains") {
+                expect("(");
+                const value time = expression();
+                if (time.kind != type::time)
+                    refuse("a time stands here, such as the member local of a cbor::date_time");
+                expect(")");
+                v.whole.id = v.between.contains(time.clock.local);
             } else if (name == "offset") {
                 v.whole.id = static_cast<std::uint32_t>(v.result.offset);
             }
@@ -304,9 +320,44 @@ class program
         }
         to += '"';
     }
+    static void append_with_zeros(std::string &to, std::size_t number, std::size_t least_size)
+    {
+        std::string digits;
+        append(digits, number);
+        to.append(least_size > digits.size() ? least_size - digits.size() : 0, '0');
+        to += digits;
+    }
+    // The form that std::format gives a time in nanoseconds.
+    static void append(std::string &to, std::chrono::local_time<std::chrono::nanoseconds> time)
+    {
+        const auto day = std::chrono::floor<std::chrono::days>(time);
+        const std::chrono::year_month_day date{day};
+        const std::chrono::hh_mm_ss clock{time - day};
+        constexpr std::size_t digits_of_a_year = 4, digits_of_a_nanosecond = 9;
+        append_with_zeros(to, static_cast<std::size_t>(int{date.year()}), digits_of_a_year);
+        append_with_zeros(to += '-', unsigned{date.month()}, 2);
+        append_with_zeros(to += '-', unsigned{date.day()}, 2);
+        append_with_zeros(to += ' ', static_cast<std::size_t>(clock.hours().count()), 2);
+        append_with_zeros(to += ':', static_cast<std::size_t>(clock.minutes().count()), 2);
+        append_with_zeros(to += ':', static_cast<std::size_t>(clock.seconds().count()), 2);
+        append_with_zeros(to += '.', static_cast<std::size_t>(clock.subseconds().count()), digits_of_a_nanosecond);
+    }
     static void append(std::string &to, const value &v, type kind)
     {
         switch (kind) {
+        case type::time:
+            return append(to, v.clock.local);
+        case type::truth:
+            to += v.whole.id ? "true" : "false";
+            return;
+        case type::date_time:
+            to += "local ";
+            append(to, v.clock.local);
+            return;
+        case type::period:
+            append(to, v.between.start);
+            append(to += " to ", v.between.end);
+            return;
         case type::number:
             return append(to, v.whole.id);
         case type::text:

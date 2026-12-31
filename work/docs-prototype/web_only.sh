@@ -8,6 +8,6 @@ small_css site/man.css > out/man.css
 small_css site/tables.css > out/tables.css
 python3 -I read_benchmarks.py benchmarks benchmarks/gxx.json benchmarks/clang.json > out/benchmarks.inc
 small_css site/editor.css out/all_colours.css > out/editor.txt
-g++-16 -std=c++26 -freflection -O0 -Iinclude -Imustache_include -I/usr/include src/write_pages.cpp -o out/bin/write_pages
+g++-16 -std=c++26 -freflection -O0 -Imustache_include -I/usr/include src/write_pages.cpp -o out/bin/write_pages
 out/bin/write_pages out examples "$1" "$2" web
 esbuild site/site.js --bundle --external:highlight.js --format=esm --minify --target=esnext --outfile=out/site/site.js --allow-overwrite --log-level=warning
