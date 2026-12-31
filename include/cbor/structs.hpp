@@ -104,8 +104,10 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// `cbor::bignum` and a `cbor::data_item` in it get a pointer into `encoded` and a length, and no byte is
 /// copied. They are valid as long as `encoded` lives. So `encoded` is an object that the program declared
 /// const; for a buffer that the program fills again, it gives a `std::span<const std::byte>` and keeps the
-/// bytes as they are itself. After an exception, such as `std::bad_alloc`, `value` can still hold views into
-/// an earlier message.
+/// bytes as they are itself. `encoded` is input only: it is never the destination of an `encode`, because a
+/// vector moves its bytes when it grows, and each view into it then points to freed memory. A program that
+/// needs both copies the vector first. After an exception, such as `std::bad_alloc`, `value` can still hold
+/// views into an earlier message.
 template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
@@ -129,7 +131,8 @@ constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T 
 /// `char16_t` or `char32_t` that is no single character, for a `std::chrono::year_month_day` that is no date
 /// of the calendar, for a `std::variant` that holds no value and for a `cbor::data_item` that is empty or
 /// whose bytes changed and are no longer one well-formed item. `destination` is a contiguous range of bytes
-/// of a fixed size that outlives the call, such as a `std::array`, a C array or a `std::span`.
+/// of a fixed size that outlives the call, such as a `std::array`, a C array or a `std::span`. It is output
+/// only: `value` holds no view that was read from it, because `encode` writes over those bytes.
 template <detail::output_range_of_bytes R, detail::stands_for_a_data_item T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
@@ -149,6 +152,8 @@ template <detail::output_range_of_bytes R, detail::stands_for_a_data_item T>
 /// calendar, for a `std::variant` that holds no value and for a `cbor::data_item` that is empty or whose
 /// bytes changed and are no longer one well-formed item. After any exception, also one of the allocator,
 /// `destination` holds what it held before. It returns the size of `destination` after the item.
+/// `destination` is output only: `value` holds no view that was read from it, because the vector moves its
+/// bytes when it grows, and `encode` then reads freed memory.
 template <byte B, class A, detail::stands_for_a_data_item T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {

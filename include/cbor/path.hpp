@@ -46,7 +46,7 @@ template <path_expression path, detail::message_that_ends_or_changes R, detail::
 void at_path(R &&, T &, Indices...) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`, which is an object that the program declared
-/// const.
+/// const. `encoded` is input only, as `cbor::structs::decode` says.
 template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
     requires(!path.selects_several_items()) && detail::holds_a_view<T> &&

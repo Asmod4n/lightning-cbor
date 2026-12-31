@@ -73,7 +73,8 @@ constexpr const encode_result encode(std::vector<B, A> &destination, const T &va
 /// into the seconds. A `std::deque`, a `std::list` and a `std::span` of const elements are written as a
 /// `std::vector` of the same elements is; a `std::span` of elements is written and is not read. `destination`
 /// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
-/// or a `std::span`.
+/// or a `std::span`. It is output only: `value` holds no view that was read from it, because `encode` writes
+/// over those bytes.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
@@ -91,6 +92,8 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size
 /// for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no value and for a
 /// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
 /// before. Every struct is written behind its tag. It returns the size of `destination` after the item.
+/// `destination` is output only: `value` holds no view that was read from it, because the vector moves its
+/// bytes when it grows, and `encode` then reads freed memory.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
@@ -140,8 +143,10 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// The same read into a `value` with views. A `std::string_view` and a `std::span` of bytes in it get a
 /// pointer into `encoded` and a length, and no byte is copied. They are valid as long as `encoded` lives. So
 /// `encoded` is an object that the program declared const; for a buffer that the program fills again, it
-/// gives a `std::span<const std::byte>` and keeps the bytes as they are itself. After an exception, such as
-/// `std::bad_alloc`, `value` can still hold views into an earlier message.
+/// gives a `std::span<const std::byte>` and keeps the bytes as they are itself. `encoded` is input only: it
+/// is never the destination of an `encode`, because a vector moves its bytes when it grows, and each view
+/// into it then points to freed memory. A program that needs both copies the vector first. After an
+/// exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
