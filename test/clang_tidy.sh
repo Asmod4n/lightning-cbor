@@ -2,10 +2,10 @@
 # usage: test/clang_tidy.sh [all]
 # Runs clang-tidy with the checks of .clang-tidy over the library. It prints each finding in the library once, and
 # fails where there is one or where a file does not compile.
-# With no argument it reads src/ and the example of the README, in some seconds. The guard before a commit runs it.
+# With no argument it reads src/ and the example of the README.
 # clang-tidy reads a template only where a file uses it. With `all` it reads the library as the tests use it too. A
-# run of `all` that passes leaves a stamp for the files as they stood at its start, and the guard before a push to
-# dev looks for that stamp.
+# run of `all` that passes leaves a stamp for the files as they stood at its start, and the guard before a commit and
+# before a push to dev looks for that stamp.
 # The static analyzer of clang 23 crashes at a statement of Boost.PFR, so only src/ runs with it.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)

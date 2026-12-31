@@ -4,7 +4,7 @@ import hashlib, json, os, subprocess, sys
 
 repository = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 build_root = os.environ.get("CBOR_BUILD_ROOT", "/home/user/lightning-cbor-build")
-paths_that_the_tests_cover = ("include", "src", "test", "cmake", "CMakeLists.txt")
+paths_that_the_tests_cover = ("include", "src", "test", "cmake", "CMakeLists.txt", ".clang-tidy")
 
 
 def the_event():

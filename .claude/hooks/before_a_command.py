@@ -1,6 +1,6 @@
 # Runs before each shell command of a session. Where a command does not keep a goal of the owner, it stops the
 # command and gives the goals to the session again.
-import re, os, subprocess, sys
+import re, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard
@@ -14,15 +14,14 @@ paths_that_clang_tidy_reads = ("include", "src", "test/install", "test/clang_tid
 
 
 def take_no_finding_of_clang_tidy(*changed):
-    """clang-tidy reads the whole library in some seconds. It runs where the step saves or pushes a change of it."""
+    """A run of clang-tidy takes longer than a guard may take, and a guard that runs out of time stops nothing. So the
+    guard looks for the stamp of a run that passed for the files as they stand now."""
     if not guard.git("diff", "--name-only", *changed, "--", *paths_that_clang_tidy_reads).strip():
         return
-    lint = subprocess.run([os.path.join(guard.repository, "test", "clang_tidy.sh")], capture_output=True, text=True)
-    if lint.returncode != 0:
+    if not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()) + "-clang-tidy"):
         findings.append((guard.correct_by_construction,
-                         "clang-tidy has findings in the library, and no step is saved or pushed with one "
-                         "(test/clang_tidy.sh). Repair each one, or prove that it is no fault:\n" +
-                         "\n".join((lint.stdout + lint.stderr).splitlines()[-20:])))
+                         "no run of `test/clang_tidy.sh all` passed for the files as they stand now, and no change of the "
+                         "library is saved or pushed without one"))
 
 
 for step in re.split(r"&&|\|\||;|\n", command):
@@ -41,10 +40,7 @@ for step in re.split(r"&&|\|\||;|\n", command):
                 tree_of_no_file = guard.git("hash-object", "-t", "tree", "/dev/null").strip()
                 take_no_finding_of_clang_tidy(tree_of_no_file)
         elif arguments == ["origin", "dev"]:
-            read_by_clang_tidy = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *paths_that_clang_tidy_reads).strip()
-            if read_by_clang_tidy and not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()) + "-clang-tidy"):
-                findings.append((guard.correct_by_construction,
-                                 "no run of `test/clang_tidy.sh all` passed for the files as they stand in this commit"))
+            take_no_finding_of_clang_tidy("origin/dev", "HEAD")
             changed = guard.git("diff", "--name-only", "origin/dev", "HEAD", "--", *guard.paths_that_the_tests_cover).strip()
             dirty = guard.git("status", "--porcelain", "--", *guard.paths_that_the_tests_cover).strip()
             if changed and (dirty or not os.path.exists(guard.stamp_of(guard.key_of_the_tested_files()))):
