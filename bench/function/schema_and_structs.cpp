@@ -224,25 +224,6 @@ template <class T, cbor::path_expression path> void unverified_at_path(benchmark
         throw std::logic_error("bench: the member is not the one that was written");
 }
 
-// Writes the first member, a number, in place.
-template <class T, cbor::path_expression path> void replace_at_path(benchmark::State &state)
-{
-    std::vector<std::vector<std::byte>> all = the_messages<T>();
-    std::uint32_t number = 0;
-    for (auto _ : state) {
-        for (std::vector<std::byte> &message : all) {
-            const cbor::decode_result result = cbor::schema::replace_at_path<path, T>(message, ++number);
-            if (!result) [[unlikely]]
-                throw std::logic_error("bench: a message was refused");
-            benchmark::DoNotOptimize(message);
-        }
-    }
-    std::uint32_t last = 0;
-    const cbor::decode_result result = cbor::schema::at_path<path, T>(all.back(), last);
-    if (!result || last != number)
-        throw std::logic_error("bench: the member is not the one that was written");
-}
-
 template <class T> void doc_end(benchmark::State &state)
 {
     const std::vector<std::vector<std::byte>> all = the_messages<T>();
@@ -370,8 +351,6 @@ BENCHMARK(unverified_decode<schema_sample>)->Name("schema_sample_unverified_deco
 BENCHMARK(unverified_decode<schema_sensor>)->Name("schema_sensor_unverified_decode");
 BENCHMARK(unverified_at_path<schema_sample, "$.time">)->Name("schema_sample_unverified_at_path");
 BENCHMARK(unverified_at_path<schema_sensor, "$.places[1]">)->Name("schema_sensor_unverified_at_path");
-BENCHMARK(replace_at_path<schema_sample, "$.sensor">)->Name("schema_sample_replace_at_path");
-BENCHMARK(replace_at_path<schema_sensor, "$.id">)->Name("schema_sensor_replace_at_path");
 BENCHMARK(doc_end<sample>)->Name("structs_sample_doc_end");
 BENCHMARK(doc_end<sensor>)->Name("structs_sensor_doc_end");
 BENCHMARK(doc_end<schema_sample>)->Name("schema_sample_doc_end");

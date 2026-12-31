@@ -111,7 +111,6 @@ void structs_decode(benchmark::State &state)
 // change_one_member and change_three_members: give one member (count) or three members (id, count, kind) of each
 // record in a buffer new values, where the bytes stand. A macro of the build chooses how. No macro: the program
 // holds every struct in a std::vector that is filled at run time, changes the struct and encodes it whole.
-// ARM_REPLACE: cbor::schema::replace_at_path, once for each member, with no struct held.
 // ARM_DECODE_AND_ENCODE: cbor::schema::decode into the struct, the change, and cbor::schema::encode back.
 template <std::size_t Members> void change_members(benchmark::State &state)
 {
@@ -122,7 +121,7 @@ template <std::size_t Members> void change_members(benchmark::State &state)
         throw std::logic_error("bench: a record has another size");
     std::uint32_t round = 0;
     constexpr bool three = Members == 3;
-#if !defined(ARM_REPLACE) && !defined(ARM_DECODE_AND_ENCODE)
+#if !defined(ARM_DECODE_AND_ENCODE)
     std::vector<record> held;
     for (std::size_t i = 0; i < records; ++i)
         held.push_back(the_record(static_cast<std::uint32_t>(i)));
@@ -135,17 +134,7 @@ template <std::size_t Members> void change_members(benchmark::State &state)
             const std::uint32_t count = round + static_cast<std::uint32_t>(i);
             const std::uint32_t id = count * step_of_the_id;
             const std::uint16_t kind = static_cast<std::uint16_t>(count % kinds);
-#if defined(ARM_REPLACE)
-            auto r = cbor::schema::replace_at_path<"$.count", record>(one, count);
-            if (!r) [[unlikely]]
-                throw std::logic_error("bench: a record was refused");
-            if constexpr (three) {
-                auto of_the_id = cbor::schema::replace_at_path<"$.id", record>(one, id);
-                auto of_the_kind = cbor::schema::replace_at_path<"$.kind", record>(one, kind);
-                if (!of_the_id || !of_the_kind) [[unlikely]]
-                    throw std::logic_error("bench: a record was refused");
-            }
-#elif defined(ARM_DECODE_AND_ENCODE)
+#if defined(ARM_DECODE_AND_ENCODE)
             record value{};
             auto r = cbor::schema::decode(std::span<const std::byte>{one}, value);
             if (!r) [[unlikely]]

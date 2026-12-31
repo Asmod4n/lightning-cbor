@@ -12,8 +12,6 @@
 #include "owning.hpp"
 #include "types.hpp"
 
-#include <array>
-#include <concepts>
 #include <cstddef>
 #include <ranges>
 #include <span>
@@ -374,51 +372,6 @@ template <path_expression path, detail::schema_struct T, detail::message_that_ow
                  detail::holds_a_view<detail::leaf_of_the_walk<T, path>>
 void unverified_at_path(const R &&, F &&,
                         Indices...) = CBOR_DELETED("cbor: a view needs a message with a name");
-
-/// Overwrites the one member that `path` names in the `T` at the start of `encoded` with `member`, where the
-/// bytes stand: `cbor::schema::replace_at_path<"$.engine.cc", car>(encoded, cc)`. No other byte changes, and
-/// the bytes keep their size. `path` holds names of members of a fixed size and written indices into a
-/// `std::array` of items, and the member that it names has a fixed size; a path through a text, a
-/// `std::vector`, a `std::deque`, a `std::list`, a `std::span`, a `std::optional` or a `std::variant`, and an
-/// element of a `std::array` of numbers, do not compile. `member` has the type of the member exactly. It
-/// checks that the fixed part of `T` lies inside `encoded`, and the heads that the checked read of the same
-/// path compares: of each struct and `std::array` on the way, and of the member; it does not check the other
-/// members. After an error nothing was written. After a success, the offset of the result is the place of the
-/// member. It throws `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the
-/// calendar, and then nothing was written. A `std::span` of a fixed extent below the size of the fixed part
-/// of `T` does not compile.
-template <path_expression path, detail::schema_struct T, byte B, std::size_t N, class V>
-    requires detail::names_an_item_of_fixed_place<T, path> &&
-             std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-constexpr const decode_result replace_at_path(std::span<B, N> encoded, const V &member)
-{
-    constexpr std::size_t size = detail::size_of_the_fixed_part<T>();
-    constexpr std::size_t place = detail::item_at_the_path<T, path, 0>::place;
-    constexpr std::size_t size_of_the_member = detail::encoded_size_of<V>();
-    detail::front_and_rest<B> fixed = detail::split_at(detail::start_at(std::span<const B>{encoded}), size);
-    if (!fixed.rest()) [[unlikely]]
-        return {encoded.size(), errc::unexpected_end};
-    detail::heads_are_compared<B, size> heads{fixed.front().template first<size>()};
-    if (!detail::visit_the_heads_on_the_way<T, path, 0, 0>(heads)) [[unlikely]] {
-        detail::first_place_that_fails<detail::heads_are_compared<B, size>> first_wrong_head{heads};
-        detail::visit_the_heads_on_the_way<T, path, 0, 0>(first_wrong_head);
-        return {first_wrong_head.found, errc::incorrect_type};
-    }
-    const std::array<std::byte, size_of_the_member> bytes = detail::encoded(member);
-    const std::span<B, size_of_the_member> at_the_member =
-        encoded.template first<size>().template subspan<place, size_of_the_member>();
-    detail::copy_as(std::span<const std::byte>{bytes}, std::span<B>{at_the_member});
-    return {place, errc{}};
-}
-
-/// The same for the bytes of a `std::vector`, which keeps its size.
-template <path_expression path, detail::schema_struct T, byte B, class A, class V>
-    requires detail::names_an_item_of_fixed_place<T, path> &&
-             std::same_as<V, typename detail::item_at_the_path<T, path, 0>::type>
-constexpr const decode_result replace_at_path(std::vector<B, A> &encoded, const V &member)
-{
-    return replace_at_path<path, T>(std::span<B>{encoded}, member);
-}
 
 } // namespace schema
 } // namespace cbor

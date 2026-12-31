@@ -1,8 +1,7 @@
 // The input of a decoder comes from outside, and the unverified reads trust the types but not the bounds.
 // This target gives libFuzzer every public read of cbor::schema: decode and unverified_decode of a struct of
-// fixed size and of a struct with dynamic members, at_path and unverified_at_path of one item and of a
-// wildcard, and replace_at_path into a copy of the input. A verified read that succeeds is written again, and
-// the written bytes must be read again.
+// fixed size and of a struct with dynamic members, and at_path and unverified_at_path of one item and of a
+// wildcard. A verified read that succeeds is written again, and the written bytes must be read again.
 #include <cbor/schema.hpp>
 
 #include <array>
@@ -111,15 +110,6 @@ void read_at_paths(const std::vector<std::byte> &input)
         cbor::schema::unverified_at_path<"$.wheels[*]", car>(input, [&](const wheel &) { ++count; });
 }
 
-void replace_at_paths(const std::vector<std::byte> &input)
-{
-    std::vector<std::byte> copy = input;
-    std::ignore = cbor::schema::replace_at_path<"$.id", fixed>(copy, std::uint32_t{7});
-    std::ignore = cbor::schema::replace_at_path<"$.front", fixed>(copy, wheel{1, 2});
-    std::ignore = cbor::schema::replace_at_path<"$.seats", car>(copy, std::uint8_t{4});
-    std::ignore = cbor::schema::replace_at_path<"$.real", fixed>(std::span<std::byte>{copy}, 2.5);
-}
-
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
@@ -136,6 +126,5 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     read_and_write_again<wheel>(input);
     read_the_views(input);
     read_at_paths(input);
-    replace_at_paths(input);
     return 0;
 }

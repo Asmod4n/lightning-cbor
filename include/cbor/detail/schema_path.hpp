@@ -335,65 +335,6 @@ constexpr decode_result call_for_each_item_at_the_schema_path(std::span<const B>
     return {walk.place_of_the_first_array, errc{}};
 }
 
-template <class Current, path_expression Path, std::size_t K> struct item_at_the_path {};
-template <class Current, path_expression Path, std::size_t K>
-    requires(K == Path.count && has_a_fixed_size<Current>)
-struct item_at_the_path<Current, Path, K> : std::type_identity<Current> {
-    static constexpr std::size_t place = 0;
-};
-template <structure Current, path_expression Path, std::size_t K>
-    requires(
-        K < Path.count && std::get<K>(Path.segments).is_a_name &&
-        index_of_the_member_at_the_segment<Current, Path, K> < count_of_members<Current> &&
-        has_a_fixed_size<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>> &&
-        requires {
-            typename item_at_the_path<
-                type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
-                K + 1>::type;
-        })
-struct item_at_the_path<Current, Path, K>
-    : item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
-                       K + 1> {
-    static constexpr std::size_t place =
-        offset_of_the_member<Current, index_of_the_member_at_the_segment<Current, Path, K>>() +
-        item_at_the_path<type_of_member<index_of_the_member_at_the_segment<Current, Path, K>, Current>, Path,
-                         K + 1>::place;
-};
-template <class E, std::size_t N, path_expression Path, std::size_t K>
-    requires(K < Path.count && !std::get<K>(Path.segments).is_a_name &&
-             !std::get<K>(Path.segments).takes_an_argument && !std::get<K>(Path.segments).is_a_slice &&
-             !typed_std_array<std::array<E, N>> && !byte_string_of_fixed_size<std::array<E, N>> &&
-             count_of_elements_before(std::get<K>(Path.segments).index, N) < N &&
-             requires { typename item_at_the_path<E, Path, K + 1>::type; })
-struct item_at_the_path<std::array<E, N>, Path, K> : item_at_the_path<E, Path, K + 1> {
-    static constexpr std::size_t place =
-        offset_of_the_element<std::array<E, N>,
-                              std::size_t{count_of_elements_before(std::get<K>(Path.segments).index, N)}>() +
-        item_at_the_path<E, Path, K + 1>::place;
-};
-
-template <class T, auto Path>
-concept names_an_item_of_fixed_place = requires { typename item_at_the_path<T, Path, 0>::type; };
-
-template <class Current, path_expression Path, std::size_t K, std::size_t At, class Give>
-constexpr bool visit_the_heads_on_the_way(Give &give) noexcept
-{
-    if constexpr (K == Path.count) {
-        return visit_the_layout<Current, At>(give);
-    } else if constexpr (structure<Current>) {
-        constexpr std::size_t I = index_of_the_member_at_the_segment<Current, Path, K>;
-        return visit_the_heads_of_the_struct<Current, At>(give) &&
-               visit_the_heads_on_the_way<type_of_member<I, Current>, Path, K + 1,
-                                          At + offset_of_the_member<Current, I>()>(give);
-    } else {
-        constexpr std::size_t I = std::size_t{
-            count_of_elements_before(std::get<K>(Path.segments).index, std::tuple_size_v<Current>)};
-        return give(heads_on_the_wire<heads_of<Current>>{}, place_at<At>{}) &&
-               visit_the_heads_on_the_way<typename Current::value_type, Path, K + 1,
-                                          At + offset_of_the_element<Current, I>()>(give);
-    }
-}
-
 } // namespace cbor::detail
 
 #endif
