@@ -23,7 +23,9 @@ The library does not check a rare wrong use at run time where every call would p
 of these two cases:
 
 - A view, such as a `std::string_view`, points into the message that it was read from. The message lives as long as the
-  view, and nothing changes it.
+  view, and nothing changes it. A `cbor::owning` holds the message and the value in one object and takes care of this
+  for every view inside of it. A view that the program copies out of it is valid until the object takes the next message,
+  gives its message back or ends; a program that needs the text for longer copies it into a `std::string`.
 - The destination of `encode` is output only. No value holds a view into it, and a message with views into it is never
   the destination: a `std::vector` moves its bytes when it grows. A program that needs both copies the vector first.
 

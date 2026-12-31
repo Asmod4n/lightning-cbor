@@ -113,6 +113,26 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
     return detail::parse_the_path_and_read(path, detail::bytes_of(encoded), value);
 }
 
+/// Reads the one item that `path` names in the first data item of the message in `both` into the value in
+/// `both`: `cbor::owning<std::string_view> name{std::move(buffer)}; cbor::structs::at_path<"$.name">(name);`.
+/// The rest is as `cbor::structs::decode` of a `cbor::owning` says.
+template <path_expression path, detail::stands_for_a_data_item T, class Bytes,
+          detail::index_argument... Indices>
+    requires(!path.selects_several_items()) && (sizeof...(Indices) == path.count_of_arguments())
+constexpr const decode_result at_path(owning<T, Bytes> &both, const Indices... indices)
+{
+    return detail::reader_of_an_owning::read(
+        both, [=](const auto bytes, T &value) { return structs::at_path<path>(bytes, value, indices...); });
+}
+
+/// The same read for a `path` that the program knows at run time only.
+template <detail::stands_for_a_data_item T, class Bytes>
+constexpr const decode_result at_path(owning<T, Bytes> &both, const std::string_view path)
+{
+    return detail::reader_of_an_owning::read(
+        both, [path](const auto bytes, T &value) { return structs::at_path(bytes, value, path); });
+}
+
 /// Reads the item that each of several paths names in the first data item of `encoded`, in one pass over the
 /// bytes: `cbor::structs::at_path<"$.id", "$.text", "$.user.name">(encoded, id, text, name)`. There are as
 /// many values as paths, and each value is filled from its path. The result is the one that `at_path` gives

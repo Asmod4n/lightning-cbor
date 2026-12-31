@@ -9,6 +9,7 @@
 #include "detail/schema_write.hpp"
 #include "detail/sink.hpp"
 #include "detail/views.hpp"
+#include "owning.hpp"
 #include "types.hpp"
 
 #include <array>
@@ -194,6 +195,22 @@ constexpr const decode_result unverified_decode(const R encoded CBOR_CAPTURED_BY
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
 }
 
+/// Reads the data item at the start of the message in `both` into the value in `both`, as
+/// `cbor::structs::decode` of a `cbor::owning` says.
+template <detail::schema_struct T, class Bytes> constexpr const decode_result decode(owning<T, Bytes> &both)
+{
+    return detail::reader_of_an_owning::read(
+        both, [](const auto bytes, T &value) { return schema::decode(bytes, value); });
+}
+
+/// The same read for a peer that the program trusts, with the checks of `unverified_decode`.
+template <detail::schema_struct T, class Bytes>
+constexpr const decode_result unverified_decode(owning<T, Bytes> &both)
+{
+    return detail::reader_of_an_owning::read(
+        both, [](const auto bytes, T &value) { return schema::unverified_decode(bytes, value); });
+}
+
 /// Reads the one member that `path` names in a `T` at the start of `encoded` into `value`, with no read of
 /// the other members: `cbor::schema::at_path<"$.cars[500].engine.cc", lot>(encoded, cc)`. A name that `T`
 /// does not have does not compile. An index is checked against the count of its array. A pair of braces in
@@ -291,6 +308,29 @@ constexpr const decode_result unverified_at_path(const R encoded CBOR_CAPTURED_B
     const auto bytes = detail::bytes_of(encoded);
     return detail::read_at_the_schema_path<false, false, path, 0, T>(
         bytes, bytes, std::tuple<Indices...>{indices...}, value);
+}
+
+/// Reads the one member that `path` names in a `T` at the start of the message in `both` into the value in
+/// `both`: `cbor::owning<std::string_view> name{std::move(buffer)}; cbor::schema::at_path<"$.name",
+/// person>(name);`. The rest is as `cbor::structs::decode` of a `cbor::owning` says.
+template <path_expression path, detail::schema_struct T, class V, class Bytes,
+          detail::index_argument... Indices>
+    requires(sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+constexpr const decode_result at_path(owning<V, Bytes> &both, const Indices... indices)
+{
+    return detail::reader_of_an_owning::read(
+        both, [=](const auto bytes, V &value) { return schema::at_path<path, T>(bytes, value, indices...); });
+}
+
+/// The same read for a peer that the program trusts, with the checks of `unverified_at_path`.
+template <path_expression path, detail::schema_struct T, class V, class Bytes,
+          detail::index_argument... Indices>
+    requires(sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+constexpr const decode_result unverified_at_path(owning<V, Bytes> &both, const Indices... indices)
+{
+    return detail::reader_of_an_owning::read(both, [=](const auto bytes, V &value) {
+        return schema::unverified_at_path<path, T>(bytes, value, indices...);
+    });
 }
 
 /// Calls `each` once for every item that `path` names in a `T` at the start of `encoded`, in the order of the

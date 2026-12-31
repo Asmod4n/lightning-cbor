@@ -2,6 +2,7 @@
 // compiles. A read outside of the bytes, an overflow or a leak is no constant expression, so it does not
 // compile either. This file stands beside test.cpp so that both compile at the same time.
 #include <cbor/doc_end.hpp>
+#include <cbor/owning.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -45,10 +46,18 @@ struct car {
     std::variant<std::string, std::uint8_t> v;
     bool operator==(const car &) const = default;
 };
+struct line {
+    // An emptied value holds what a line{} holds, so one member is not zero there.
+    std::uint8_t version = 3;
+    std::string_view name;
+    std::vector<std::string_view> parts;
+    bool operator==(const line &) const = default;
+};
 
 } // namespace
 CBOR_DEFINE_TYPE(wheel, 2500);
 CBOR_DEFINE_TYPE(car, 2501);
+CBOR_DEFINE_TYPE(line, 2502);
 namespace
 {
 
@@ -336,6 +345,111 @@ static_assert(!is_read<bytes &, any_item> && !is_read<bytes, any_item>);
 // A map with such keys points into the message too.
 static_assert(is_read<const bytes &, std::map<any_item, int>> && is_read<const bytes &, std::set<any_item>>);
 static_assert(!is_read<bytes &, std::map<any_item, int>> && !is_read<bytes &, std::set<any_item>>);
+
+// A cbor::owning holds a message and the value whose views point into it. A view into memory that is gone is
+// no constant expression, so these tests also prove that no view is left behind.
+using characters = std::vector<char>;
+using owned_line = cbor::owning<line, characters>;
+using owned_text = cbor::owning<std::string_view, characters>;
+constexpr characters line_by_structs(const line &value)
+{
+    characters written;
+    cbor::structs::encode(written, value);
+    return written;
+}
+constexpr characters line_by_schema(const line &value)
+{
+    characters written;
+    cbor::schema::encode(written, value);
+    return written;
+}
+constexpr line first_line()
+{
+    return {1, "one", {"a", "b"}};
+}
+constexpr line second_line()
+{
+    return {2, "a longer text", {"c"}};
+}
+template <class Decode>
+constexpr bool one_object_takes_one_message_after_the_other(const characters &first, const characters &second,
+                                                            Decode decode)
+{
+    owned_line both{first};
+    if (*both != line{} || decode(both).ec != errc{} || *both != first_line())
+        return false;
+    owned_line moved = std::move(both);
+    if (*moved != first_line())
+        return false;
+    both = std::move(moved);
+    if (*both != first_line() || both->name != "one")
+        return false;
+    both.replace(second);
+    if (*both != line{} || decode(both).ec != errc{} || *both != second_line())
+        return false;
+    both.assign(first);
+    if (*both != line{} || decode(both).ec != errc{} || *both != first_line())
+        return false;
+    const characters given_back = both.extract();
+    return given_back == first && *both == line{} && decode(both).ec == errc::unexpected_end;
+}
+static_assert(one_object_takes_one_message_after_the_other(line_by_structs(first_line()),
+                                                           line_by_structs(second_line()),
+                                                           [](owned_line &both) {
+                                                               return cbor::structs::decode(both);
+                                                           }));
+static_assert(one_object_takes_one_message_after_the_other(line_by_schema(first_line()),
+                                                           line_by_schema(second_line()),
+                                                           [](owned_line &both) {
+                                                               return cbor::schema::decode(both);
+                                                           }));
+static_assert(one_object_takes_one_message_after_the_other(line_by_schema(first_line()),
+                                                           line_by_schema(second_line()),
+                                                           [](owned_line &both) {
+                                                               return cbor::schema::unverified_decode(both);
+                                                           }));
+
+static_assert([] {
+    owned_text of_structs{line_by_structs(first_line())};
+    owned_text of_schema{line_by_schema(first_line())};
+    return cbor::structs::at_path<"$.name">(of_structs).ec == errc{} && *of_structs == "one" &&
+           cbor::structs::at_path<"$.parts[{}]">(of_structs, 1).ec == errc{} && *of_structs == "b" &&
+           cbor::structs::at_path(of_structs, "$.parts[0]").ec == errc{} && *of_structs == "a" &&
+           cbor::structs::at_path(of_structs, "$.parts[2]").ec == errc::path_not_found &&
+           of_structs->empty() && cbor::schema::at_path<"$.name", line>(of_schema).ec == errc{} &&
+           *of_schema == "one" &&
+           cbor::schema::unverified_at_path<"$.parts[{}]", line>(of_schema, 1).ec == errc{} &&
+           *of_schema == "b";
+}());
+
+// The value can be the source of the next message, because its bytes are copied before it is emptied.
+static_assert([] {
+    bytes inner;
+    cbor::structs::encode(inner, bytes{std::byte{1}, std::byte{2}});
+    bytes outer;
+    cbor::structs::encode(outer, inner);
+    cbor::owning<bytes> both{outer};
+    if (cbor::structs::decode(both).ec != errc{} || *both != inner)
+        return false;
+    both.assign(*both);
+    return cbor::structs::decode(both).ec == errc{} && *both == bytes{std::byte{1}, std::byte{2}};
+}());
+
+// What would leave a view without its message does not compile.
+template <class Owning>
+concept gives_its_value = requires(Owning &&both) { *std::forward<Owning>(both); };
+template <class Owning>
+concept gives_a_member = requires(Owning &&both) { std::forward<Owning>(both).operator->(); };
+static_assert(gives_its_value<owned_line &> && gives_its_value<const owned_line &>);
+static_assert(!gives_its_value<owned_line> && !gives_a_member<owned_line>);
+static_assert(std::same_as<decltype(*std::declval<owned_line &>()), const line &>);
+static_assert(!std::is_copy_constructible_v<owned_line> && !std::is_copy_assignable_v<owned_line>);
+static_assert(std::is_nothrow_move_constructible_v<owned_line> &&
+              std::is_nothrow_move_assignable_v<owned_line>);
+template <class Message>
+concept holds_a_message = requires { typename cbor::owning<std::string_view, Message>; };
+static_assert(holds_a_message<characters> && holds_a_message<bytes>);
+static_assert(!holds_a_message<std::string> && !holds_a_message<std::span<const char>>);
 
 // The tags 28 and 29 of shared values have an error of their own. The head of tag 27 with one or two added to
 // its last byte is their head.

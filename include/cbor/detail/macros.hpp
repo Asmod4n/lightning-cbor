@@ -26,6 +26,12 @@
 #define CBOR_CAPTURED_BY(value)
 #endif
 
+#if defined(__clang__)
+#define CBOR_LIFETIMEBOUND [[clang::lifetimebound]]
+#else
+#define CBOR_LIFETIMEBOUND
+#endif
+
 #if defined(__cpp_deleted_function) && __cplusplus > 202302L
 #define CBOR_DELETED(reason) delete (reason)
 #else

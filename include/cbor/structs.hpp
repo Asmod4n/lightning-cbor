@@ -4,6 +4,7 @@
 #define CBOR_STRUCTS_HPP
 
 #include "detail/variant.hpp"
+#include "owning.hpp"
 #include "types.hpp"
 
 #include <algorithm>
@@ -122,6 +123,17 @@ template <range_of_bytes R, detail::stands_for_a_data_item T>
 constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);
+}
+
+/// Reads the first data item of the message in `both` into the value in `both`: `cbor::owning<person>
+/// p{std::move(buffer)}; cbor::structs::decode(p);`. The views in the value point into that message. After an
+/// error the value is `T{}`, and the message stays in `both`. An exception, such as `std::bad_alloc`, goes to
+/// the caller: the program catches it, or the process ends.
+template <detail::stands_for_a_data_item T, class Bytes>
+constexpr const decode_result decode(owning<T, Bytes> &both)
+{
+    return detail::reader_of_an_owning::read(
+        both, [](const auto bytes, T &value) { return structs::decode(bytes, value); });
 }
 
 /// Writes `value` to the start of `destination` as one data item in the preferred serialization of RFC 8949,

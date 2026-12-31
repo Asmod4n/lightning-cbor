@@ -4,7 +4,7 @@
 // and moves out again. OWNING=3 uses one object for all messages, and each message moves in and out again.
 // With FILL each arm copies the bytes of a message into one buffer that keeps its storage, as a read from a
 // socket fills it: OWNING=0 into a buffer beside the value, each other number into the buffer of the object.
-// The class stands in this file only; the library has no such class.
+// The results before the commit that uses cbor::owning are those of a class that stood in this file.
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -55,62 +55,8 @@ using views::log_line, views::log_lines;
 using message = std::vector<std::byte>;
 
 #if OWNING != 0
-inline void clear_and_keep_the_storage(log_line<std::string_view> &value) noexcept { value = {}; }
-inline void clear_and_keep_the_storage(log_lines<std::string_view> &value) noexcept { value.lines.clear(); }
+using cbor::owning;
 #endif
-
-template <class T> class owning
-{
-    message bytes;
-    T value{};
-
-  public:
-    explicit owning(message &&encoded) noexcept : bytes{std::move(encoded)} {}
-    owning(const owning &) = delete;
-    owning &operator=(const owning &) = delete;
-    owning(owning &&from) noexcept : bytes{std::move(from.bytes)}, value{std::exchange(from.value, T{})} {}
-    owning &operator=(owning &&from) noexcept
-    {
-        value = T{};
-        bytes = std::move(from.bytes);
-        value = std::exchange(from.value, T{});
-        return *this;
-    }
-    ~owning() = default;
-    const T &operator*() const & noexcept { return value; }
-    void operator*() const && = delete;
-    const T *operator->() const & noexcept { return std::addressof(value); }
-    void operator->() const && = delete;
-    message base() &&
-    {
-        value = T{};
-        return std::move(bytes);
-    }
-    void clear() noexcept
-    {
-        clear_and_keep_the_storage(value);
-        bytes.clear();
-    }
-    void replace(message &&encoded) noexcept
-    {
-        clear_and_keep_the_storage(value);
-        bytes = std::move(encoded);
-    }
-    message extract() noexcept
-    {
-        clear_and_keep_the_storage(value);
-        return std::move(bytes);
-    }
-    void assign(std::span<const std::byte> encoded)
-    {
-        clear_and_keep_the_storage(value);
-        bytes.assign(encoded.begin(), encoded.end());
-    }
-    template <class Read> cbor::decode_result read_by(Read read)
-    {
-        return read(std::span<const std::byte>{bytes}, value);
-    }
-};
 
 constexpr std::size_t count_of_lines = 20;
 
@@ -156,7 +102,7 @@ template <class T, class Read> void read_each_copy(benchmark::State &state, cons
     for (auto _ : state) {
         for (const message &from : all) {
             object.assign(from);
-            const cbor::decode_result result = object.read_by(read);
+            const cbor::decode_result result = read(object);
             check(result);
             benchmark::DoNotOptimize(object);
         }
@@ -166,7 +112,7 @@ template <class T, class Read> void read_each_copy(benchmark::State &state, cons
     for (auto _ : state) {
         for (message &from : all) {
             object.replace(std::move(from));
-            const cbor::decode_result result = object.read_by(read);
+            const cbor::decode_result result = read(object);
             check(result);
             benchmark::DoNotOptimize(object);
             from = object.extract();
@@ -188,7 +134,7 @@ template <class T, class Read> void read_each_copy(benchmark::State &state, cons
         objects.emplace_back(std::move(from));
     for (auto _ : state) {
         for (owning<T> &object : objects) {
-            const cbor::decode_result result = object.read_by(read);
+            const cbor::decode_result result = read(object);
             check(result);
             benchmark::DoNotOptimize(object);
         }
@@ -197,10 +143,10 @@ template <class T, class Read> void read_each_copy(benchmark::State &state, cons
     for (auto _ : state) {
         for (message &from : all) {
             owning<T> object{std::move(from)};
-            const cbor::decode_result result = object.read_by(read);
+            const cbor::decode_result result = read(object);
             check(result);
             benchmark::DoNotOptimize(object);
-            from = std::move(object).base();
+            from = object.extract();
         }
     }
 #endif
@@ -220,8 +166,8 @@ template <class T> message by_schema(const T &value)
     return made;
 }
 
-constexpr auto structs_read = [](std::span<const std::byte> from, auto &to) { return cbor::structs::decode(from, to); };
-constexpr auto schema_read = [](std::span<const std::byte> from, auto &to) { return cbor::schema::decode(from, to); };
+constexpr auto structs_read = [](auto &&...arguments) { return cbor::structs::decode(arguments...); };
+constexpr auto schema_read = [](auto &&...arguments) { return cbor::schema::decode(arguments...); };
 
 using line_of_views = log_line<std::string_view>;
 using lines_of_views = log_lines<std::string_view>;

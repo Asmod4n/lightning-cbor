@@ -25,6 +25,7 @@
 #include <print>
 #include <ranges>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1044,6 +1045,58 @@ void the_open_item_stands_in_the_memory_of_the_user()
     check(open && closed && !message.empty(), "an item in the memory of the user");
 }
 
+// One object for many messages takes memory once, so the first message is as large as each later one.
+void an_owning_keeps_its_memory_for_the_next_message()
+{
+    using texts = std::vector<std::string_view>;
+    std::vector<char> message;
+    cbor::structs::encode(message, texts{"one", "two", "three"});
+    cbor::owning<texts, std::vector<char>> both;
+    both.assign(message);
+    const auto first = cbor::structs::decode(both);
+    const auto *const elements = both->data();
+    both.assign(message);
+    const auto second = cbor::structs::decode(both);
+    check(first && second && both->size() == 3 && both->data() == elements, "the elements stay in place");
+    both.replace(both.extract());
+    const auto third = cbor::structs::decode(both);
+    check(third && both->back() == "three" && both->data() == elements, "the message moves out and in");
+}
+
+// The memory resource of the value that the program gives is a hard limit, also after the value was emptied.
+void an_owning_takes_the_memory_that_the_program_gives()
+{
+    using texts = std::pmr::vector<std::string_view>;
+    std::array<std::byte, 256> buffer;
+    std::pmr::monotonic_buffer_resource memory{buffer.data(), buffer.size(),
+                                               std::pmr::null_memory_resource()};
+    bytes message;
+    cbor::structs::encode(message, std::vector<std::string_view>{"one", "two"});
+    cbor::owning<texts> both{message, texts{&memory}};
+    const auto read = cbor::structs::decode(both);
+    check(read && both->get_allocator().resource() == &memory, "the value takes the memory of the program");
+    both.replace(message);
+    check(both->empty() && both->get_allocator().resource() == &memory, "the value keeps its resource");
+}
+
+#if defined(__cpp_exceptions)
+// The bytes would be written over while they are read.
+void an_owning_refuses_its_own_message()
+{
+    std::vector<char> message;
+    cbor::structs::encode(message, std::string_view{"text"});
+    cbor::owning<std::string_view, std::vector<char>> both{message};
+    const auto read = cbor::structs::decode(both);
+    bool is_refused = false;
+    try {
+        both.assign(*both);
+    } catch (const std::invalid_argument &) {
+        is_refused = true;
+    }
+    check(read && is_refused && *both == "text", "the message of the same object");
+}
+#endif
+
 // A buffer of characters holds more than a read put into it, so the user must say how much was read.
 template <class Block>
 concept block = requires(cbor::edn_stream_parser parser, bytes message, Block taken) {
@@ -1072,5 +1125,10 @@ int main()
     an_item_of_a_stream_is_there_as_soon_as_it_is_whole();
     a_fault_in_a_stream_is_an_error();
     the_open_item_stands_in_the_memory_of_the_user();
+    an_owning_keeps_its_memory_for_the_next_message();
+    an_owning_takes_the_memory_that_the_program_gives();
+#if defined(__cpp_exceptions)
+    an_owning_refuses_its_own_message();
+#endif
     return count_of_failures == 0 ? 0 : 1;
 }

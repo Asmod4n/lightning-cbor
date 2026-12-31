@@ -211,6 +211,45 @@ template <class T> constexpr void empty_and_keep_the_allocator(T &value)
     }
 }
 
+template <class T>
+concept container_that_empties_itself = std::ranges::range<T> && requires(T &value) {
+    value.clear();
+    value.empty();
+};
+
+template <class T> constexpr void move_the_storage(T &to, T &from)
+{
+    if constexpr (container_that_empties_itself<T>) {
+        if (to.empty()) {
+            from.clear();
+            to = std::move(from);
+        }
+    } else if constexpr (is_a_tagged_item<T>) {
+        move_the_storage(to.content, from.content);
+    } else if constexpr (is_a_std_array<T>) {
+        auto of_the_other = from.begin();
+        for (auto &element : to)
+            move_the_storage(element, *of_the_other++);
+    } else if constexpr (is_a_pair_or_a_tuple<T> || structure<T>) {
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (move_the_storage(member<I>(to), member<I>(from)), ...);
+        }(std::make_index_sequence<count_of_members<T>>{});
+    }
+}
+
+template <class T> constexpr void empty_and_keep_the_storage(T &value)
+{
+    if constexpr (container_that_empties_itself<T>) {
+        value.clear();
+    } else if constexpr (std::is_trivially_destructible_v<T> || takes_an_allocator<T>()) {
+        empty_and_keep_the_allocator(value);
+    } else {
+        T empty{};
+        move_the_storage(empty, value);
+        value = std::move(empty);
+    }
+}
+
 template <class Container, class E>
 constexpr void give_the_allocator_to_the_element(const Container &container, E &element)
 {
