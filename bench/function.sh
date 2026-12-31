@@ -46,7 +46,7 @@ mkdir -p "$run/src/a" "$run/src/b" "$run/out"
 trap 'rm -rf "${run:?}"' EXIT
 for v in a b; do
 	c=commit_$v
-	git -C "$repo" archive "${!c}" include | tar -x -C "$run/src/$v"
+	git -C "$repo" archive "${!c}" include src | tar -x -C "$run/src/$v"
 	git -C "$repo" rev-parse --verify "${!c}^{commit}" > "$run/src/$v/id"
 done
 cp "$repo/$source_file" "$run/bench.cpp"
