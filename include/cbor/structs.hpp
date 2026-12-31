@@ -70,8 +70,9 @@ namespace structs
 /// a `std::chrono::year_month_day` is tag 100 with the days since 1970-01-01, or tag 1004 with a text such as
 /// "2026-12-17". A `std::chrono::sys_time` of milliseconds, microseconds or nanoseconds is the extended time
 /// of RFC 9581 (tag 1001), or tag 1 with a number: a floating-point number gives the nearest time of the
-/// type, and it is `errc::result_out_of_range` where it names a finer fraction than the type holds. At the
-/// times of today a `double` does not hold single nanoseconds. Each `std::chrono::sys_time` of these also
+/// type, and it is `errc::result_out_of_range` where it names a finer fraction than the type holds. A number
+/// one place beside the nearest one, as `milliseconds * 0.001` gives it, still names the time. At the times
+/// of today a `double` does not hold single nanoseconds. Each `std::chrono::sys_time` of these also
 /// takes tag 0 with a text such as "2026-12-17T05:00:00.5Z", exact and with no floating-point number between;
 /// for a text of another form the error is `errc::invalid_argument`. In a `std::variant` each time and date
 /// takes only the tag that `encode` writes. A

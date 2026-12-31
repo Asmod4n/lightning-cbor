@@ -770,6 +770,10 @@ void each_tag_of_a_time_is_read()
     is_read_as<sys_time<microseconds>>("DT'2026-12-17T05:00:00.123456Z'", at_five + 123456us);
     is_read_as<sys_time<milliseconds>>("DT'1969-12-31T23:59:59.9Z'", sys_seconds{} - 100ms);
     is_read_as<sys_time<milliseconds>>("1(float'3dcccccd')", sys_seconds{} + 100ms);
+    // A peer that multiplies its milliseconds by 0.001 gives the number beside the nearest one. A number that
+    // is further away names another time.
+    is_read_as<sys_time<milliseconds>>("1(float'41dac8db14008313')", at_five + 8ms);
+    is_not_read<sys_time<milliseconds>>("1(float'41dac8db14008315')", errc::result_out_of_range, 1);
     // The number of half precision that is nearest to 10 microseconds is a subnormal one.
     is_read_as<sys_time<microseconds>>("1(float'00a8')", sys_seconds{} + 10us);
     // Many times with the shortest tag take few bytes, and the count of a list or a map must allow that.

@@ -311,6 +311,7 @@ template <duration_of_rfc9581 D>
 constexpr bool the_float_gives_the_nearest_duration(const head &found, D &value) noexcept
 {
     constexpr double half = 0.5;
+    constexpr double halves_of_a_float_beside_the_nearest_one = 3;
     constexpr auto units_of_a_second = static_cast<double>(units_of_a_second_of<D>);
     const auto number = std::bit_cast<double>(bits_of_double_precision(found));
     std::int64_t seconds = 0;
@@ -326,7 +327,8 @@ constexpr bool the_float_gives_the_nearest_duration(const head &found, D &value)
     const auto units = static_cast<std::int64_t>(fraction * units_of_a_second + half);
     const double rounded_by = static_cast<double>(units) / units_of_a_second - fraction;
     const double what_the_float_cannot_tell =
-        half_a_unit_in_the_last_place(found) + std::numeric_limits<double>::epsilon();
+        halves_of_a_float_beside_the_nearest_one * half_a_unit_in_the_last_place(found) +
+        std::numeric_limits<double>::epsilon();
     if (rounded_by > what_the_float_cannot_tell || -rounded_by > what_the_float_cannot_tell) [[unlikely]]
         return false;
     const bool is_the_next_second = units > greatest_fraction_of_a_second_of<D>;
