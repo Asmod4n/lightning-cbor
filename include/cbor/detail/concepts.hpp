@@ -57,6 +57,11 @@ template <class T> inline constexpr bool is_a_big_integer_of_a_library = false;
 template <class T>
 concept big_integer_of_a_library = is_a_big_integer_of_a_library<T>;
 
+template <class T> inline constexpr std::array<std::uint64_t, 0> tags_of_its_own{};
+
+template <class T>
+concept type_with_tags_of_its_own = !tags_of_its_own<T>.empty();
+
 template <class T>
 concept unsigned_integer = std::unsigned_integral<T> && !integer_of_128_bits<T> && !std::same_as<T, bool> &&
                            !std::same_as<T, char> && !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> &&
@@ -356,10 +361,11 @@ concept enumeration_or_aggregate =
                        !requires { std::tuple_size<T>::value; } && !is_a_tagged_item<T> && !undefined<T>);
 
 template <class T>
-concept structure = std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) &&
-                    !std::ranges::range<T> && !is_a_tagged_item<T> && !undefined<T>
+concept structure =
+    std::is_class_v<T> && (has_a_description<T> || std::is_aggregate_v<T>) && !std::ranges::range<T> &&
+    !is_a_tagged_item<T> && !undefined<T> && !type_with_tags_of_its_own<T>
 #if defined(__SIZEOF_INT128__)
-                    && !std::same_as<T, bignum_content>
+    && !std::same_as<T, bignum_content>
 #endif
     ;
 
@@ -404,7 +410,8 @@ concept stands_for_a_data_item =
     optional_item<T> || is_a_tagged_data_item<T> || is_a_variant_of_data_items<T> || enumeration<T> ||
     tagged_standard_type<T> || extended_time_or_duration<T> || typed_array_that_is_read<T> ||
     integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T> || span_that_is_written<T> ||
-    is_the_data_item<T> || (time_without_its_header<T> && refuses_a_time_without_its_header<T>());
+    is_the_data_item<T> || type_with_tags_of_its_own<T> ||
+    (time_without_its_header<T> && refuses_a_time_without_its_header<T>());
 
 template <class T> struct is_a_data_item : std::bool_constant<stands_for_a_data_item<T>> {};
 

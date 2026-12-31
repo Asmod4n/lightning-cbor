@@ -96,6 +96,17 @@ class characters_to_read
             return std::nullopt;
         return number;
     }
+    constexpr std::optional<unsigned> take_the_number_of(std::size_t count_of_digits) noexcept
+    {
+        unsigned number = 0;
+        if (rest.size() < count_of_digits) [[unlikely]]
+            return std::nullopt;
+        const std::string_view digits = take(count_of_digits);
+        if (!std::ranges::all_of(digits, is_a_decimal_digit) ||
+            number_of_the_digits(digits, number, base_ten) != std::errc{}) [[unlikely]]
+            return std::nullopt;
+        return number;
+    }
 
     constexpr std::optional<char32_t> take_the_number_of_an_escape(form_of_an_escape form) noexcept
     {
@@ -174,6 +185,15 @@ class characters_to_read
 
     std::string_view rest;
 };
+
+constexpr bool is_at_a_word(const characters_to_read &text) noexcept
+{
+    if (text.is_at_the_end())
+        return false;
+    const char next = text.remaining().front();
+    return is_a_decimal_digit(next) || (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') ||
+           next == '_';
+}
 
 } // namespace cbor::detail
 

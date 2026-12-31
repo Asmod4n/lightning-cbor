@@ -58,8 +58,14 @@ template <class T> consteval std::size_t least_size_on_the_wire() noexcept
                rfc8949::size_of_initial_byte;
     } else if constexpr (enumeration_that_names_a_tag<T>) {
         return least_size_of_the_tag(tag_of_the_enumeration<T>()) + rfc8949::size_of_initial_byte;
-    } else if constexpr (extended_time_or_duration<T>) {
+    } else if constexpr (is_an_extended_time<T>) {
+        return head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time).size +
+               rfc8949::size_of_initial_byte;
+    } else if constexpr (duration_of_rfc9581<T>) {
         return head_in_shortest_form(major_type::tag, tag_of_the_extended_type<T>).size +
+               rfc8949::size_of_initial_byte;
+    } else if constexpr (type_with_tags_of_its_own<T>) {
+        return head_in_shortest_form(major_type::tag, std::ranges::min(tags_of_its_own<T>)).size +
                rfc8949::size_of_initial_byte;
     } else if constexpr (byte_string_of_fixed_size<T>) {
         return head_in_shortest_form(major_type::byte_string, std::tuple_size_v<T>).size +

@@ -6,6 +6,7 @@
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
+#include <cbor/ip.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -734,6 +735,128 @@ void an_address_is_read_and_written()
         is_written_as(text, text);
 }
 
+// A peer chooses between the tags 0, 1 and 1001 for a time and between 100 and 1004 for a date, so a program
+// reads each of them into the same type. The message comes from the notation, because encode writes one form.
+template <class T> void is_read_as(std::string_view notation, const T &expected)
+{
+    bytes message;
+    T value{};
+    const auto parsed = cbor::parse_edn(message, notation);
+    const auto read = cbor::structs::decode(message, value);
+    check(parsed && read && read.offset == message.size() && value == expected, notation);
+}
+template <class T> void is_not_read(std::string_view notation, errc code, std::size_t place)
+{
+    bytes message;
+    T value{};
+    const auto parsed = cbor::parse_edn(message, notation);
+    const auto read = cbor::structs::decode(message, value);
+    check(parsed && read.ec == code && read.offset == place && value == T{}, notation);
+}
+void each_tag_of_a_time_is_read()
+{
+    using namespace std::chrono_literals;
+    using namespace std::chrono;
+    const sys_seconds at_five = sys_days{2026y / December / 17} + 5h;
+    is_read_as("0(\"2026-12-17T05:00:00Z\")", at_five);
+    is_read_as("0(\"2026-12-17T06:00:00.000+01:00\")", at_five);
+    is_read_as<sys_time<nanoseconds>>("0(\"2026-12-17T05:00:00.123456789Z\")", at_five + 123456789ns);
+    is_read_as<sys_time<milliseconds>>("0(\"2026-12-17T05:00:00.5Z\")", at_five + 500ms);
+    is_read_as<sys_time<nanoseconds>>("DT'2026-12-17T05:00:00Z'", at_five);
+    is_read_as<sys_time<nanoseconds>>("DT'2026-12-17T05:00:00.5Z'", at_five + 500ms);
+    // A number of double precision gives back the milliseconds and the microseconds that a peer put into it.
+    is_read_as<sys_time<milliseconds>>("DT'2026-12-17T05:00:00.123Z'", at_five + 123ms);
+    is_read_as<sys_time<milliseconds>>("DT'2026-12-17T05:00:00.999Z'", at_five + 999ms);
+    is_read_as<sys_time<microseconds>>("DT'2026-12-17T05:00:00.123456Z'", at_five + 123456us);
+    is_read_as<sys_time<milliseconds>>("DT'1969-12-31T23:59:59.9Z'", sys_seconds{} - 100ms);
+    is_read_as<sys_time<milliseconds>>("1(float'3dcccccd')", sys_seconds{} + 100ms);
+    // The number of half precision that is nearest to 10 microseconds is a subnormal one.
+    is_read_as<sys_time<microseconds>>("1(float'00a8')", sys_seconds{} + 10us);
+    // Many times with the shortest tag take few bytes, and the count of a list or a map must allow that.
+    using times = std::vector<sys_time<milliseconds>>;
+    is_read_as("[1(5), 1(6), 1(7)]", times{sys_seconds{5s}, sys_seconds{6s}, sys_seconds{7s}});
+    is_read_as("{1: 1(5)}", std::map<int, sys_time<nanoseconds>>{{1, sys_seconds{5s}}});
+    is_read_as<sys_time<nanoseconds>>("1001({1: 5, -9: 3})", sys_seconds{5s} + 3ns);
+    is_read_as<year_month_day>("1004(\"2026-12-17\")", 2026y / December / 17);
+    is_read_as<year_month_day>("100(20804)", 2026y / December / 17);
+    is_not_read<sys_time<milliseconds>>("DT'2026-12-17T05:00:00.1234Z'", errc::result_out_of_range, 1);
+    is_not_read<sys_seconds>("DT'2026-12-17T05:00:00.5Z'", errc::result_out_of_range, 1);
+    is_not_read<sys_seconds>("0(\"2026-12-17T05:00:00.5Z\")", errc::result_out_of_range, 1);
+    is_not_read<sys_time<milliseconds>>("0(\"2026-12-17T05:00:00.0001Z\")", errc::result_out_of_range, 1);
+    for (const std::string_view text :
+         {"1(1.0e300)", "1(-1.0e300)", "1(NaN)", "1(Infinity)", "1(18446744073709551615)",
+          "1(9223372036854775807)", "DT'9999-12-31T23:59:59Z'", "0(\"9999-12-31T23:59:59Z\")"})
+        is_not_read<sys_time<nanoseconds>>(text, errc::result_out_of_range, 1);
+    // RFC 4287, section 3.3, asks for the uppercase letters, and nothing else stands in the text.
+    for (const std::string_view text :
+         {"0(\"2026-12-17t05:00:00Z\")", "0(\"2026-12-17T05:00:00z\")", "0(\"2026-12-17T05:00:00\")",
+          "0(\"2026-12-17 05:00:00Z\")", "0(\"2026-12-17T05:00:00Z \")", "0(\"\")"}) {
+        is_not_read<sys_seconds>(text, errc::invalid_argument, 1);
+        is_not_read<sys_time<nanoseconds>>(text, errc::invalid_argument, 1);
+    }
+    is_not_read<year_month_day>("1004(\"2026-02-29\")", errc::invalid_argument, 3);
+    is_not_read<year_month_day>("1004(\"2026-12-17T05:00:00Z\")", errc::invalid_argument, 3);
+    is_not_read<year_month_day>("1004(20804)", errc::incorrect_type, 3);
+    is_not_read<sys_seconds>("0(5)", errc::incorrect_type, 1);
+    is_not_read<sys_time<nanoseconds>>("1(\"5\")", errc::incorrect_type, 1);
+    is_not_read<sys_time<nanoseconds>>("1002({1: 5})", errc::incorrect_type, 0);
+}
+
+// The three forms of RFC 9581, section 5, and exactly two of the three elements.
+void a_period_is_read()
+{
+    using namespace std::chrono_literals;
+    const std::chrono::sys_time<std::chrono::nanoseconds> start{5s};
+    is_read_as("1003([{1: 5}, {1: 9, -3: 500}])", cbor::period{start, start + 4500ms});
+    is_read_as("1003([{1: 5}, null, {1: 4}])", cbor::period{start, start + 4s});
+    is_read_as("1003([null, {1: 9}, {1: 4}])", cbor::period{start, start + 4s});
+    for (const std::string_view text :
+         {"1003([{1: 5}])", "1003([{1: 5}, {1: 9}, {1: 4}])", "1003([null, null, {1: 4}])", "1003({1: 5})"})
+        is_not_read<cbor::period>(text, errc::incorrect_type, 3);
+    is_not_read<cbor::period>("1003([{1: 5}, null])", errc::incorrect_type, 7);
+    is_not_read<cbor::period>("1003([{1: 5}, null, null])", errc::incorrect_type, 8);
+    is_not_read<cbor::period>("1003([{1: 9000000000}, null, {1: 9000000000}])", errc::result_out_of_range, 3);
+    is_not_read<cbor::period>("1001({1: 5})", errc::incorrect_type, 0);
+}
+
+template <class T> T value_of(std::string_view text)
+{
+    T value{};
+    const auto r = cbor::from_chars(text, value);
+    check(r && r.offset == text.size(), text);
+    return value;
+}
+void an_address_of_a_peer_is_read()
+{
+    using cbor::ip_address;
+    using cbor::ip_network;
+    is_read_as("IP'192.0.2.42'", value_of<ip_address>("192.0.2.42"));
+    is_read_as("IP'2001:db8::42'", value_of<ip_address>("2001:db8::42"));
+    is_read_as("IP'192.0.2.0/24'", value_of<ip_network>("192.0.2.0/24"));
+    is_read_as("IP'2001:db8:1230::/44'", value_of<ip_network>("2001:db8:1230::/44"));
+    is_read_as("IP'::/128'", value_of<ip_network>("::/128"));
+    // RFC 9164, section 3.1.2: where a network is expected, all bits of an address count.
+    is_read_as("IP'192.0.2.42'", value_of<ip_network>("192.0.2.42/32"));
+    // RFC 9164, section 4.3: the decoder checks the bits behind the prefix and the zeros at the end.
+    is_not_read<ip_network>("52([20, h'616263'])", errc::result_out_of_range, 4);
+    is_not_read<ip_network>("52([24, h'c0000200'])", errc::result_out_of_range, 5);
+    is_not_read<ip_network>("52([33, h'c0'])", errc::result_out_of_range, 3);
+    is_not_read<ip_network>("52([32, h'c000020101'])", errc::result_out_of_range, 5);
+    is_not_read<ip_network>("52([h'c0000201', 24])", errc::incorrect_type, 3);
+    is_not_read<ip_address>("52([24, h'c00002'])", errc::incorrect_type, 2);
+    is_not_read<ip_address>("52(h'c00002')", errc::result_out_of_range, 2);
+    is_not_read<ip_address>("54(h'c0000201')", errc::result_out_of_range, 2);
+    is_not_read<ip_address>("52(\"192.0.2.1\")", errc::incorrect_type, 2);
+    is_not_read<ip_address>("h'c0000201'", errc::incorrect_type, 0);
+    // An address is a key of a map, and its tag selects it in a std::variant.
+    using any_of_them = std::variant<ip_address, cbor::period, std::string>;
+    is_read_as(
+        "{IP'192.0.2.7': [1003([{1: 5}, {1: 9}]), \"a\", IP'::1']}",
+        std::map<ip_address, std::vector<any_of_them>>{
+            {value_of<ip_address>("192.0.2.7"),
+             {value_of<cbor::period>("1970-01-01T00:00:05Z/PT4S"), "a", value_of<ip_address>("::1")}}});
+}
+
 // The structure of a text is refused, and the place is the place of the fault.
 void a_text_that_is_no_notation_is_an_error()
 {
@@ -878,7 +1001,7 @@ void a_map_with_keys_of_any_kind_is_read()
 // A person reads the name of the error and what it means, not its number.
 void each_error_has_a_name_and_a_meaning()
 {
-    constexpr std::array<std::pair<errc, std::string_view>, 14> names{{
+    constexpr std::array<std::pair<errc, std::string_view>, 15> names{{
         {errc::not_well_formed, "not_well_formed"},
         {errc::unexpected_end, "unexpected_end"},
         {errc::incorrect_type, "incorrect_type"},
@@ -893,6 +1016,7 @@ void each_error_has_a_name_and_a_meaning()
         {errc::shared_value_not_supported, "shared_value_not_supported"},
         {errc::not_valid_path, "not_valid_path"},
         {errc::not_valid_edn, "not_valid_edn"},
+        {errc::invalid_argument, "invalid_argument"},
     }};
     for (const auto &[code, name] : names) {
         const std::error_code error = code;
@@ -1096,6 +1220,9 @@ int main()
     a_byte_string_that_is_a_text_is_written_as_one();
     a_time_is_read_and_written();
     an_address_is_read_and_written();
+    each_tag_of_a_time_is_read();
+    a_period_is_read();
+    an_address_of_a_peer_is_read();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();
     each_error_has_a_name_and_a_meaning();

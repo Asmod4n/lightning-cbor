@@ -35,6 +35,10 @@ enum class errc : std::uint8_t {
     not_valid_path,
     /// The text that `parse_edn` reads is no diagnostic notation. The offset is a place in the text.
     not_valid_edn,
+    /// The text that `from_chars` reads does not start with such a value, as `std::errc::invalid_argument`
+    /// says it for `std::from_chars`. The offset is zero. Or the text of a time or a date in a message has
+    /// another form than its tag asks for.
+    invalid_argument,
 };
 
 namespace detail
@@ -73,6 +77,8 @@ constexpr std::string_view name_and_meaning_of(errc code) noexcept
         return "not_valid_path: the text is no path that at_path reads";
     case errc::not_valid_edn:
         return "not_valid_edn: the text is neither diagnostic notation nor JSON";
+    case errc::invalid_argument:
+        return "invalid_argument: the text does not start with a value of the type";
     }
     return "unknown error";
 }

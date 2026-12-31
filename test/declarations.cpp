@@ -10,6 +10,7 @@
 // This file includes the times after the other headers and test.cpp includes them first, so both orders are
 // compiled.
 #include <cbor/chrono.hpp>
+#include <cbor/ip.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -461,6 +463,148 @@ static_assert(a_time_comes_back(std::chrono::year_month_day{std::chrono::year{20
 static_assert(a_time_comes_back(std::chrono::milliseconds{1500}));
 static_assert(a_time_comes_back(std::chrono::sys_time<std::chrono::nanoseconds>{
     std::chrono::nanoseconds{1}}));
+
+// A filter takes values out of a line of text and sees where each one ends. A text that only looks like a
+// value is an error, or a filter passes a line that does not fit.
+template <class T> constexpr T read_from(std::string_view text, std::size_t count)
+{
+    T value{};
+    const auto r = cbor::from_chars(text, value);
+    if (!r || r.offset != count)
+        std::unreachable();
+    return value;
+}
+template <class T> constexpr bool is_refused(std::string_view text, errc code = errc::invalid_argument)
+{
+    T value{};
+    const auto r = cbor::from_chars(text, value);
+    return !r && r.offset == 0 && r.ec == code && value == T{};
+}
+template <class T> constexpr bool each_is_refused(std::initializer_list<std::string_view> texts)
+{
+    return std::ranges::all_of(texts, [](std::string_view text) { return is_refused<T>(text); });
+}
+template <class... Octets> constexpr cbor::ip_address address(Octets... octets)
+{
+    return cbor::ip_address{std::array{static_cast<std::byte>(octets)...}};
+}
+static_assert(read_from<cbor::ip_address>("192.0.2.7:80", 9) == address(192, 0, 2, 7));
+static_assert(read_from<cbor::ip_address>("192.0.2.7.", 9) == address(192, 0, 2, 7));
+static_assert(read_from<cbor::ip_address>("192.0.2.0/24", 9) == address(192, 0, 2, 0));
+static_assert(read_from<cbor::ip_address>("fe80::1%eth0", 7) ==
+              address(0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1));
+static_assert(read_from<cbor::ip_address>("fe80::1: up", 7) == read_from<cbor::ip_address>("FE80:0::1", 9));
+static_assert(read_from<cbor::ip_address>("2001:db8::1]:443", 11) ==
+              read_from<cbor::ip_address>("2001:db8:0:0:0:0:0:1", 20));
+static_assert(read_from<cbor::ip_address>("::ffff:192.0.2.1.", 16).is_v6());
+static_assert(each_is_refused<cbor::ip_address>({"", "192.0.2", "192.0.2.256", "192.0.2.07", "1.2.3.4.5",
+                                                 "192.0.2.7a", "192.0.2.7_", " 192.0.2.7",
+                                                 "[2001:db8::1]:443", "1:2:3", "05:00:00",
+                                                 "1:2:3:4:5:6:7:8:9", "1::2::3", "::12345", "::error",
+                                                 "::1.2.3.4.5", "1:2:3:4:5:6:7::8:9"}));
+static_assert(address(9, 0, 0, 0) < address(10, 0, 0, 0) &&
+              address(255, 255, 255, 255) < read_from<cbor::ip_address>("::", 2));
+
+constexpr auto a_network = read_from<cbor::ip_network>("192.0.2.0/24 ", 12);
+static_assert(a_network == cbor::ip_network{address(192, 0, 2, 0), 24});
+static_assert(a_network.contains(address(192, 0, 2, 0)) && a_network.contains(address(192, 0, 2, 255)) &&
+              !a_network.contains(address(192, 0, 1, 255)) && !a_network.contains(address(192, 0, 3, 0)) &&
+              !a_network.contains(read_from<cbor::ip_address>("::ffff:192.0.2.1", 16)));
+constexpr auto a_network_with_a_prefix_inside_of_an_octet =
+    read_from<cbor::ip_network>("2001:db8:1230::/44", 18);
+static_assert(
+    a_network_with_a_prefix_inside_of_an_octet.contains(read_from<cbor::ip_address>("2001:db8:123f::1",
+                                                                                    16)) &&
+    !a_network_with_a_prefix_inside_of_an_octet.contains(read_from<cbor::ip_address>("2001:db8:1240::1",
+                                                                                     16)));
+static_assert(read_from<cbor::ip_network>("0.0.0.0/0", 9).contains(address(1, 2, 3, 4)));
+// An address alone is the network of this one address. A network that nothing filled lets nothing through but
+// 0.0.0.0, so an error that a program forgets does not open a filter.
+static_assert(read_from<cbor::ip_network>("192.0.2.7/index", 9) == cbor::ip_network{address(192, 0, 2, 7)});
+static_assert(!cbor::ip_network{address(192, 0, 2, 7)}.contains(address(192, 0, 2, 6)));
+static_assert(!cbor::ip_network{}.contains(address(192, 0, 2, 7)));
+static_assert(each_is_refused<cbor::ip_network>({"192.0.2.7/24", "192.0.2.0/33", "192.0.2.0/024",
+                                                 "192.0.2.0/24a", "192.0.2.0/24.5", "::/129", "::/1000",
+                                                 "2001:db8::/28"}));
+template <std::uint8_t Length>
+concept is_a_network =
+    requires { typename std::bool_constant<cbor::ip_network{address(192, 0, 2, 0), Length}.contains({})>; };
+static_assert(is_a_network<23> && is_a_network<32> && !is_a_network<22> && !is_a_network<33>);
+
+using std::chrono::nanoseconds;
+constexpr nanoseconds of_the_day(const cbor::date_time &time)
+{
+    return time.local - std::chrono::floor<std::chrono::days>(time.local);
+}
+using namespace std::chrono_literals;
+constexpr auto a_time = read_from<cbor::date_time>("2026-12-17T05:00:00.123456789+01:00 GET", 35);
+static_assert(of_the_day(a_time) == 5h + 123456789ns && a_time.offset == 60min);
+static_assert(a_time.get_sys_time() ==
+              read_from<cbor::date_time>("2026-12-17T04:00:00.123456789Z", 30).get_sys_time());
+// What logs write: a blank, a comma, no seconds, a short offset, and no offset, which gives no time in UTC.
+static_assert(read_from<cbor::date_time>("2026-12-17 05:00:00,123456789+0100", 34) == a_time);
+static_assert(read_from<cbor::date_time>("2026-12-17 05:00:00.123456789+01", 32) == a_time);
+static_assert(read_from<cbor::date_time>("2026-12-17 05:00, up", 16) ==
+              read_from<cbor::date_time>("2026-12-17T05:00:00. The", 19));
+static_assert(!read_from<cbor::date_time>("2026-12-17T05:00:00", 19).get_sys_time());
+static_assert(!read_from<cbor::date_time>("2026-12-17T05:00:00 +01:00", 19).offset);
+static_assert(read_from<cbor::date_time>("1990-12-31T15:59:60-08:00", 25).get_sys_time() ==
+              read_from<cbor::date_time>("1991-01-01T00:00:00Z", 20).get_sys_time());
+static_assert(read_from<cbor::date_time>("2026-12-17T05:00:00.1234567890Z", 31).local ==
+              read_from<cbor::date_time>("2026-12-17T05:00:00.123456789", 29).local);
+static_assert(is_refused<cbor::date_time>("2026-12-17T05:00:00.1234567891Z", errc::result_out_of_range));
+static_assert(is_refused<cbor::date_time>("9999-12-31T23:59:59Z", errc::result_out_of_range));
+static_assert(each_is_refused<cbor::date_time>(
+    {"", "2026-12-17", "2026-02-29T05:00:00", "2026-12-17T24:00:00", "2026-12-17T05:60:00", "2026-12-17T05",
+     "2026-12-17T05:00:0", "2026-12-17T05:00:61", "2026-12-17T05:00:60Z", "2026-12-17T05:00:00Zulu",
+     "2026-12-17T05:00:00+24:00", "2026-12-17T05:00:00+1", "2026-12-17T05:00:001", "2026-12-17  05:00:00",
+     " 2026-12-17T05:00:00", "26-12-17T05:00:00", "2026-12-17T05:00.5Z", "2026-12-17 05:00,5"}));
+// A colon behind a time belongs to the line, also behind an offset with no minutes.
+static_assert(read_from<cbor::date_time>("2026-12-17T05:00:00.123456789+01: up", 32) == a_time);
+// With no offset nothing says whether a second leaps, so the second 60 is taken.
+static_assert(read_from<cbor::date_time>("1990-12-31T15:59:60", 19) ==
+              read_from<cbor::date_time>("1990-12-31T16:00:00", 19));
+// An offset of a program is not checked by a read, and the time at the end of the range has no place for it.
+static_assert(!cbor::date_time{{}, 24h}.get_sys_time() && !cbor::date_time{{}, -24h}.get_sys_time());
+static_assert(!cbor::date_time{std::chrono::local_time<nanoseconds>::max(), -1min}.get_sys_time() &&
+              !cbor::date_time{std::chrono::local_time<nanoseconds>::min(), 1min}.get_sys_time());
+
+// All lines of a day between two times.
+constexpr auto a_quarter = read_from<cbor::local_period>("2026-12-17T05:00/2026-12-17T05:15", 33);
+constexpr bool is_in_the_quarter(std::string_view line)
+{
+    return a_quarter.contains(read_from<cbor::date_time>(line, line.size()).local);
+}
+static_assert(is_in_the_quarter("2026-12-17 05:00:00") && is_in_the_quarter("2026-12-17 05:14:59.999999999"));
+static_assert(!is_in_the_quarter("2026-12-17 05:15:00") && !is_in_the_quarter("2026-12-18 05:10:00"));
+static_assert(!is_in_the_quarter("2026-12-17 04:59:59.999999999"));
+constexpr auto a_period = read_from<cbor::period>("2026-12-17T05:00:00Z/2026-12-17T06:15:00+01:00 ", 46);
+static_assert(a_period.end - a_period.start == 15min);
+static_assert(read_from<cbor::period>("2026-12-17T05:00:00Z/PT15M", 26) == a_period &&
+              read_from<cbor::period>("PT15M/2026-12-17T05:15:00Z", 26) == a_period);
+static_assert(read_from<cbor::local_period>("2026-12-17T00:00/P1W2DT3H4M5S", 29).end -
+                  read_from<cbor::local_period>("2026-12-17T00:00/P0D", 20).start ==
+              std::chrono::days{9} + 3h + 4min + 5s);
+static_assert(!cbor::period{}.contains({}));
+static_assert(each_is_refused<cbor::period>(
+    {"", "2026-12-17T05:00:00Z", "2026-12-17T05:00:00Z/", "2026-12-17T05:00:00Z/P", "2026-12-17T05:00:00Z/PT",
+     "2026-12-17T05:00:00Z/P1DT", "2026-12-17T05:00:00Z/P1M", "2026-12-17T05:00:00Z/P1Y", "PT1H/PT1H",
+     "2026-12-17T05:00:00Z/PT1S1M", "2026-12-17T05:00:00/2026-12-17T05:15:00",
+     "2026-12-17T05:00:00Z/2026-12-17T04:00:00Z"}));
+static_assert(each_is_refused<cbor::local_period>({"2026-12-17T05:00:00Z/PT15M"}));
+static_assert(is_refused<cbor::period>("2261-12-17T05:00:00Z/P999D", errc::result_out_of_range) &&
+              is_refused<cbor::period>("2026-12-17T05:00:00Z/P4000000000W", errc::result_out_of_range) &&
+              is_refused<cbor::period>("1970-01-01T00:00Z/PT99999999999999999999S",
+                                       errc::result_out_of_range));
+static_assert(read_from<cbor::period>("1970-01-01T00:00Z/PT5000000000S", 31).end.time_since_epoch() ==
+              std::chrono::seconds{5'000'000'000});
+
+// Each of them stands in a message like any other type.
+static_assert(a_time_comes_back(address(192, 0, 2, 7)) &&
+              a_time_comes_back(read_from<cbor::ip_address>("::1", 3)));
+static_assert(a_time_comes_back(a_network) && a_time_comes_back(cbor::ip_network{}) &&
+              a_time_comes_back(a_period));
+static_assert(a_time_comes_back(read_from<cbor::ip_network>("::/0", 4)));
 
 // The tags 28 and 29 of shared values have an error of their own. The head of tag 27 with one or two added to
 // its last byte is their head.

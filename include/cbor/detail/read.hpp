@@ -117,6 +117,12 @@ constexpr cursor<B> read(cursor<B> at, cbor::data_item<To> &value CBOR_CAPTURED_
     return next;
 }
 
+template <byte B, type_with_tags_of_its_own T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+{
+    no_report report;
+    return read_or_report(std::move(at), value, std::span<const B>{}, report);
+}
+
 template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
 {
     head found{};

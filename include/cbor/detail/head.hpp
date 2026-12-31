@@ -119,6 +119,10 @@ constexpr bool takes(const head &) noexcept
 {
     return true;
 }
+template <type_with_tags_of_its_own T> constexpr bool takes(const head &found) noexcept
+{
+    return found.major == major_type::tag && std::ranges::contains(tags_of_its_own<T>, found.argument);
+}
 constexpr bool is_an_integer(const head &found) noexcept
 {
     return found.major == major_type::unsigned_integer || found.major == major_type::negative_integer;

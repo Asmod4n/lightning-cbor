@@ -1,15 +1,16 @@
 // The message of cbor::parse_edn. The grammar is section 5 of the draft, and each function names its rules in
 // the order of the draft. https://datatracker.ietf.org/doc/html/draft-ietf-cbor-edn-literals-29#section-5
 #include "edn_common.hpp"
-#include "edn_ip.hpp"
 #include "edn_time.hpp"
 
 #include <cbor/detail/bignum.hpp>
 #include <cbor/detail/characters_to_read.hpp>
 #include <cbor/detail/floating_point.hpp>
 #include <cbor/detail/sink.hpp>
+#include <cbor/detail/time_text.hpp>
 #include <cbor/detail/utf8.hpp>
 #include <cbor/edn.hpp>
+#include <cbor/ip.hpp>
 #if defined(WITH_GMP)
 #include <cbor/gmp.hpp>
 #endif
@@ -92,17 +93,6 @@ class characters_of_the_notation : public characters_to_read
   public:
     using characters_to_read::characters_to_read;
 
-    std::optional<unsigned> take_the_number_of(std::size_t count_of_digits) noexcept
-    {
-        unsigned number = 0;
-        if (remaining().size() < count_of_digits) [[unlikely]]
-            return std::nullopt;
-        const std::string_view digits = take(count_of_digits);
-        if (!std::ranges::all_of(digits, is_a_decimal_digit) ||
-            number_of_the_digits(digits, number, base_ten) != std::errc{}) [[unlikely]]
-            return std::nullopt;
-        return number;
-    }
     constexpr std::string_view take_the_character_of_several_octets() noexcept
     {
         return take(first_character_of(std::span<const char>{remaining()}).count_of_octets);
@@ -162,82 +152,12 @@ struct epoch_based_time {
     std::string_view digits_of_the_fraction;
 };
 
-inline std::optional<std::chrono::seconds> take_the_time_of_day(characters_of_the_notation &text) noexcept
+inline std::optional<epoch_based_time> epoch_based_time_of(std::string_view text) noexcept
 {
-    constexpr std::size_t digits_of_a_field = 2;
-    constexpr unsigned hours_of_a_day = 24;
-    constexpr unsigned minutes_of_an_hour = 60;
-    const std::optional<unsigned> hour = text.take_the_number_of(digits_of_a_field);
-    if (!hour || *hour >= hours_of_a_day || !text.takes(':')) [[unlikely]]
+    const std::optional<date_time_in_a_text> found = date_time_of(text, date_time_of_rfc3339);
+    if (!found) [[unlikely]]
         return std::nullopt;
-    const std::optional<unsigned> minute = text.take_the_number_of(digits_of_a_field);
-    if (!minute || *minute >= minutes_of_an_hour) [[unlikely]]
-        return std::nullopt;
-    return std::chrono::hours{*hour} + std::chrono::minutes{*minute};
-}
-
-inline std::optional<std::chrono::sys_days> take_the_date(characters_of_the_notation &text) noexcept
-{
-    constexpr std::size_t digits_of_a_year = 4;
-    constexpr std::size_t digits_of_a_field = 2;
-    const std::optional<unsigned> year = text.take_the_number_of(digits_of_a_year);
-    if (!year || !text.takes('-')) [[unlikely]]
-        return std::nullopt;
-    const std::optional<unsigned> month = text.take_the_number_of(digits_of_a_field);
-    if (!month || !text.takes('-')) [[unlikely]]
-        return std::nullopt;
-    const std::optional<unsigned> day = text.take_the_number_of(digits_of_a_field);
-    if (!day) [[unlikely]]
-        return std::nullopt;
-    const std::chrono::year_month_day date{std::chrono::year{static_cast<int>(*year)},
-                                           std::chrono::month{*month}, std::chrono::day{*day}};
-    if (!date.ok()) [[unlikely]]
-        return std::nullopt;
-    return std::chrono::sys_days{date};
-}
-
-inline std::optional<std::chrono::seconds> take_the_offset(characters_of_the_notation &text) noexcept
-{
-    if (text.takes('Z') || text.takes('z'))
-        return std::chrono::seconds{0};
-    const bool is_west = text.takes('-');
-    if (!is_west && !text.takes('+')) [[unlikely]]
-        return std::nullopt;
-    const std::optional<std::chrono::seconds> offset = take_the_time_of_day(text);
-    return offset && is_west ? -*offset : offset;
-}
-
-constexpr bool is_the_start_of_a_month(std::chrono::sys_seconds instant) noexcept
-{
-    const auto day = std::chrono::floor<std::chrono::days>(instant);
-    return day == instant && std::chrono::year_month_day{day}.day() == std::chrono::day{1};
-}
-
-inline std::optional<epoch_based_time> epoch_based_time_of(std::string_view date_time) noexcept
-{
-    constexpr std::size_t digits_of_a_second = 2;
-    constexpr unsigned second_that_leaps = 60;
-    characters_of_the_notation text{date_time};
-    const std::optional<std::chrono::sys_days> date = take_the_date(text);
-    if (!date || !(text.takes('T') || text.takes('t'))) [[unlikely]]
-        return std::nullopt;
-    const std::optional<std::chrono::seconds> time = take_the_time_of_day(text);
-    if (!time || !text.takes(':')) [[unlikely]]
-        return std::nullopt;
-    const std::optional<unsigned> second = text.take_the_number_of(digits_of_a_second);
-    if (!second || *second > second_that_leaps) [[unlikely]]
-        return std::nullopt;
-    const bool has_a_fraction = text.takes('.');
-    const std::string_view fraction = has_a_fraction ? text.take_while(is_a_decimal_digit) : "";
-    if (has_a_fraction && fraction.empty()) [[unlikely]]
-        return std::nullopt;
-    const std::optional<std::chrono::seconds> offset = take_the_offset(text);
-    if (!offset || !text.is_at_the_end()) [[unlikely]]
-        return std::nullopt;
-    const std::chrono::sys_seconds instant = *date + *time + std::chrono::seconds{*second} - *offset;
-    if (*second == second_that_leaps && !is_the_start_of_a_month(instant)) [[unlikely]]
-        return std::nullopt;
-    return epoch_based_time{instant.time_since_epoch().count(), fraction};
+    return epoch_based_time{found->instant().time_since_epoch().count(), found->digits_of_the_fraction};
 }
 
 inline std::string decimal_number_of(const epoch_based_time &time)
@@ -249,97 +169,6 @@ inline std::string decimal_number_of(const epoch_based_time &time)
     const std::string digits{time.digits_of_the_fraction};
     return (time.seconds < 0 ? "-" : "") + std::to_string(magnitude) + '.' +
            (counts_back_from_the_next_second ? one_minus_the_fraction(digits) : digits);
-}
-
-struct ip_address {
-    std::array<std::byte, bytes_of_an_ipv6_address> octets{};
-    std::size_t size = 0;
-    std::optional<std::uint8_t> length_of_the_prefix;
-    constexpr std::span<const std::byte> used() const noexcept { return std::span{octets}.first(size); }
-};
-
-inline bool takes_the_ipv4_address(characters_of_the_notation &text, std::span<std::byte> octets) noexcept
-{
-    bool is_the_first = true;
-    for (std::byte &octet : octets) {
-        if (!is_the_first && !text.takes('.')) [[unlikely]]
-            return false;
-        is_the_first = false;
-        const auto number = text.take_the_number_without_leading_zeros<std::uint8_t>();
-        if (!number) [[unlikely]]
-            return false;
-        octet = std::byte{*number};
-    }
-    return true;
-}
-
-inline bool takes_the_ipv6_address(characters_of_the_notation &text,
-                                   std::span<std::byte, bytes_of_an_ipv6_address> octets) noexcept
-{
-    constexpr std::size_t greatest_count_of_digits = 4;
-    const auto is_at_a_group = [&text] {
-        return !text.is_at_the_end() && is_a_hexadecimal_digit(text.remaining().front());
-    };
-    std::span<std::byte> room = octets;
-    std::optional<std::size_t> place_of_the_zeros;
-    if (text.takes("::"))
-        place_of_the_zeros = 0;
-    while (is_at_a_group()) {
-        characters_of_the_notation behind_the_group = text;
-        const std::string_view digits = behind_the_group.take_while(is_a_hexadecimal_digit);
-        if (behind_the_group.is_at('.')) {
-            if (room.size() < bytes_of_an_ipv4_address ||
-                !takes_the_ipv4_address(text, room.first(bytes_of_an_ipv4_address))) [[unlikely]]
-                return false;
-            room = room.subspan(bytes_of_an_ipv4_address);
-            break;
-        }
-        std::uint16_t group = 0;
-        if (room.empty() || digits.size() > greatest_count_of_digits ||
-            number_of_the_digits(digits, group, base_sixteen) != std::errc{}) [[unlikely]]
-            return false;
-        room.front() = static_cast<std::byte>(group >> bits_of_an_octet);
-        room.subspan(1).front() = static_cast<std::byte>(group);
-        room = room.subspan(sizeof group);
-        text = behind_the_group;
-        if (text.takes("::")) {
-            if (place_of_the_zeros) [[unlikely]]
-                return false;
-            place_of_the_zeros = octets.size() - room.size();
-        } else if (!text.takes(':')) {
-            break;
-        } else if (!is_at_a_group()) [[unlikely]] {
-            return false;
-        }
-    }
-    if (!place_of_the_zeros)
-        return room.empty();
-    const std::span<std::byte> behind = std::span<std::byte>{octets}.subspan(*place_of_the_zeros);
-    std::ranges::rotate(behind, std::ranges::prev(behind.end(), std::ranges::ssize(room)));
-    return !room.empty();
-}
-
-inline std::optional<ip_address> ip_address_of(std::string_view characters) noexcept
-{
-    characters_of_the_notation text{characters};
-    ip_address address;
-    const bool is_ipv6 = characters.contains(':');
-    address.size = is_ipv6 ? bytes_of_an_ipv6_address : bytes_of_an_ipv4_address;
-    const bool is_an_address =
-        is_ipv6 ? takes_the_ipv6_address(text, address.octets)
-                : takes_the_ipv4_address(text, std::span{address.octets}.first(address.size));
-    if (!is_an_address) [[unlikely]]
-        return std::nullopt;
-    if (text.takes('/')) {
-        address.length_of_the_prefix = text.take_the_number_without_leading_zeros<std::uint8_t>();
-        if (!address.length_of_the_prefix ||
-            *address.length_of_the_prefix > address.size * bits_of_an_octet ||
-            !every_bit_behind_the_prefix_is_zero(address.used(), *address.length_of_the_prefix)) [[unlikely]]
-            return std::nullopt;
-    }
-    if (!text.is_at_the_end()) [[unlikely]]
-        return std::nullopt;
-    return address;
 }
 
 enum class container_of_the_text : std::uint8_t {
@@ -765,24 +594,21 @@ template <byte_of_a_message B> class reader_of_the_notation
     bool the_ip_address_becomes_bytes_at(std::size_t place, bool has_a_tag,
                                          std::string_view text_at_its_start)
     {
-        const std::optional<ip_address> address = ip_address_of(content_as_characters_behind(place));
-        if (!address) [[unlikely]]
+        const std::string_view content = content_as_characters_behind(place);
+        const bool has_a_prefix = content.contains('/');
+        ip_network network;
+        const decode_result found = from_chars(content, network);
+        if (!found || found.offset != content.size()) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
-        std::span<const std::byte> octets = address->used();
         message.resize(place);
         if (has_a_tag)
-            append(head_in_shortest_form(
-                major_type::tag, octets.size() == bytes_of_an_ipv4_address ? tag_of_ipv4 : tag_of_ipv6));
-        if (address->length_of_the_prefix) {
-            constexpr std::uint64_t length_and_octets = 2;
-            append(head_in_shortest_form(major_type::array, length_and_octets));
-            append(head_in_shortest_form(major_type::unsigned_integer, *address->length_of_the_prefix));
-            const auto zeros_at_the_end =
-                octets | std::views::reverse |
-                std::views::take_while([](std::byte b) { return b == std::byte{}; });
-            octets = octets.first(octets.size() -
-                                  static_cast<std::size_t>(std::ranges::distance(zeros_at_the_end)));
+            append(head_in_shortest_form(major_type::tag, tag_of_the_address(network.address())));
+        if (has_a_prefix) {
+            append(head_in_shortest_form(major_type::array, items_of_a_prefix));
+            append(head_in_shortest_form(major_type::unsigned_integer, network.prefix_length()));
         }
+        const std::span<const std::byte> octets =
+            has_a_prefix ? octets_of_the_prefix(network) : network.address().octets();
         append(head_in_shortest_form(major_type::byte_string, octets.size()));
         append(octets);
         return true;

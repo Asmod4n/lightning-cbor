@@ -138,6 +138,8 @@ constexpr void add_the_numbers_that_the_alternative_names(std::vector<std::uint6
 {
     if constexpr (is_selected_by_its_tag<T>) {
         numbers.push_back(tag_number_of_the_alternative<T>::value);
+    } else if constexpr (type_with_tags_of_its_own<T>) {
+        numbers.append_range(tags_of_its_own<T>);
     } else if constexpr (has_an_optional_tag<T>) {
         numbers.push_back(tag_number_of_the_alternative<T>::value);
         if constexpr (is_a_tagged_item<T>)

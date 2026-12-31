@@ -243,6 +243,10 @@ CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, std::span<
         report_of_the_error report;
         std::ignore = read_the_extended_type(start_at(encoded), value, encoded, report);
         return report.found;
+    } else if constexpr (type_with_tags_of_its_own<T>) {
+        report_of_the_error report;
+        std::ignore = read_or_report(start_at(encoded), value, encoded, report);
+        return report.found;
     } else if constexpr (is_a_variant<T>) {
         report_of_the_error report;
         std::ignore = read_the_alternative_that_the_head_selects(start_at(encoded), value, encoded, report);

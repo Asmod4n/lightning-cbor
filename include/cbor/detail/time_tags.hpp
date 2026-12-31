@@ -47,6 +47,12 @@ template <tagged_standard_type T>
 inline constexpr std::uint64_t tag_of_the_standard_type =
     epoch_based_time<T> ? tag_of_an_epoch_based_time : tag_of_the_days_since_the_epoch;
 
+inline constexpr std::uint64_t tag_of_a_date_time_in_a_text = 0;
+inline constexpr std::uint64_t tag_of_a_date_in_a_text = 1004;
+template <tagged_standard_type T>
+inline constexpr std::uint64_t tag_of_the_text_of =
+    epoch_based_time<T> ? tag_of_a_date_time_in_a_text : tag_of_a_date_in_a_text;
+
 template <class D>
 concept duration_of_rfc9581 = time_on_the_wire<D>::kind == kind_of_a_time::duration;
 

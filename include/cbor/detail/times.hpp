@@ -6,6 +6,7 @@
 #include "floating_point.hpp"
 #include "skip.hpp"
 #include "time_tags.hpp"
+#include "time_text.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -13,7 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -101,10 +105,15 @@ template <> struct time_on_the_wire<std::chrono::year_month_day> {
     static constexpr bool gives_a_date(content days) noexcept { return the_days_give_a_date(days); }
 };
 
-constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds) noexcept
+constexpr bool the_float_is_in_the_range_of_the_seconds(double wide) noexcept
 {
     constexpr double two_to_the_63 = -static_cast<double>(std::numeric_limits<std::int64_t>::min());
-    if (!(wide >= -two_to_the_63 && wide < two_to_the_63)) [[unlikely]]
+    return wide >= -two_to_the_63 && wide < two_to_the_63;
+}
+
+constexpr bool the_float_gives_whole_seconds(double wide, std::int64_t &seconds) noexcept
+{
+    if (!the_float_is_in_the_range_of_the_seconds(wide)) [[unlikely]]
         return false;
     seconds = static_cast<std::int64_t>(wide);
     return static_cast<double>(seconds) == wide;
@@ -141,6 +150,15 @@ constexpr D duration_of_seconds_and_fraction_in_range(seconds_and_fraction parts
     const D fraction{static_cast<typename D::rep>(parts.fraction)};
     return parts.seconds >= 0 ? D{std::chrono::seconds{parts.seconds}} + fraction
                               : D{std::chrono::seconds{parts.seconds + 1}} + (fraction - D{one_second});
+}
+
+template <duration_of_rfc9581 D>
+constexpr bool the_seconds_and_the_fraction_give_the_duration(seconds_and_fraction parts, D &value) noexcept
+{
+    if (parts < least_seconds_and_fraction_of<D> || parts > greatest_seconds_and_fraction_of<D>) [[unlikely]]
+        return false;
+    value = duration_of_seconds_and_fraction_in_range<D>(parts);
+    return true;
 }
 
 struct parts_of_an_extended_time {
@@ -271,11 +289,139 @@ constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &part
         [[unlikely]]
         return false;
     const std::int64_t seconds = parts.seconds + static_cast<std::int64_t>(carried_seconds);
-    const seconds_and_fraction found{seconds, static_cast<std::int64_t>(units)};
-    if (found < least_seconds_and_fraction_of<D> || found > greatest_seconds_and_fraction_of<D>) [[unlikely]]
+    return the_seconds_and_the_fraction_give_the_duration({seconds, static_cast<std::int64_t>(units)}, value);
+}
+
+constexpr double half_a_unit_in_the_last_place(const head &found) noexcept
+{
+    const binary_format format = found.information == rfc8949::information_of_half_precision     ? binary16
+                                 : found.information == rfc8949::information_of_single_precision ? binary32
+                                                                                                 : binary64;
+    const std::uint64_t least_exponent = binary64.bias() - format.bias() + 1;
+    const std::uint64_t exponent = std::max(
+        (bits_of_double_precision(found) >> binary64.bits_of_significand) & binary64.greatest_exponent(),
+        least_exponent);
+    const std::uint64_t below_the_exponent = std::uint64_t{format.bits_of_significand} + 1;
+    if (exponent <= below_the_exponent)
+        return 0;
+    return std::bit_cast<double>((exponent - below_the_exponent) << binary64.bits_of_significand);
+}
+
+template <duration_of_rfc9581 D>
+constexpr bool the_float_gives_the_nearest_duration(const head &found, D &value) noexcept
+{
+    constexpr double half = 0.5;
+    constexpr auto units_of_a_second = static_cast<double>(units_of_a_second_of<D>);
+    const auto number = std::bit_cast<double>(bits_of_double_precision(found));
+    std::int64_t seconds = 0;
+    if (the_float_gives_whole_seconds(number, seconds))
+        return the_seconds_and_the_fraction_give_the_duration({seconds, 0}, value);
+    if (!the_float_is_in_the_range_of_the_seconds(number)) [[unlikely]]
         return false;
-    value = duration_of_seconds_and_fraction_in_range<D>(found);
-    return true;
+    double fraction = number - static_cast<double>(seconds);
+    if (fraction < 0) {
+        --seconds;
+        fraction += 1;
+    }
+    const auto units = static_cast<std::int64_t>(fraction * units_of_a_second + half);
+    const double rounded_by = static_cast<double>(units) / units_of_a_second - fraction;
+    const double what_the_float_cannot_tell =
+        half_a_unit_in_the_last_place(found) + std::numeric_limits<double>::epsilon();
+    if (rounded_by > what_the_float_cannot_tell || -rounded_by > what_the_float_cannot_tell) [[unlikely]]
+        return false;
+    const bool is_the_next_second = units > greatest_fraction_of_a_second_of<D>;
+    return the_seconds_and_the_fraction_give_the_duration(
+        {seconds + (is_the_next_second ? 1 : 0), is_the_next_second ? 0 : units}, value);
+}
+
+template <byte B, class F> constexpr auto with_the_characters_of(std::span<const B> bytes, F function)
+{
+    if consteval {
+        std::string characters(bytes.size(), '\0');
+        copy_as(bytes, std::span<char>{characters});
+        return function(std::string_view{characters});
+    } else {
+        const std::span<const char> characters = view_as<char>(bytes);
+        return function(std::string_view{characters});
+    }
+}
+
+template <duration_of_rfc9581 D>
+constexpr errc the_text_gives_the_time(std::string_view text, std::chrono::sys_time<D> &value) noexcept
+{
+    const std::optional<date_time_in_a_text> found = date_time_of(text, date_time_of_rfc4287);
+    if (!found) [[unlikely]]
+        return errc::invalid_argument;
+    std::uint64_t units = 0;
+    D since{};
+    if (!the_digits_give_the_units(found->digits_of_the_fraction, units_of_a_second_of<D>, units) ||
+        !the_seconds_and_the_fraction_give_the_duration(
+            {found->instant().time_since_epoch().count(), static_cast<std::int64_t>(units)}, since))
+        [[unlikely]]
+        return errc::result_out_of_range;
+    value = std::chrono::sys_time<D>{since};
+    return errc{};
+}
+
+constexpr errc the_text_gives_the_time(std::string_view text, std::chrono::year_month_day &value) noexcept
+{
+    characters_to_read rest{text};
+    const std::optional<std::chrono::year_month_day> found = take_the_full_date(rest);
+    if (!found || !rest.is_at_the_end()) [[unlikely]]
+        return errc::invalid_argument;
+    value = *found;
+    return errc{};
+}
+
+template <byte B, class T, class Report>
+CBOR_COLD constexpr cursor<B> read_the_text_of_a_time(cursor<B> at, T &value, std::span<const B> encoded,
+                                                      Report &report) noexcept
+{
+    const std::size_t place_of_the_text = place_in(encoded, at);
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    if (found.major != major_type::text_string) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_text);
+        return {};
+    }
+    const front_and_rest<B> text = split_at_or_report_the_end(std::move(at), found.argument, encoded, report);
+    if (!text.rest()) [[unlikely]]
+        return {};
+    const errc error = with_the_characters_of(text.front(), [&value](std::string_view characters) {
+        return the_text_gives_the_time(characters, value);
+    });
+    if (error != errc{}) [[unlikely]] {
+        report(error, place_of_the_text);
+        return {};
+    }
+    return text.rest();
+}
+
+template <byte B, duration_of_rfc9581 D, class Report>
+CBOR_COLD constexpr cursor<B> read_the_seconds_since_the_epoch(cursor<B> at, std::chrono::sys_time<D> &value,
+                                                               std::span<const B> encoded,
+                                                               Report &report) noexcept
+{
+    const std::size_t place_of_the_number = place_in(encoded, at);
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
+    if (!at) [[unlikely]]
+        return {};
+    std::int64_t seconds = 0;
+    D since{};
+    const bool is_a_float = is_a_floating_point_number(found);
+    const bool is_read = is_a_float ? the_float_gives_the_nearest_duration(found, since)
+                                    : the_head_gives_the_signed_integer(found, seconds) &&
+                                          the_seconds_and_the_fraction_give_the_duration({seconds, 0}, since);
+    if (!is_read) [[unlikely]] {
+        report(is_a_float || takes<std::int64_t>(found) ? errc::result_out_of_range : errc::incorrect_type,
+               place_of_the_number);
+        return {};
+    }
+    value = std::chrono::sys_time<D>{since};
+    return at;
 }
 
 template <byte B, extended_time_or_duration T, class Report>
@@ -306,6 +452,12 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
     if (!at) [[unlikely]]
         return {};
     if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]] {
+        if constexpr (is_an_extended_time<T>) {
+            if (tag.major == major_type::tag && tag.argument == tag_of_an_epoch_based_time)
+                return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
+            if (tag.major == major_type::tag && tag.argument == tag_of_a_date_time_in_a_text)
+                return read_the_text_of_a_time(std::move(at), value, encoded, report);
+        }
         report(errc::incorrect_type, place_of_the_tag);
         return {};
     }
@@ -361,6 +513,10 @@ template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at,
         if (found.argument == tag_of_an_extended_time)
             return read_the_whole_seconds_of_an_extended_time(std::move(at), value);
     }
+    if (found.argument == tag_of_the_text_of<T>) {
+        no_report report;
+        return read_the_text_of_a_time(std::move(at), value, std::span<const B>{}, report);
+    }
     return {};
 }
 
@@ -391,9 +547,15 @@ CBOR_COLD constexpr decode_result find_the_error_of_a_standard_type(std::span<co
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
         return of_the_head;
+    head found{};
+    cursor<B> behind_the_tag = read_head(start_at(encoded), found);
+    if (found.major == major_type::tag && found.argument == tag_of_the_text_of<T>) {
+        T probe{};
+        report_of_the_error report;
+        std::ignore = read_the_text_of_a_time(std::move(behind_the_tag), probe, encoded, report);
+        return report.found;
+    }
     if constexpr (std::same_as<T, std::chrono::sys_seconds>) {
-        head found{};
-        cursor<B> behind_the_tag = read_head(start_at(encoded), found);
         if (found.major == major_type::tag && found.argument == tag_of_an_extended_time) {
             const std::size_t place_of_the_map = place_in(encoded, behind_the_tag);
             parts_of_an_extended_time parts{};
@@ -417,16 +579,9 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
     append(sink, std::int64_t{value.time_since_epoch().count()});
 }
 
-template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
+template <class S, duration_of_rfc9581 D> constexpr void append_the_map_of_an_extended_time(S &sink, D since)
 {
-    using D = typename duration_of_the_extended_type<T>::type;
-    D since{};
-    if constexpr (is_an_extended_time<T>)
-        since = value.time_since_epoch();
-    else
-        since = value;
     const seconds_and_fraction parts = seconds_and_fraction_of(since);
-    sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
     sink.put_head(head_as_two_words(major_type::map, count_of_pairs_of_rfc9581<D>));
     sink.put_head(head_as_two_words(major_type::unsigned_integer, key_of_the_base_time));
     append(sink, parts.seconds);
@@ -437,6 +592,15 @@ template <class S, extended_time_or_duration T> constexpr void append(S &sink, c
                                         std::clamp<std::uint64_t>(static_cast<std::uint64_t>(parts.fraction),
                                                                   0, units_of_a_second_of<D> - 1)));
     }
+}
+
+template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
+{
+    sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
+    if constexpr (is_an_extended_time<T>)
+        append_the_map_of_an_extended_time(sink, value.time_since_epoch());
+    else
+        append_the_map_of_an_extended_time(sink, value);
 }
 
 template <class S> constexpr void append(S &sink, const std::chrono::year_month_day &value)
