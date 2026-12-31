@@ -920,6 +920,14 @@ behind_the_usual_items(std::string_view text, std::span<B> message, room_for_the
     return local.reads(start.is_before_an_item);
 }
 
+inline constexpr auto first_characters_of_the_usual_items = [] {
+    constexpr std::string_view characters = "\"{[-0123456789tfn,]} \t\n\r";
+    std::array<bool, count_of_octets> are_first{};
+    for (const char c : characters)
+        element_at(are_first, to_uint8(c)) = true;
+    return are_first;
+}();
+
 template <byte_of_a_message B> class reader_of_the_notation
 {
   public:
@@ -972,7 +980,8 @@ template <byte_of_a_message B> class reader_of_the_notation
         for (bool is_before_an_item = true;;) {
             if (is_before_an_item && !text.is_at_the_end())
                 message.make_room_where_none_is_left();
-            is_before_an_item = takes_the_usual_items(is_before_an_item);
+            if (is_at_a_character_of_the_usual_items())
+                is_before_an_item = takes_the_usual_items(is_before_an_item);
             if (!is_before_an_item) {
                 if ((ends_behind_an_item || text.is_at_the_end()) && count_of_open_containers == 0) {
                     before_the_next = separator_of_the_items::is_missing;
@@ -987,6 +996,12 @@ template <byte_of_a_message B> class reader_of_the_notation
                 return false;
             }
         }
+    }
+
+    bool is_at_a_character_of_the_usual_items() const noexcept
+    {
+        return !text.is_at_the_end() &&
+               element_at(first_characters_of_the_usual_items, to_uint8(text.remaining().front()));
     }
 
     bool takes_an_item_or_opens_a_container(bool &is_before_an_item)
