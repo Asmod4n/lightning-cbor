@@ -443,6 +443,21 @@ constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::
 }
 
 template <byte B, extended_time_or_duration T, class Report>
+CBOR_COLD constexpr cursor<B> read_behind_another_head(cursor<B> at, major_type major, std::uint64_t argument,
+                                                       T &value, std::size_t place_of_the_head,
+                                                       std::span<const B> encoded, Report &report) noexcept
+{
+    if constexpr (is_an_extended_time<T>) {
+        if (major == major_type::tag && argument == tag_of_an_epoch_based_time)
+            return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
+        if (major == major_type::tag && argument == tag_of_a_date_time_in_a_text)
+            return read_the_text_of_a_time(std::move(at), value, encoded, report);
+    }
+    report(errc::incorrect_type, place_of_the_head);
+    return {};
+}
+
+template <byte B, extended_time_or_duration T, class Report>
 constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<const B> encoded,
                                            Report &report) noexcept
 {
@@ -451,16 +466,9 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
     at = read_head_or_report(std::move(at), tag, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]] {
-        if constexpr (is_an_extended_time<T>) {
-            if (tag.major == major_type::tag && tag.argument == tag_of_an_epoch_based_time)
-                return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
-            if (tag.major == major_type::tag && tag.argument == tag_of_a_date_time_in_a_text)
-                return read_the_text_of_a_time(std::move(at), value, encoded, report);
-        }
-        report(errc::incorrect_type, place_of_the_tag);
-        return {};
-    }
+    if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]]
+        return read_behind_another_head(std::move(at), tag.major, tag.argument, value, place_of_the_tag,
+                                        encoded, report);
     return read_behind_the_tag_of_rfc9581(std::move(at), value, encoded, report);
 }
 
