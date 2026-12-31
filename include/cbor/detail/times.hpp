@@ -250,23 +250,27 @@ template <duration_of_rfc9581 D>
 constexpr bool the_parts_give_the_duration(const parts_of_an_extended_time &parts, D &value) noexcept
 {
     constexpr std::uint64_t units_of_a_second = units_of_a_second_of<D>;
-    const std::uint64_t units_of_the_key = ten_to_the(parts.digits_of_the_fraction);
-    const std::uint64_t carried_seconds = parts.fraction / units_of_the_key;
-    const std::uint64_t rest = parts.fraction % units_of_the_key;
+    constexpr auto digits_of_the_type = static_cast<unsigned>(argument_of_the_key_of_the_fraction_of<D> + 1);
+    std::uint64_t carried_seconds = parts.fraction / units_of_a_second;
+    std::uint64_t units = parts.fraction % units_of_a_second;
+    if (parts.digits_of_the_fraction != digits_of_the_type) {
+        const std::uint64_t units_of_the_key = ten_to_the(parts.digits_of_the_fraction);
+        const std::uint64_t rest = parts.fraction % units_of_the_key;
+        carried_seconds = parts.fraction / units_of_the_key;
+        if (units_of_the_key >= units_of_a_second) {
+            const std::uint64_t finer_by = units_of_the_key / units_of_a_second;
+            if (rest % finer_by != 0) [[unlikely]]
+                return false;
+            units = rest / finer_by;
+        } else {
+            units = rest * (units_of_a_second / units_of_the_key);
+        }
+    }
     if (carried_seconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
         parts.seconds > std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(carried_seconds))
         [[unlikely]]
         return false;
     const std::int64_t seconds = parts.seconds + static_cast<std::int64_t>(carried_seconds);
-    std::uint64_t units = 0;
-    if (units_of_the_key >= units_of_a_second) {
-        const std::uint64_t finer_by = units_of_the_key / units_of_a_second;
-        if (rest % finer_by != 0) [[unlikely]]
-            return false;
-        units = rest / finer_by;
-    } else {
-        units = rest * (units_of_a_second / units_of_the_key);
-    }
     const seconds_and_fraction found{seconds, static_cast<std::int64_t>(units)};
     if (found < least_seconds_and_fraction_of<D> || found > greatest_seconds_and_fraction_of<D>) [[unlikely]]
         return false;

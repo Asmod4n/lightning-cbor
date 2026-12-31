@@ -230,12 +230,8 @@ constexpr cursor<B> read_schema(cursor<B> at, std::variant<Ts...> &value, std::s
                                 Report &report)
 {
     const auto read_alternative = [&]<std::size_t I>(std::in_place_index_t<I>, cursor<B> item) {
-        if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>)
-            return read_schema<types_are_checked>(std::move(item), alternative_to_fill<I>(value), encoded,
-                                                  report);
-        else
-            return read_schema<types_are_checked>(std::move(item), value.template emplace<I>(), encoded,
-                                                  report);
+        return read_schema<types_are_checked>(std::move(item), alternative_to_fill<I>(value), encoded,
+                                              report);
     };
     const std::size_t place = place_in(encoded, at);
     if constexpr (is_a_variant_selected_by_its_tags<std::variant<Ts...>>) {

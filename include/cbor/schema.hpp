@@ -34,15 +34,16 @@ namespace schema
 /// Writes `value` to the start of `destination` as one data item of a fixed size. It throws
 /// `std::invalid_argument` for a `std::chrono::year_month_day` that is no date of the calendar. `destination`
 /// is a contiguous range of bytes of a fixed size that outlives the call, such as a `std::array`, a C array
-/// or a `std::span`.
+/// or a `std::span`. After that exception, `destination` can hold the first bytes of the item.
 template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
-    detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
-    sink.put(detail::encoded(value));
-    if (sink.is_too_small) [[unlikely]]
+    constexpr std::size_t size = detail::encoded_size_of<T>();
+    const std::span<std::ranges::range_value_t<R>> room{destination};
+    if (room.size() < size) [[unlikely]]
         return {0, errc::value_too_large};
-    return {sink.size, errc{}};
+    detail::store_the_item_at_the_start_of(room, value);
+    return {size, errc{}};
 }
 
 /// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
@@ -51,16 +52,10 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
-    if constexpr (std::same_as<B, std::byte>) {
-        constexpr std::size_t size = detail::encoded_size_of<T>();
-        detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
-        detail::growing_sink<B, A> sink{destination};
-        detail::store<T, 0>(sink.room_for(size).template first<size>(), value);
-        guard.is_kept = true;
-    } else {
-        detail::growing_sink<B, A> sink{destination};
-        sink.put(detail::encoded(value));
-    }
+    detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
+    detail::growing_sink<B, A> sink{destination};
+    detail::store_the_item_at_the_start_of(sink.room_for(detail::encoded_size_of<T>()), value);
+    guard.is_kept = true;
     return {destination.size(), errc{}};
 }
 

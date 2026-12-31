@@ -123,6 +123,22 @@ constexpr std::array<std::byte, encoded_size_of<T>()> encoded(const T &value)
     return bytes;
 }
 
+template <byte B, class T> constexpr void store_the_item_at_the_start_of(std::span<B> out, const T &value)
+{
+    constexpr std::size_t size = encoded_size_of<T>();
+    const std::span<B, size> room = out.template first<size>();
+    if constexpr (std::same_as<B, std::byte>) {
+        store<T, 0>(room, value);
+    } else {
+        if consteval {
+            const std::array<std::byte, size> bytes = encoded(value);
+            copy_as(std::span<const std::byte>{bytes}, std::span<B>{room});
+        } else {
+            store<T, 0>(std::as_writable_bytes(room), value);
+        }
+    }
+}
+
 } // namespace cbor::detail
 
 #endif

@@ -291,9 +291,9 @@ template <byte B> constexpr cursor<B> read_the_tag(cursor<B> at, tag_of_the_type
     if (tag.requirement == tag_requirement::tag)
         return read_the_tag_number(std::move(at), tag.number);
     if (tag.requirement == tag_requirement::optional_tag) {
-        head found{};
-        if (at.reads_the_next_head(found) && found.major == major_type::tag && found.argument == tag.number)
-            return read_the_tag_number(std::move(at), tag.number);
+        const cursor<B> behind_the_tag = read_the_tag_number(at, tag.number);
+        if (behind_the_tag)
+            return behind_the_tag;
     }
     return at;
 }
