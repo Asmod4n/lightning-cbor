@@ -453,19 +453,25 @@ constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::
     return at;
 }
 
-template <byte B, extended_time_or_duration T, class Report>
-CBOR_COLD constexpr cursor<B> read_behind_another_head(cursor<B> at, major_type major, std::uint64_t argument,
-                                                       T &value, std::size_t place_of_the_head,
-                                                       std::span<const B> encoded, Report &report) noexcept
+template <byte B, class T, class Report>
+CBOR_COLD constexpr cursor<B> read_behind_a_rare_tag(cursor<B> at, std::uint64_t number_of_the_tag, T &value,
+                                                     std::size_t place_of_the_tag, std::span<const B> encoded,
+                                                     Report &report) noexcept
 {
-    if constexpr (is_an_extended_time<T>) {
-        if (major == major_type::tag && argument == tag_of_an_epoch_based_time)
-            return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
-        if (major == major_type::tag && argument == tag_of_a_date_time_in_a_text)
-            return read_the_text_of_a_time(std::move(at), value, encoded, report);
-    }
-    report(errc::incorrect_type, place_of_the_head);
+    if (number_of_the_tag == tag_of_an_epoch_based_time)
+        return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
+    if (number_of_the_tag == tag_of_a_date_time_in_a_text)
+        return read_the_text_of_a_time(std::move(at), value, encoded, report);
+    report(errc::incorrect_type, place_of_the_tag);
     return {};
+}
+
+template <byte B, class T>
+CBOR_COLD CBOR_NOINLINE constexpr cursor<B>
+read_behind_a_rare_tag(cursor<B> at, std::uint64_t number_of_the_tag, T &value) noexcept
+{
+    no_report report;
+    return read_behind_a_rare_tag(std::move(at), number_of_the_tag, value, 0, std::span<const B>{}, report);
 }
 
 template <byte B, extended_time_or_duration T, class Report>
@@ -477,9 +483,19 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
     at = read_head_or_report(std::move(at), tag, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]]
-        return read_behind_another_head(std::move(at), tag.major, tag.argument, value, place_of_the_tag,
-                                        encoded, report);
+    if (tag.major != major_type::tag || tag.argument != tag_of_the_extended_type<T>) [[unlikely]] {
+        if constexpr (is_an_extended_time<T>) {
+            if (tag.major == major_type::tag) {
+                if constexpr (std::same_as<Report, no_report>)
+                    return read_behind_a_rare_tag(std::move(at), tag.argument, value);
+                else
+                    return read_behind_a_rare_tag(std::move(at), tag.argument, value, place_of_the_tag,
+                                                  encoded, report);
+            }
+        }
+        report(errc::incorrect_type, place_of_the_tag);
+        return {};
+    }
     return read_behind_the_tag_of_rfc9581(std::move(at), value, encoded, report);
 }
 
