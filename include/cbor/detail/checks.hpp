@@ -9,12 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <limits>
-#include <memory>
 #include <numeric>
 #include <ranges>
-#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -84,12 +81,6 @@ constexpr bool the_count_is_more_than_the_bytes_hold(std::uint64_t count, std::u
                                                      std::size_t bytes_left) noexcept
 {
     return saturating_mul(count, least_bytes_of_one) > bytes_left;
-}
-inline bool the_two_overlap(std::span<const char> a, std::span<const char> b) noexcept
-{
-    const std::less<const char *> stands_before;
-    return !a.empty() && stands_before(std::to_address(a.begin()), std::to_address(b.end())) &&
-           stands_before(std::to_address(b.begin()), std::to_address(a.end()));
 }
 constexpr bool the_room_is_less_than(std::size_t count, std::size_t capacity, std::size_t used) noexcept
 {

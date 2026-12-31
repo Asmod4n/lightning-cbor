@@ -25,7 +25,6 @@
 #include <print>
 #include <ranges>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1063,7 +1062,7 @@ void an_owning_keeps_its_memory_for_the_next_message()
     check(third && both->back() == "three" && both->data() == elements, "the message moves out and in");
 }
 
-// The memory resource of the value that the program gives is a hard limit, also after the value was emptied.
+// The memory resource of the value that the program gives is a hard limit, for each message.
 void an_owning_takes_the_memory_that_the_program_gives()
 {
     using texts = std::pmr::vector<std::string_view>;
@@ -1076,26 +1075,9 @@ void an_owning_takes_the_memory_that_the_program_gives()
     const auto read = cbor::structs::decode(both);
     check(read && both->get_allocator().resource() == &memory, "the value takes the memory of the program");
     both.replace(message);
-    check(both->empty() && both->get_allocator().resource() == &memory, "the value keeps its resource");
+    const auto again = cbor::structs::decode(both);
+    check(again && both->get_allocator().resource() == &memory, "the value keeps its resource");
 }
-
-#if defined(__cpp_exceptions)
-// The bytes would be written over while they are read.
-void an_owning_refuses_its_own_message()
-{
-    std::vector<char> message;
-    cbor::structs::encode(message, std::string_view{"text"});
-    cbor::owning<std::string_view, std::vector<char>> both{message};
-    const auto read = cbor::structs::decode(both);
-    bool is_refused = false;
-    try {
-        both.assign(*both);
-    } catch (const std::invalid_argument &) {
-        is_refused = true;
-    }
-    check(read && is_refused && *both == "text", "the message of the same object");
-}
-#endif
 
 // A buffer of characters holds more than a read put into it, so the user must say how much was read.
 template <class Block>
@@ -1127,8 +1109,5 @@ int main()
     the_open_item_stands_in_the_memory_of_the_user();
     an_owning_keeps_its_memory_for_the_next_message();
     an_owning_takes_the_memory_that_the_program_gives();
-#if defined(__cpp_exceptions)
-    an_owning_refuses_its_own_message();
-#endif
     return count_of_failures == 0 ? 0 : 1;
 }
