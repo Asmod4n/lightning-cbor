@@ -156,8 +156,12 @@ struct group {
 };
 struct start_page {
     ::frame frame;
-    std::vector<group> groups;
     std::optional<::example> quick;
+    // The same struct as a message of cbor::structs and of cbor::schema.
+    std::string with_names;
+    std::string with_places;
+    // The call of the example of cbor::structs::at_path.
+    std::vector<word> one_value;
 };
 struct group_page {
     ::frame frame;
@@ -364,7 +368,8 @@ int main(int, char **arguments)
     write(site / "index.html",
           as_html<web_index>(start_page{
               frame_of("index.html", "lightning-cbor docs", "A C++ library that reads and writes CBOR into your own types."),
-              groups, functions[1].example}));
+              functions[1].example, read(out / "structs.decode.messages"), read(out / "schema.decode.messages"),
+              words_of(read(out / "one_value.declaration.words"))}));
     for (const group &g : groups)
         write(site / (g.id + ".html"),
               as_html<web_group>(group_page{frame_of(g.id + ".html", g.name, g.summary, &g), g}));

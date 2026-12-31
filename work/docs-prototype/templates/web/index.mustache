@@ -1,15 +1,57 @@
 {{<page}}{{$body}}
 <h1>CBOR into your own C++ types</h1>
-<p class="summary">A C++ library that reads and writes CBOR (<a href="https://www.rfc-editor.org/rfc/rfc8949">RFC 8949</a>) with nothing between the message and your struct.</p>
-<ul>
-<li><strong>Your types.</strong> A plain struct needs no macro.</li>
-<li><strong>Your memory.</strong> Only your own containers allocate.</li>
-<li><strong>One value.</strong> A path that the compiler checks reads one value and does not decode the rest.</li>
-<li><strong>Input from outside.</strong> Each error is a value with its place in the message.</li>
-</ul>
-<h2>Quick example</h2>
+<p class="summary">One library to write values, to read them, and to find them. In C++, as safe and as fast as we can make it.</p>
+
+<h2>Why does this library exist?</h2>
+<p>We wanted one library for everything that we do with CBOR. Your struct goes in, a message comes out, and the other way round:</p>
 {{#quick}}{{> example}}{{/quick}}
-{{#groups}}<h2><a href="{{id}}.html">{{name}}</a></h2>
-<p>{{summary}}</p>
-{{> list}}{{/groups}}
+
+<h2>Why did we not improve another library?</h2>
+<p>We looked at the others first. Many are written close to C, and that style leaves many places where a program can go wrong. We wanted the style of the C++ standard library.</p>
+<p>To get there, we would have to rewrite such a library from the first line to the last. Imagine that you are its author, and somebody comes and changes everything, only because they like another style better. We would find that disrespectful. So we started our own.</p>
+
+<h2>How safe is it, and how fast?</h2>
+<p>We put both on a scale. What you need often is as safe as it can be and still fast, so that you do not shoot yourself in the foot. It is not perfect. Where safety has a price, you choose:</p>
+<dl>
+<dt><code>std::string</code></dt><dd>The text is copied. Nothing points into the message, so nothing can go wrong later. Take this if you are not sure.</dd>
+<dt><code>cbor::owning</code></dt><dd>The text is not copied. The message and the texts that point into it stay together in one object.</dd>
+<dt><code>std::string_view</code></dt><dd>The text is not copied. You keep the message yourself, for as long as you use the text. A message that would be gone at once does not compile.</dd>
+</dl>
+<p class="note">How much faster each one is: to be measured before the release.</p>
+
+<h2>What can it do that others do not?</h2>
+<p><strong>It finds values.</strong> <a href="structs.at_path.html"><code>at_path</code></a> reads one value and does not decode the rest:</p>
+<pre class="declaration"><code>{{#one_value}}{{> word}}{{/one_value}}</code></pre>
+<p>The compiler checks the path, or your program makes it while it runs. A path can count from the end of a list, and it can name every element or a part of a list. One call can read several paths. <a href="schema.replace_at_path.html"><code>replace_at_path</code></a> changes a value inside the message.</p>
+<p><strong>It reads and writes CBOR as text.</strong> The notation is called EDN, and JSON is a part of it. We found no other C++ library that reads it.</p>
+
+<h2>Why are there two ways to write a struct?</h2>
+<p>Because it matters who reads the message. <a href="structs.html"><code>cbor::structs</code></a> is for any program. The names of the members stand in the message:</p>
+<pre class="declaration">{{with_names}}</pre>
+<p><a href="schema.html"><code>cbor::schema</code></a> is for two programs that share the struct. Both know the names, so the message leaves them out, and each member of fixed size has a fixed place:</p>
+<pre class="declaration">{{with_places}}</pre>
+
+<h2>Why does it refuse a message, and not guess?</h2>
+<p>A guess hides the fault, and you find it much later. So a missing member, a key that stands twice, or a number that does not fit ends the read. The result says what is wrong and at which byte.</p>
+
+<h2>Who uses it?</h2>
+<p><a href="https://github.com/Asmod4n/typed-userland">typed-userland</a> wraps tools such as <code>ls</code>, <code>ps</code> and <code>git log</code>, so that they pass on values and not text. A size is a number, and a time is a time:</p>
+<pre class="declaration">typed-userland ps | where resident gt 100000000 | show name resident</pre>
+<p>The program learns only while it runs which value you ask for. Without <code>at_path</code>, typed-userland would not be possible.</p>
+
+<h2>Who writes the code?</h2>
+<p>An AI tool writes it. I decide what is built and how it looks. I am not an application developer. I have programmed as a hobby for 15 years, and with an editor alone, this library would take me five to eight years.</p>
+<p>Before a release, I read through all of it and list everything that looks strange. It is repaired, and only then the release comes out.</p>
+
+<h2>What do you want to do?</h2>
+<ul class="functions" role="list">
+<li>Exchange data with any program<p><a href="structs.encode.html"><code>structs::encode</code></a> <a href="structs.decode.html"><code>structs::decode</code></a></p></li>
+<li>Send a struct between two of your own programs<p><a href="schema.encode.html"><code>schema::encode</code></a> <a href="schema.decode.html"><code>schema::decode</code></a></p></li>
+<li>Read one value of a message<p><a href="structs.at_path.html"><code>structs::at_path</code></a> <a href="schema.at_path.html"><code>schema::at_path</code></a></p></li>
+<li>Change one value inside a message<p><a href="schema.replace_at_path.html"><code>schema::replace_at_path</code></a></p></li>
+<li>See what stands in a message<p><a href="diagnose.html"><code>diagnose</code></a></p></li>
+<li>Find where one message ends and the next begins<p><a href="doc_end.html"><code>doc_end</code></a></p></li>
+<li>Find the lines of a log between two times<p><a href="from_chars.html"><code>from_chars</code></a></p></li>
+<li>Read from a program that you trust, with fewer checks<p><a href="schema.unverified_decode.html"><code>schema::unverified_decode</code></a> <a href="schema.unverified_at_path.html"><code>schema::unverified_at_path</code></a></p></li>
+</ul>
 {{/body}}{{/page}}

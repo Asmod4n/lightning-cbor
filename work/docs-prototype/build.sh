@@ -31,6 +31,7 @@ for e in $ids; do
 	out/bin/native messages < examples/$e.inc > out/$e.messages
 	cmp out/$e.printed out/$e.interpreted && echo "$e: compiler and interpreter give the same value"
 done
+grep at_path examples/structs.at_path.inc | tr -d '\n' > out/one_value.declaration
 node highlight/write_words.mjs examples out
 small_css() { cat "$@" | esbuild --loader=css --minify --target=esnext | tr -d '\n'; }
 small_css site/style.css out/colours.css > out/style.css

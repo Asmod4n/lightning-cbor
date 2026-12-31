@@ -1,6 +1,7 @@
 # Writes the pages again without a new build of the examples and of the module.
 set -e
 cd /docs
+grep at_path examples/structs.at_path.inc | tr -d '\n' > out/one_value.declaration
 node highlight/write_words.mjs examples out
 small_css() { cat "$@" | esbuild --loader=css --minify --target=esnext | tr -d '\n'; }
 small_css site/style.css out/colours.css > out/style.css
