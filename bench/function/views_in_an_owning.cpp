@@ -54,8 +54,10 @@ namespace
 using views::log_line, views::log_lines;
 using message = std::vector<std::byte>;
 
+#if OWNING != 0
 inline void clear_and_keep_the_storage(log_line<std::string_view> &value) noexcept { value = {}; }
 inline void clear_and_keep_the_storage(log_lines<std::string_view> &value) noexcept { value.lines.clear(); }
+#endif
 
 template <class T> class owning
 {
