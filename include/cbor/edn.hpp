@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory_resource>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,22 +76,36 @@ struct place_in_the_notation {
 };
 
 template <class R>
+concept range_of_characters =
+    std::ranges::contiguous_range<R> &&
+    (byte<std::ranges::range_value_t<R>> || std::same_as<std::ranges::range_value_t<R>, char8_t>) &&
+    std::constructible_from<std::span<const std::ranges::range_value_t<R>>, R &>;
+
+template <class R>
+concept text_of_the_notation =
+    range_of_characters<const R> || std::convertible_to<const R &, std::string_view> ||
+    std::convertible_to<const R &, std::u8string_view>;
+
+template <class R>
 concept array_that_can_be_written =
     std::is_array_v<std::remove_reference_t<R>> && !std::is_const_v<std::remove_reference_t<R>>;
 
 template <class R>
-concept block_of_a_stream =
-    !array_that_can_be_written<R> &&
-    (range_of_bytes<R> || std::convertible_to<const std::remove_reference_t<R> &, std::string_view>);
+concept block_of_a_stream = !array_that_can_be_written<R> && text_of_the_notation<std::remove_reference_t<R>>;
 
-template <class R> constexpr std::string_view characters_of(const R &block) noexcept
+template <text_of_the_notation R> constexpr std::string_view characters_of(const R &text) noexcept
 {
     if constexpr (std::is_array_v<R> && std::convertible_to<const R &, std::string_view>)
-        return std::string_view{std::data(block)};
+        return std::string_view{static_cast<const char *>(text)};
     else if constexpr (std::convertible_to<const R &, std::string_view>)
-        return block;
+        return text;
+    else if constexpr (std::is_array_v<R> && std::convertible_to<const R &, std::u8string_view>)
+        return characters_of(std::u8string_view{static_cast<const char8_t *>(text)});
+    else if constexpr (std::convertible_to<const R &, std::u8string_view> &&
+                       !std::same_as<R, std::u8string_view>)
+        return characters_of<std::u8string_view>(text);
     else
-        return std::string_view{view_as<char>(bytes_of(block))};
+        return std::string_view{view_as<char>(std::span<const std::ranges::range_value_t<const R>>{text})};
 }
 
 } // namespace detail::edn
@@ -122,11 +137,14 @@ template <class R> constexpr std::string_view characters_of(const R &block) noex
 /// is `errc::result_out_of_range`, and more than 128 arrays, maps, tags and `<<` inside each other are
 /// `errc::nested_too_deep`. It throws `std::invalid_argument` where `text` lies in `message`, and
 /// `std::bad_alloc` where there is no more memory: the program catches it, or the process ends. `message` is
-/// a `std::vector` of `std::byte` or of `char`.
-template <detail::edn::byte_of_a_message B>
-const decode_result parse_edn(std::vector<B> &message, std::string_view text)
+/// a `std::vector` of `std::byte` or of `char`, and `text` is a string, a view, a literal or a contiguous
+/// range of `char`, `char8_t`, `unsigned char` or `std::byte`. An array of `char` or `char8_t` is a string of
+/// C and ends with its first zero; for a buffer that is filled in part, the program gives a view of that
+/// part.
+template <detail::edn::byte_of_a_message B, detail::edn::text_of_the_notation R>
+const decode_result parse_edn(std::vector<B> &message, const R &text)
 {
-    return detail::edn::append_the_items_of_the_text(message, text);
+    return detail::edn::append_the_items_of_the_text(message, detail::edn::characters_of(text));
 }
 
 /// Reads the texts of `parse_edn` from a stream that comes in blocks, such as a pipe or a socket. A block

@@ -14,10 +14,6 @@ namespace cbor
 namespace detail::edn
 {
 
-inline constexpr std::size_t open_brackets_of_a_simple_value = 1;
-inline constexpr std::size_t greatest_depth_that_can_be_read =
-    greatest_count_of_open_containers + open_brackets_of_a_simple_value;
-
 constexpr place_in_the_notation moved_to(place_in_the_notation place, token_of_the_stream token) noexcept
 {
     place.token = token;

@@ -121,6 +121,11 @@ struct reader_of_an_owning {
     {
         return read_the_value(bytes_of(std::as_const(both.bytes)), both.value);
     }
+    template <class T, class Bytes, class Change>
+    static constexpr decode_result change(owning<T, Bytes> &both, Change change_the_bytes_and_the_value)
+    {
+        return change_the_bytes_and_the_value(both.bytes, both.value);
+    }
 };
 } // namespace detail
 

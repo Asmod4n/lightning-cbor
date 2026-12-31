@@ -21,7 +21,9 @@ template <byte B> constexpr std::uint8_t to_uint8(B from) noexcept
 #if defined(__clang__)
 #pragma clang unsafe_buffer_usage begin
 #endif
-template <byte To, byte From> constexpr std::span<const To> view_as(std::span<const From> bytes) noexcept
+template <byte To, class From>
+    requires byte<From> || std::same_as<From, char8_t>
+constexpr std::span<const To> view_as(std::span<const From> bytes) noexcept
 {
     if constexpr (std::same_as<To, From>)
         return bytes;

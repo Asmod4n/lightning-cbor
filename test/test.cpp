@@ -6,7 +6,9 @@
 #include <cbor/chrono.hpp>
 #include <cbor/doc_end.hpp>
 #include <cbor/edn.hpp>
+#include <cbor/edn_path.hpp>
 #include <cbor/ip.hpp>
+#include <cbor/parse_edn.hpp>
 #include <cbor/path.hpp>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -1086,6 +1088,259 @@ void a_name_in_a_path_holds_escapes()
     check(longer.ec == errc::path_not_found, "a key that is longer than the name");
 }
 
+// A person writes a file by hand, and the program wants one item of it. The text says it in each form that
+// the notation has, and the answer is the one that the message of this text gives.
+template <class T> void the_text_gives_what_its_message_gives(std::string_view text, std::string_view path)
+{
+    bytes message;
+    T of_the_text{};
+    T of_the_message{};
+    const auto whole = cbor::parse_edn(message, text);
+    const auto a = cbor::edn::at_path(text, of_the_text, path);
+    const auto b = cbor::structs::at_path(message, of_the_message, path);
+    check(whole && a.ec == b.ec && of_the_text == of_the_message, text);
+}
+void a_path_reads_an_item_of_a_text()
+{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 27> texts{{
+        {R"({"a": IP'192.0.2.0/24'})", "$.a[0]"},
+        {R"({"a": IP'192.0.2.0/24'})", "$.a.b"},
+        {R"({"a": 1(5)})", "$.a[1]"},
+        {R"({"a": 1, "b": [2, 3]})", "$.b[1]"},
+        {R"({"a": 1 "b": [2 3]})", "$.b[-2]"},
+        {R"({"a": "x", "b": "text"})", "$.b"},
+        {R"({"\u0062": "\n"})", "$.b"},
+        {R"({"b": "ü", 'b': 1})", "$['b']"},
+        {R"({"x\"y": 6})", R"($['x"y'])"},
+        {R"({7: "seven", -1: 3, 0x2: 9, 1(3): 4})", "$[7]"},
+        {R"({7: "seven", -1: 3, 0x2: 9})", "$[2]"},
+        {R"({7: "seven", -1: 3})", "$[-1]"},
+        {R"({t1'b': 5})", "$.b"},
+        {R"(100({"a": 32("}"), "b": 5}))", "$.b"},
+        {"/ [ / {\"a\": 1(5) # ]\n , /* } */ \"b\": `\"]`}", "$.b"},
+        {R"({_ "a": [_1 5, 6]})", "$.a[1]"},
+        {R"({"a": <<1, [2]>>, "b": ``x`]``})", "$.b"},
+        {R"(["a\\", "\"]", 5])", "$[2]"},
+        {R"({"b": 1.5})", "$.b"},
+        {R"({"b": -0.0})", "$.b"},
+        {R"({"b": 300})", "$.b"},
+        {R"({"b": true})", "$.b"},
+        {R"({"b": null})", "$.b"},
+        {R"({"b": 5e0})", "$.b"},
+        {R"({"b": 5_2})", "$.b"},
+        {R"([])", "$[0]"},
+        {R"("text")", "$"},
+    }};
+    for (const auto &[text, path] : texts) {
+        the_text_gives_what_its_message_gives<int>(text, path);
+        the_text_gives_what_its_message_gives<std::uint8_t>(text, path);
+        the_text_gives_what_its_message_gives<double>(text, path);
+        the_text_gives_what_its_message_gives<bool>(text, path);
+        the_text_gives_what_its_message_gives<std::string>(text, path);
+        the_text_gives_what_its_message_gives<std::optional<std::string>>(text, path);
+        the_text_gives_what_its_message_gives<std::vector<int>>(text, path);
+    }
+    constexpr std::string_view log = R"({"at": DT'2026-12-31T20:00:00Z', "car": {"make": "Fiat", "price": 5,
+        "ratings": [1.5], "note": null}})";
+    std::chrono::sys_seconds time;
+    offer car{};
+    check(cbor::edn::at_path(log, time, "$.at").ec == errc{} &&
+              time == std::chrono::sys_days{std::chrono::December / 31 / 2026} + std::chrono::hours{20},
+          log);
+    check(cbor::edn::at_path(log, car, "$.car").ec == errc{} && car == offer{"Fiat", 5, {1.5}, std::nullopt},
+          log);
+    // The compiler knows the path here, and the program knows only which element it wants.
+    constexpr std::string_view list = R"([{"id": 7}, {"id": 8}, {9223372036854775807: 9}])";
+    int id = 0;
+    check(cbor::edn::at_path<"$[1].id">(list, id).ec == errc{} && id == 8, list);
+    check(cbor::edn::at_path<"$[{}]['id']">(list, id, 0).ec == errc{} && id == 7, list);
+    check(cbor::edn::at_path<"$[{}].id">(list, id, -2).ec == errc{} && id == 8, list);
+    constexpr std::uint64_t above_each_index = std::numeric_limits<std::uint64_t>::max();
+    check(cbor::edn::at_path<"$[{}]">(list, id, above_each_index).ec == errc::path_not_found && id == 0,
+          list);
+    check(cbor::edn::at_path<"$[2][{}]">(list, id, above_each_index).ec == errc::path_not_found, list);
+}
+
+// A program has the text in the type that its source gave it, such as a file, a socket or a library for
+// texts. It does not convert it, and a text that is no EDN is an error in each type.
+template <class Text> void a_text_of_this_type_is_read(const Text &text, std::string_view name)
+{
+    bytes message;
+    int of_the_message = 0;
+    int of_the_text = 0;
+    int by_the_template = 0;
+    const auto whole = cbor::parse_edn(message, text);
+    const auto a = cbor::structs::at_path(message, of_the_message, "$.b");
+    const auto b = cbor::edn::at_path(text, of_the_text, "$.b");
+    const auto c = cbor::edn::at_path<"$.b">(text, by_the_template);
+    check(whole && a && b && c && of_the_message == 7 && of_the_text == 7 && by_the_template == 7, name);
+}
+void a_text_of_each_type_is_read()
+{
+    constexpr std::string_view text = R"({"a": "ü", "b": 7})";
+    std::vector<std::byte> as_bytes(text.size());
+    std::ranges::transform(text, as_bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+    const std::vector<unsigned char> as_octets(text.begin(), text.end());
+    const std::u8string as_utf8(text.begin(), text.end());
+    a_text_of_this_type_is_read(std::string{text}, "std::string");
+    a_text_of_this_type_is_read(text, "std::string_view");
+    a_text_of_this_type_is_read(R"({"a": "ü", "b": 7})", "a literal");
+    a_text_of_this_type_is_read(std::vector<char>(text.begin(), text.end()), "std::vector<char>");
+    a_text_of_this_type_is_read(as_utf8, "std::u8string");
+    a_text_of_this_type_is_read(std::u8string_view{as_utf8}, "std::u8string_view");
+    a_text_of_this_type_is_read(std::vector<char8_t>(text.begin(), text.end()), "std::vector<char8_t>");
+    a_text_of_this_type_is_read(u8R"({"a": "ü", "b": 7})", "a literal of UTF-8");
+    a_text_of_this_type_is_read(as_bytes, "std::vector<std::byte>");
+    a_text_of_this_type_is_read(std::span{as_bytes}, "std::span<std::byte>");
+    a_text_of_this_type_is_read(as_octets, "std::vector<unsigned char>");
+    bytes message;
+    int value = 5;
+    cbor::structs::encode(message, std::map<std::string, int>{{"b", 7}});
+    const auto no_text = cbor::edn::at_path(message, value, "$.b");
+    bytes nothing;
+    const auto parsed = cbor::parse_edn(nothing, message);
+    check(no_text.ec == errc::invalid_utf8 && parsed.ec == errc::invalid_utf8 && value == 0,
+          "a CBOR message is no EDN");
+}
+
+// The person who wrote the file has to find the place that is wrong, and the value of an earlier call must
+// not look like the answer.
+void a_path_names_the_fault_of_a_text()
+{
+    struct fault {
+        std::string_view text;
+        std::string_view path;
+        cbor::decode_result expected;
+    };
+    const std::string deep = std::string(131, '[') + std::string(131, ']');
+    const std::array<fault, 21> faults{{
+        {R"({"a": 1})", "$.b", {0, errc::path_not_found}},
+        {R"( {"a": [1, 2]})", "$.a[2]", {7, errc::path_not_found}},
+        {R"([1])", "$.a", {0, errc::path_not_found}},
+        {R"({"a": 1})", "$.a.b", {6, errc::incorrect_type}},
+        {R"({"a": "x"})", "$.a", {6, errc::incorrect_type}},
+        {R"({"a": 99999999999})", "$.a", {6, errc::result_out_of_range}},
+        {R"({"a": 007})", "$.a", {6, errc::not_valid_edn}},
+        {R"({"a": [1, 07]})", "$.a", {10, errc::not_valid_edn}},
+        {R"({"a" 1, "b": 2})", "$.b", {5, errc::not_valid_edn}},
+        {R"({"a": [1}, "b": 2})", "$.b", {8, errc::not_valid_edn}},
+        {R"({"a": "x)", "$.b", {8, errc::unexpected_end}},
+        {R"([1, 2)", "$[5]", {5, errc::unexpected_end}},
+        {"", "$", {0, errc::unexpected_end}},
+        {"// two /", "$", {1, errc::not_valid_edn}},
+        {deep, "$[1]", {128, errc::nested_too_deep}},
+        {"[-]", "$[0]", {2, errc::not_valid_edn}},
+        {"[5_]", "$[0]", {2, errc::not_valid_edn}},
+        {"[/ \xff / 1]", "$[0]", {3, errc::invalid_utf8}},
+        {R"({"b": 29(0)})", "$.b[0]", {6, errc::shared_value_not_supported}},
+        {"1", "$.", {2, errc::not_valid_path}},
+        {"1", "$[*]", {1, errc::not_valid_path}},
+    }};
+    for (const fault &one : faults) {
+        int value = 5;
+        const auto read = cbor::edn::at_path(one.text, value, one.path);
+        const std::string found = std::string{one.text} + " " + std::to_string(read.offset) + " " +
+                                  cbor::make_error_code(read.ec).message();
+        check(read.ec == one.expected.ec && read.offset == one.expected.offset && value == 0, found);
+    }
+}
+
+// A program reads a file into its own types and never sees CBOR.
+void a_text_becomes_a_value_of_each_type()
+{
+    const auto reads = [](std::string_view text, auto expected) {
+        auto value = decltype(expected){};
+        const auto read = cbor::structs::parse_edn(text, value);
+        check(read && read.offset == text.size() && value == expected, text);
+    };
+    using namespace std::chrono;
+    reads(R"({"make": "Fiat", "price": 5, "ratings": [1.5, 2, -3e2], "note": null})",
+          offer{"Fiat", 5, {1.5, 2, -300}, std::nullopt});
+    reads(" -7 ", -7);
+    reads("1.5", 1.5);
+    reads("true", true);
+    reads(R"("a\n\u00fc")", std::string{"a\nü"});
+    reads("[1, 2]", std::vector{1, 2});
+    reads("DT'2026-12-31T20:00:00Z'", sys_seconds{sys_days{December / 31 / 2026} + 20h});
+    cbor::ip_address address;
+    const auto of_the_address = cbor::from_chars("192.0.2.42", address);
+    check(bool{of_the_address.ec == errc{}}, "an address");
+    reads("IP'192.0.2.42'", address);
+}
+
+// A log has one object in each line. The offset leads from one to the next, and a fault gives the error and
+// the place that parse_edn gives.
+void each_item_of_a_text_is_parsed()
+{
+    constexpr std::string_view log = "{\"id\": 1}\n{\"id\": 2}, [3] / end /\n";
+    cbor::owning<cbor::data_item<std::byte>> item;
+    std::string shown;
+    for (std::size_t offset = 0; offset < log.size();) {
+        const auto one = cbor::edn::parse(log.substr(offset), item);
+        const auto as_text = cbor::diagnose(shown, *item);
+        shown += ';';
+        check(one && as_text, log);
+        if (!one)
+            break;
+        offset += one.offset;
+    }
+    check(shown == R"({"id": 1};{"id": 2};[3];)", shown);
+    for (const std::string_view text :
+         {"", " / no item / ", "[1, 07]", "[1}", "\"a\"\"b\"", "{\"a\": 1}}", "h'0'", "[", "\xff"}) {
+        bytes message;
+        const auto whole = cbor::parse_edn(message, text);
+        const auto expected = whole ? cbor::decode_result{text.size(), errc::unexpected_end} : whole;
+        std::vector<int> numbers{5};
+        const auto as_a_vector = cbor::structs::parse_edn(text, numbers);
+        const auto as_an_item = cbor::edn::parse(text, item);
+        check(as_a_vector.ec == expected.ec && as_a_vector.offset == expected.offset && numbers.empty(),
+              text);
+        check(as_an_item.ec == expected.ec && as_an_item.offset == expected.offset && (*item).empty(), text);
+    }
+}
+
+// A program reads a text into the object that holds the text. The text ends when the value takes its place,
+// so everything about the text is known before.
+void a_text_that_lies_in_the_value_is_read()
+{
+    constexpr std::string_view with_a_fault = R"(["a long text that stands on the heap", 07])";
+    bytes message;
+    const auto expected = cbor::parse_edn(message, with_a_fault);
+    std::vector<std::string> values{std::string{with_a_fault}};
+    const auto a_fault = cbor::structs::parse_edn(values.front(), values);
+    check(a_fault.ec == errc::not_valid_edn && a_fault.offset == expected.offset && values.empty(),
+          "a fault");
+    values = {R"(["a long text that stands on the heap", "b"])"};
+    const auto a_success = cbor::structs::parse_edn(values.front(), values);
+    check(a_success && values.size() == 2, "a success");
+    std::string value{with_a_fault};
+    check(cbor::edn::at_path(value, value, "$").offset == expected.offset && value.empty(), "a path");
+
+    cbor::owning<cbor::data_item<char>, std::vector<char>> item;
+    check(bool{cbor::edn::parse("'[1, 2]'", item).ec == errc{}}, "a text in a message");
+#if defined(__cpp_exceptions)
+    const std::string_view inside = std::string_view{*item}.substr(1);
+    bool is_refused = false;
+    try {
+        std::ignore = cbor::edn::parse(inside, item);
+    } catch (const std::invalid_argument &) {
+        is_refused = true;
+    }
+    check(is_refused && inside == "[1, 2]" && std::string_view{*item}.size() == inside.size() + 1,
+          "the message stays");
+#endif
+}
+
+// A text with an escape is no part of the notation, so a view could not show it.
+template <class T>
+concept value_of_a_text = requires(std::string_view text, T value) { cbor::structs::parse_edn(text, value); };
+static_assert(value_of_a_text<offer> && !value_of_a_text<std::string_view> &&
+              !value_of_a_text<cbor::data_item<std::byte>>);
+template <class T>
+concept item_of_a_text = requires(std::string_view text, T value) { cbor::edn::at_path(text, value, "$"); };
+static_assert(item_of_a_text<std::string> && !item_of_a_text<std::string_view> &&
+              !item_of_a_text<std::vector<std::string_view>>);
+
 // A socket cuts a text at any place. Each cut into two blocks, and blocks of one character, give the message
 // that the whole text gives.
 void a_text_in_blocks_is_the_same_message()
@@ -1278,6 +1533,12 @@ int main()
     a_map_with_keys_of_any_kind_is_read();
     a_text_with_several_items_is_read();
     a_name_in_a_path_holds_escapes();
+    a_path_reads_an_item_of_a_text();
+    a_text_of_each_type_is_read();
+    a_text_becomes_a_value_of_each_type();
+    each_item_of_a_text_is_parsed();
+    a_text_that_lies_in_the_value_is_read();
+    a_path_names_the_fault_of_a_text();
     a_text_in_blocks_is_the_same_message();
     an_item_of_a_stream_is_there_as_soon_as_it_is_whole();
     a_fault_in_a_stream_is_an_error();

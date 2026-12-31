@@ -11,6 +11,9 @@ namespace cbor::detail::edn
 {
 
 inline constexpr std::size_t greatest_count_of_open_containers = 128;
+inline constexpr std::size_t open_brackets_of_a_simple_value = 1;
+inline constexpr std::size_t greatest_depth_that_can_be_read =
+    greatest_count_of_open_containers + open_brackets_of_a_simple_value;
 inline constexpr std::size_t greatest_count_of_backquotes = 8;
 
 inline bool the_two_overlap(std::span<const char> a, std::span<const char> b) noexcept

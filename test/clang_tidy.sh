@@ -28,7 +28,7 @@ check() {
 	fi
 }
 export -f check
-files="src/edn.cpp src/edn_stream_parser.cpp src/parse_edn.cpp test/install/example.cpp"
+files="src/edn.cpp src/edn_at_path.cpp src/edn_stream_parser.cpp src/parse_edn.cpp test/install/example.cpp"
 if [ "$1" = all ]; then
 	files="$files test/test.cpp test/declarations.cpp"
 fi

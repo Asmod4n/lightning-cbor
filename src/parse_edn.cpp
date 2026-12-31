@@ -1,5 +1,6 @@
 // The message of cbor::parse_edn. The grammar is section 5 of the draft, and each function names its rules in
 // the order of the draft. https://datatracker.ietf.org/doc/html/draft-ietf-cbor-edn-literals-29#section-5
+#include "edn_characters.hpp"
 #include "edn_common.hpp"
 #include "edn_time.hpp"
 
@@ -43,18 +44,6 @@ inline constexpr char32_t last_printable_character = 0x7e;
 inline constexpr std::string_view alphabet_of_base_64 =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-constexpr bool is_a_lowercase_letter(char c) noexcept
-{
-    return c >= 'a' && c <= 'z';
-}
-constexpr bool is_an_uppercase_letter(char c) noexcept
-{
-    return c >= 'A' && c <= 'Z';
-}
-constexpr bool is_a_character_of_a_word(char c) noexcept
-{
-    return is_a_lowercase_letter(c) || is_an_uppercase_letter(c) || is_a_decimal_digit(c) || c == '-';
-}
 constexpr bool is_a_digit_of(int base, char c) noexcept
 {
     return base == base_sixteen ? is_a_hexadecimal_digit(c) : c >= '0' && c < '0' + base;
@@ -73,80 +62,6 @@ constexpr std::uint8_t value_of_the_digit_of_base_64(char digit) noexcept
 {
     return std::span{values_of_the_digits_of_base_64}.subspan(to_uint8(digit)).front();
 }
-constexpr bool is_ascii(char c) noexcept
-{
-    return to_uint8(c) < rfc3629::tail_octet;
-}
-
-struct blank_space {
-    std::string_view characters;
-    bool has_comments_in_slashes;
-    bool has_comments_in_stars;
-    bool ends_a_comment_with_the_text;
-};
-inline constexpr blank_space blank_of_the_notation{" \t\n\r", true, true, false};
-inline constexpr blank_space blank_of_h{" \n", true, false, true};
-inline constexpr blank_space blank_of_b64{" \n", false, false, true};
-
-class characters_of_the_notation : public characters_to_read
-{
-  public:
-    using characters_to_read::characters_to_read;
-
-    constexpr std::string_view take_the_character_of_several_octets() noexcept
-    {
-        return take(first_character_of(std::span<const char>{remaining()}).count_of_octets);
-    }
-
-    constexpr bool takes_the_characters_before(char stop, std::string_view control_characters) noexcept
-    {
-        for (;;) {
-            take_while([stop, control_characters](char c) {
-                return c != stop && is_ascii(c) &&
-                       (!is_a_control_character(c) || control_characters.contains(c));
-            });
-            if (is_at(stop))
-                return true;
-            if (is_at_the_end() || is_ascii(remaining().front()) ||
-                take_the_character_of_several_octets().empty()) [[unlikely]]
-                return false;
-        }
-    }
-
-    constexpr bool takes_the_blank_space(blank_space blank) noexcept
-    {
-        for (;;) {
-            take_while([blank](char c) { return blank.characters.contains(c); });
-            if (takes('#')) {
-                if (!takes_the_characters_before('\n', blank.characters) &&
-                    !(is_at_the_end() && blank.ends_a_comment_with_the_text)) [[unlikely]]
-                    return false;
-            } else if (blank.has_comments_in_slashes && takes('/')) {
-                if (!takes_the_comment_behind_a_slash(blank)) [[unlikely]]
-                    return false;
-            } else {
-                return true;
-            }
-        }
-    }
-
-  private:
-    constexpr bool takes_the_comment_behind_a_slash(blank_space blank) noexcept
-    {
-        if (takes('*')) {
-            if (!blank.has_comments_in_stars) [[unlikely]]
-                return false;
-            while (takes_the_characters_before('*', blank.characters)) {
-                take_while([](char c) { return c == '*'; });
-                if (takes('/'))
-                    return true;
-            }
-            return false;
-        }
-        return !is_at('/') && takes_the_characters_before('/', blank.characters) && takes('/');
-    }
-};
-
 struct epoch_based_time {
     std::int64_t seconds;
     std::string_view digits_of_the_fraction;

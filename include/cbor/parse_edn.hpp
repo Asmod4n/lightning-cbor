@@ -1,0 +1,99 @@
+// cbor::structs::parse_edn and cbor::edn::parse: one item of a text in JSON or in the diagnostic notation of
+// CBOR (EDN) becomes a C++ value or a data item of any kind.
+// https://datatracker.ietf.org/doc/html/draft-ietf-cbor-edn-literals-29
+#ifndef CBOR_PARSE_EDN_HPP
+#define CBOR_PARSE_EDN_HPP
+
+#include "edn_path.hpp"
+#include "owning.hpp"
+
+#include <cstddef>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace cbor
+{
+
+namespace detail::edn
+{
+
+struct first_item_of_a_text {
+    item_at_a_path found;
+    std::size_t start_of_the_next = 0;
+};
+first_item_of_a_text first_item_of(std::string_view text);
+
+template <byte_of_a_message B>
+decode_result replace_by_the_first_item_of(std::vector<B> &message, data_item<B> &item,
+                                           std::string_view text);
+extern template decode_result replace_by_the_first_item_of(std::vector<std::byte> &, data_item<std::byte> &,
+                                                           std::string_view);
+extern template decode_result replace_by_the_first_item_of(std::vector<char> &, data_item<char> &,
+                                                           std::string_view);
+
+template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::string_view text, T &value)
+{
+    const auto [found, start_of_the_next] = first_item_of(text);
+    if (found.result.ec != errc{}) [[unlikely]] {
+        empty_and_keep_the_allocator(value);
+        return found.result;
+    }
+    const decode_result read = read_the_found_item(text, std::string_view{}, found, value);
+    if (read.ec != errc{}) [[unlikely]]
+        return read;
+    return {start_of_the_next, errc{}};
+}
+
+} // namespace detail::edn
+
+namespace structs
+{
+
+/// Reads the first item of a `text` in JSON or in the diagnostic notation of CBOR (EDN) into `value`, a
+/// struct, a number, a time, an address, a container or each other type that `cbor::structs::decode` fills:
+/// `person p; cbor::structs::parse_edn(text, p);`. `value` is what `cbor::structs::decode` gives for the
+/// message that `cbor::parse_edn` makes of the item, and `text` has each type that `cbor::parse_edn` takes. A
+/// view in `value` does not compile, because a text with an escape is no part of `text`.
+///
+/// After a success, the offset is the place where the next call goes on: behind the item, the blank space and
+/// one comma. It is the size of `text` where no other item follows, and a fault that stands there is an error
+/// of the next call. After an error, `value` holds `T{}`, and the error is one of `cbor::parse_edn` with its
+/// place in `text`, or one of `cbor::structs::decode` with the place of the item. A `text` with no item is
+/// `errc::unexpected_end`. It takes memory of the heap for the item as CBOR, and throws `std::bad_alloc`
+/// where there is no more; `value` then holds a part of the item, and the program catches the exception, or
+/// the process ends.
+template <detail::edn::text_of_the_notation R, detail::stands_for_a_data_item T>
+    requires(!detail::holds_a_view<T>)
+const decode_result parse_edn(const R &text, T &value)
+{
+    return detail::edn::read_the_first_item_of(detail::edn::characters_of(text), value);
+}
+
+} // namespace structs
+
+namespace edn
+{
+
+/// Reads the first item of a `text` in JSON or in the diagnostic notation of CBOR (EDN) as a data item of any
+/// kind, for a program that does not know what the text holds:
+/// `cbor::owning<cbor::data_item<std::byte>> item; cbor::edn::parse(text, item);`. The message in `item` is
+/// this one item in CBOR and replaces the message before; its memory is used again. `*item` then goes to
+/// `decode`, `at_path`, `diagnose` and `encode`. `text`, the offset and the errors are those of
+/// `cbor::structs::parse_edn`; after an error, `item` holds no message and an empty `cbor::data_item`. It
+/// throws `std::invalid_argument` where `text` lies in the message of `item`, which then stays as it was. It
+/// throws `std::bad_alloc` where there is no more memory, and `item` is then empty as after an error: the
+/// program catches it, or the process ends.
+template <detail::edn::text_of_the_notation R, detail::edn::byte_of_a_message B>
+const decode_result parse(const R &text, owning<data_item<B>, std::vector<B>> &item)
+{
+    return detail::reader_of_an_owning::change(item, [&text](std::vector<B> &message, data_item<B> &value) {
+        return detail::edn::replace_by_the_first_item_of(message, value, detail::edn::characters_of(text));
+    });
+}
+
+} // namespace edn
+
+} // namespace cbor
+
+#endif
