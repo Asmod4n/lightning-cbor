@@ -96,6 +96,12 @@ concept message_that_ends_or_changes =
     range_of_bytes<std::remove_reference_t<R>> && (!std::ranges::view<std::remove_cvref_t<R>>) &&
     !(std::is_lvalue_reference_v<R> && std::is_const_v<std::remove_reference_t<R>>);
 
+template <class R>
+concept message_that_owns_its_bytes = range_of_bytes<R> && !std::ranges::view<R>;
+
+template <class R>
+concept message_for_views = message_that_owns_its_bytes<R> || std::ranges::borrowed_range<R>;
+
 } // namespace cbor::detail
 
 #endif

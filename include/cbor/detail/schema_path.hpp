@@ -200,14 +200,10 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                     value.an_array_was_entered = true;
                     value.place_of_the_first_array = place;
                 }
-                const std::uint64_t lower = bound_of_a_slice(std::get<K>(Path.segments).index, count);
-                const std::uint64_t upper = std::get<K>(Path.segments).has_an_end
-                                                ? bound_of_a_slice(std::get<K>(Path.segments).end, count)
-                                                : count;
-                const std::uint64_t step = static_cast<std::uint64_t>(std::get<K>(Path.segments).step);
-                if (step == 0 || lower >= upper)
+                const bounds_of_a_slice bounds = bounds_in_an_array(std::get<K>(Path.segments), count);
+                if (bounds.selects_nothing())
                     return {end_of_the_reads, errc{}};
-                for (std::uint64_t before = lower;; before += step) {
+                for (std::uint64_t before = bounds.lower;; before += bounds.step) {
                     decode_result of_the_element{0, errc{}};
                     if constexpr (a_selector_stands_behind_segment<Path, K>()) {
                         of_the_element = read_the_element(before, value);
@@ -224,7 +220,7 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                         end_of_the_reads = of_the_element.offset;
                     else if (of_the_element.ec != errc::path_not_found)
                         return of_the_element;
-                    if (upper - before <= step)
+                    if (bounds.upper - before <= bounds.step)
                         return {end_of_the_reads, errc{}};
                 }
             }
@@ -309,6 +305,14 @@ CBOR_FLATTEN constexpr decode_result read_at_the_schema_path(std::span<const B> 
                 }
             });
     }
+}
+
+template <bool types_are_checked, class T, path_expression Path, byte B, class V, class... Indices>
+constexpr decode_result read_the_item_at_the_schema_path(std::span<const B> encoded, V &value,
+                                                         const Indices... indices)
+{
+    return read_at_the_schema_path<types_are_checked, false, Path, 0, T>(
+        encoded, encoded, std::tuple<Indices...>{indices...}, value);
 }
 
 template <class T, path_expression Path>

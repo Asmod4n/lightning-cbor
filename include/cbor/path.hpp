@@ -7,9 +7,7 @@
 #include "detail/path_walk.hpp"
 #include "structs.hpp"
 
-#include <array>
 #include <ranges>
-#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -27,52 +25,40 @@ namespace structs
 /// After a success, the offset of the result is the place of the item. Bytes after the item are not read.
 template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && (!detail::holds_a_view<T>) &&
-            (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<T>)
 constexpr const decode_result at_path(const R &encoded, T &value, const Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(),
-                                    std::span<const detail::path_argument>{arguments},
+    return detail::read_at_the_path(path.view(), path.steps(), detail::path_arguments_of(indices...),
                                     detail::bytes_of(encoded), value);
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
 template <path_expression path, detail::message_that_ends_or_changes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
-                (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<T>
 void at_path(R &&, T &, Indices...) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`, which is an object that the program declared
 /// const. `encoded` is input only, as `cbor::structs::decode` says.
-template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
+template <path_expression path, detail::message_that_owns_its_bytes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T> &&
-            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<T>
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
                                       const Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(),
-                                    std::span<const detail::path_argument>{arguments},
+    return detail::read_at_the_path(path.view(), path.steps(), detail::path_arguments_of(indices...),
                                     detail::bytes_of(encoded), value);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && detail::holds_a_view<T> && std::ranges::view<R> &&
-            std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<T> &&
+             std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T &value,
                                       const Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::read_at_the_path(path.view(), path.steps(),
-                                    std::span<const detail::path_argument>{arguments},
+    return detail::read_at_the_path(path.view(), path.steps(), detail::path_arguments_of(indices...),
                                     detail::bytes_of(encoded), value);
 }
 
@@ -96,8 +82,8 @@ void at_path(R &&, T &, std::string_view) = CBOR_DELETED("cbor: a view needs a c
 
 /// The same read into a `value` that then points into `encoded`, which is an object that the program declared
 /// const.
-template <range_of_bytes R, detail::stands_for_a_data_item T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+template <detail::message_that_owns_its_bytes R, detail::stands_for_a_data_item T>
+    requires detail::holds_a_view<T>
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), T &value,
                                       const std::string_view path)
 {
@@ -118,7 +104,7 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
 /// The rest is as `cbor::structs::decode` of a `cbor::owning` says.
 template <path_expression path, detail::stands_for_a_data_item T, class Bytes,
           detail::index_argument... Indices>
-    requires(!path.selects_several_items()) && (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::names_one_item_with<path, Indices...>
 constexpr const decode_result at_path(owning<T, Bytes> &both, const Indices... indices)
 {
     return detail::reader_of_an_owning::read(
@@ -162,10 +148,10 @@ void at_path(R &&, Ts &...) = CBOR_DELETED("cbor: a view needs a const message o
 
 /// The same read into values of which one or more then point into `encoded`, which is an object that the
 /// program declared const.
-template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
-          detail::stands_for_a_data_item... Ts>
+template <path_expression first, path_expression second, path_expression... more,
+          detail::message_that_owns_its_bytes R, detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
-            (detail::holds_a_view<Ts> || ...) && (!std::ranges::view<std::remove_cv_t<R>>)
+            (detail::holds_a_view<Ts> || ...)
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(values), Ts &...values)
 {
     return detail::read_at_several_paths<first, second, more...>(detail::bytes_of(encoded), values...);
@@ -185,66 +171,32 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), 
 /// the bytes: `cbor::structs::at_path<"$.cars[*].cc">(encoded, each)`. This form is taken where `path` holds
 /// a wildcard selector (a star in brackets or after a dot) or an array slice selector (`start:end:step` in
 /// brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does not compile). `each`
-/// takes one parameter, whose type says as what each item is read; the reference that it gets is valid during
-/// the call only, and what `each` returns is ignored. An element that does not hold the item that the rest of
-/// `path` names gives no call and no error. An item of another kind than `path` states is an error, where RFC
-/// 9535 selects nothing: a selector on an item that is no array, a name on an item that is no map and no
-/// array, and an item that is not of the type of the parameter; so a wildcard on a map is an error. A name on
-/// an array is an item that is not there. The call ends at the first error, after the calls for the items
-/// before it. After a success, the offset of the result is the place of the first array that a selector
-/// stands on.
+/// takes one parameter, whose type says as what each item is read; the reference or the view that it gets is
+/// valid during the call only, and what `each` returns is ignored. An element that does not hold the item
+/// that the rest of `path` names gives no call and no error. An item of another kind than `path` states is an
+/// error, where RFC 9535 selects nothing: a selector on an item that is no array, a name on an item that is
+/// no map and no array, and an item that is not of the type of the parameter; so a wildcard on a map is an
+/// error. A name on an array is an item that is not there. The call ends at the first error, after the calls
+/// for the items before it. After a success, the offset of the result is the place of the first array that a
+/// selector stands on.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-            (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>) &&
-            (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::selects_items_with<path, Indices...> &&
+             detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+             (!detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> ||
+              detail::message_for_views<R>)
 constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
-                                                  std::span<const detail::path_argument>{arguments},
-                                                  detail::bytes_of(encoded), each);
+    return detail::call_for_each_item_at_the_path(
+        path.view(), path.steps(), detail::path_arguments_of(indices...), detail::bytes_of(encoded), each);
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-                detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-                detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
-                (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
-
-/// The same for an `each` whose parameter is a view into `encoded`. A temporary that owns its bytes does not
-/// compile as `encoded`.
-template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-            detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> &&
-            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
-{
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
-                                                  std::span<const detail::path_argument>{arguments},
-                                                  detail::bytes_of(encoded), each);
-}
-
-/// The same from the bytes that the view `encoded` points at.
-template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
-            detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>> && std::ranges::view<R> &&
-            std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
-{
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::call_for_each_item_at_the_path(path.view(), path.steps(),
-                                                  std::span<const detail::path_argument>{arguments},
-                                                  detail::bytes_of(encoded), each);
-}
+template <path_expression path, detail::message_that_owns_its_bytes R, class F,
+          detail::index_argument... Indices>
+    requires detail::selects_items_with<path, Indices...> &&
+                 detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
+                 detail::holds_a_view<detail::parameter_of<std::remove_reference_t<F>>>
+void at_path(const R &&, F &&, Indices...) = CBOR_DELETED("cbor: a view needs a message with a name");
 
 /// Calls `each` once for every item that `path` selects, with the items that the further paths name inside
 /// that item: `cbor::structs::at_path<"$.statuses[*]", "$.text", "$.user.name">(encoded, [&](std::string_view
@@ -261,57 +213,23 @@ constexpr const decode_result at_path(const R encoded, F &&each, const Indices..
 /// that is overloaded has no one signature and does not compile.
 template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
           detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
-            (!detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type>) &&
-            (sizeof...(Indices) == path.count_of_arguments())
+    requires detail::selects_items_with<path, Indices...> &&
+             detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+             (!detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> ||
+              detail::message_for_views<R>)
 constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
     return detail::call_for_the_fields_of_each_item<path, second, more...>(
-        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
+        detail::path_arguments_of(indices...), detail::bytes_of(encoded), each);
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the views into it are used.
-template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-                detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
-                detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
-                (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
-
-/// The same calls with parameters of which one or more point into `encoded`.
-template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
-            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
-            (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
-{
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::call_for_the_fields_of_each_item<path, second, more...>(
-        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
-}
-
-/// The same calls from the bytes that the view `encoded` points at.
-template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires(path.selects_several_items()) &&
-            detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
-            detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type> &&
-            std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-            (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
-{
-    const std::array<detail::path_argument, sizeof...(Indices)> arguments{
-        detail::as_a_path_argument(indices)...};
-    return detail::call_for_the_fields_of_each_item<path, second, more...>(
-        std::span<const detail::path_argument>{arguments}, detail::bytes_of(encoded), each);
-}
+template <path_expression path, path_expression second, path_expression... more,
+          detail::message_that_owns_its_bytes R, class F, detail::index_argument... Indices>
+    requires detail::selects_items_with<path, Indices...> &&
+                 detail::takes_an_item_for_each_path<std::remove_reference_t<F>, 1 + sizeof...(more)> &&
+                 detail::one_holds_a_view<typename detail::signature_of<std::remove_reference_t<F>>::type>
+void at_path(const R &&, F &&, Indices...) = CBOR_DELETED("cbor: a view needs a message with a name");
 
 } // namespace structs
 

@@ -148,8 +148,8 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// is never the destination of an `encode`, because a vector moves its bytes when it grows, and each view
 /// into it then points to freed memory. A program that needs both copies the vector first. After an
 /// exception, such as `std::bad_alloc`, `value` can still hold views into an earlier message.
-template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+template <detail::message_that_owns_its_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T>
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<true>(detail::bytes_of(encoded), value);
@@ -180,8 +180,8 @@ template <detail::message_that_ends_or_changes R, detail::schema_struct_of_dynam
 void unverified_decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`.
-template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+template <detail::message_that_owns_its_bytes R, detail::schema_struct_of_dynamic_size T>
+    requires detail::holds_a_view<T>
 constexpr const decode_result unverified_decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_schema_from<false>(detail::bytes_of(encoded), value);
@@ -221,46 +221,40 @@ constexpr const decode_result unverified_decode(owning<T, Bytes> &both)
 /// result is the place of the member.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
-            (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<V>)
 constexpr const decode_result at_path(const R &encoded, V &value, const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), value,
+                                                                   indices...);
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
 template <path_expression path, detail::schema_struct T, detail::message_that_ends_or_changes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (sizeof...(Indices) == path.count_of_arguments()) &&
-                 (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V>
 void at_path(R &&, V &, Indices...) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+template <path_expression path, detail::schema_struct T, detail::message_that_owns_its_bytes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V>
 constexpr const decode_result at_path(const R &encoded CBOR_CAPTURED_BY(value), V &value,
                                       const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), value,
+                                                                   indices...);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V> &&
+             std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), V &value,
                                       const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<true, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), value,
+                                                                   indices...);
 }
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
@@ -268,46 +262,40 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), V
 /// `std::u8string` is UTF-8.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
-    requires(!detail::holds_a_view<V>) && (sizeof...(Indices) == path.count_of_arguments()) &&
-            (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<V>)
 constexpr const decode_result unverified_at_path(const R &encoded, V &value, const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), value,
+                                                                    indices...);
 }
 
 /// Does not compile: a view points into `encoded`, so `encoded` is const and has a name, or is a view itself.
 template <path_expression path, detail::schema_struct T, detail::message_that_ends_or_changes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (sizeof...(Indices) == path.count_of_arguments()) &&
-                 (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V>
 void unverified_at_path(R &&, V &, Indices...) = CBOR_DELETED("cbor: a view needs a const message or a span");
 
 /// The same read into a `value` that then points into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
+template <path_expression path, detail::schema_struct T, detail::message_that_owns_its_bytes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && (!std::ranges::view<std::remove_cv_t<R>>) &&
-             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V>
 constexpr const decode_result unverified_at_path(const R &encoded CBOR_CAPTURED_BY(value), V &value,
                                                  const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), value,
+                                                                    indices...);
 }
 
 /// The same read from the bytes that the view `encoded` points at.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
-    requires detail::holds_a_view<V> && std::ranges::view<R> && std::ranges::borrowed_range<R> &&
-             (sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...> && detail::holds_a_view<V> &&
+             std::ranges::view<R> && std::ranges::borrowed_range<R>
 constexpr const decode_result unverified_at_path(const R encoded CBOR_CAPTURED_BY(value), V &value,
                                                  const Indices... indices)
 {
-    const auto bytes = detail::bytes_of(encoded);
-    return detail::read_at_the_schema_path<false, false, path, 0, T>(
-        bytes, bytes, std::tuple<Indices...>{indices...}, value);
+    return detail::read_the_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), value,
+                                                                    indices...);
 }
 
 /// Reads the one member that `path` names in a `T` at the start of the message in `both` into the value in
@@ -315,7 +303,7 @@ constexpr const decode_result unverified_at_path(const R encoded CBOR_CAPTURED_B
 /// person>(name);`. The rest is as `cbor::structs::decode` of a `cbor::owning` says.
 template <path_expression path, detail::schema_struct T, class V, class Bytes,
           detail::index_argument... Indices>
-    requires(sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...>
 constexpr const decode_result at_path(owning<V, Bytes> &both, const Indices... indices)
 {
     return detail::reader_of_an_owning::read(
@@ -325,7 +313,7 @@ constexpr const decode_result at_path(owning<V, Bytes> &both, const Indices... i
 /// The same read for a peer that the program trusts, with the checks of `unverified_at_path`.
 template <path_expression path, detail::schema_struct T, class V, class Bytes,
           detail::index_argument... Indices>
-    requires(sizeof...(Indices) == path.count_of_arguments()) && (!path.selects_several_items())
+    requires detail::names_one_item_with<path, Indices...>
 constexpr const decode_result unverified_at_path(owning<V, Bytes> &both, const Indices... indices)
 {
     return detail::reader_of_an_owning::read(both, [=](const auto bytes, V &value) {
@@ -339,18 +327,18 @@ constexpr const decode_result unverified_at_path(owning<V, Bytes> &both, const I
 /// (`start:end:step` in brackets, each part optional, as RFC 9535 section 2.3.4 says; a negative step does
 /// not compile), on a `std::vector`, a `std::deque`, a `std::list`, a `std::span` or a `std::array`. `each`
 /// takes the member that `path` names: a text as a `std::string_view`, a byte string as a `std::span<const
-/// std::byte>`, every other type as a reference to const, which is valid during the call only; what `each`
-/// returns is ignored. It checks the type of each item that it reads. The walk goes forward only: an element
-/// or a member that starts before the end of the bytes that the walk has read is an error, so the work is
-/// bounded by the size of `encoded`. An element in which a `std::optional` on the way is empty, or which has
-/// no element at an index of `path`, gives no call and no error. The call ends at the first error, after the
-/// calls for the items before it. After a success, the offset of the result is the place of the first
-/// container that a selector stands on.
+/// std::byte>`, every other type as a reference to const. The view or the reference is valid during the call
+/// only; what `each` returns is ignored. It checks the type of each item that it reads. The walk goes forward
+/// only: an element or a member that starts before the end of the bytes that the walk has read is an error,
+/// so the work is bounded by the size of `encoded`. An element in which a `std::optional` on the way is
+/// empty, or which has no element at an index of `path`, gives no call and no error. The call ends at the
+/// first error, after the calls for the items before it. After a success, the offset of the result is the
+/// place of the first container that a selector stands on.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             detail::selects_items_with<path, Indices...> &&
+             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>> || detail::message_for_views<R>)
 constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
@@ -358,38 +346,12 @@ constexpr const decode_result at_path(const R &encoded, F &&each, const Indices.
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+template <path_expression path, detail::schema_struct T, detail::message_that_owns_its_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
-                 (!std::ranges::view<std::remove_cv_t<R>>) &&
-                 (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &&encoded, F &&each, const Indices... indices) = delete;
-
-/// The same for a member that `each` gets as a view into `encoded`. A temporary that owns its bytes does not
-/// compile as `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
-             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R &encoded, F &&each, const Indices... indices)
-{
-    return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
-                                                                        std::tuple<Indices...>{indices...});
-}
-
-/// The same from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
-             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result at_path(const R encoded, F &&each, const Indices... indices)
-{
-    return detail::call_for_each_item_at_the_schema_path<true, T, path>(detail::bytes_of(encoded), each,
-                                                                        std::tuple<Indices...>{indices...});
-}
+                 detail::selects_items_with<path, Indices...> &&
+                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>>
+void at_path(const R &&, F &&, Indices...) = CBOR_DELETED("cbor: a view needs a message with a name");
 
 /// The walk for a peer that the program trusts. It checks that each place lies inside `encoded`, each index
 /// and each selector against the count of its container, and that the walk goes forward only; it does not
@@ -397,8 +359,8 @@ constexpr const decode_result at_path(const R encoded, F &&each, const Indices..
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>>) &&
-             (sizeof...(Indices) == path.count_of_arguments())
+             detail::selects_items_with<path, Indices...> &&
+             (!detail::holds_a_view<detail::leaf_of_the_walk<T, path>> || detail::message_for_views<R>)
 constexpr const decode_result unverified_at_path(const R &encoded, F &&each, const Indices... indices)
 {
     return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
@@ -406,38 +368,13 @@ constexpr const decode_result unverified_at_path(const R &encoded, F &&each, con
 }
 
 /// Does not compile: a temporary that owns its bytes ends before the view into it is used.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
+template <path_expression path, detail::schema_struct T, detail::message_that_owns_its_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
-                 (!std::ranges::view<std::remove_cv_t<R>>) &&
-                 (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result unverified_at_path(const R &&encoded, F &&each,
-                                                 const Indices... indices) = delete;
-
-/// The same for a member that `each` gets as a view into `encoded`.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> &&
-             (!std::ranges::view<std::remove_cv_t<R>>) && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result unverified_at_path(const R &encoded, F &&each, const Indices... indices)
-{
-    return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
-                                                                         std::tuple<Indices...>{indices...});
-}
-
-/// The same from the bytes that the view `encoded` points at.
-template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
-          detail::index_argument... Indices>
-    requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
-             detail::holds_a_view<detail::leaf_of_the_walk<T, path>> && std::ranges::view<R> &&
-             std::ranges::borrowed_range<R> && (sizeof...(Indices) == path.count_of_arguments())
-constexpr const decode_result unverified_at_path(const R encoded, F &&each, const Indices... indices)
-{
-    return detail::call_for_each_item_at_the_schema_path<false, T, path>(detail::bytes_of(encoded), each,
-                                                                         std::tuple<Indices...>{indices...});
-}
+                 detail::selects_items_with<path, Indices...> &&
+                 detail::holds_a_view<detail::leaf_of_the_walk<T, path>>
+void unverified_at_path(const R &&, F &&,
+                        Indices...) = CBOR_DELETED("cbor: a view needs a message with a name");
 
 /// Overwrites the one member that `path` names in the `T` at the start of `encoded` with `member`, where the
 /// bytes stand: `cbor::schema::replace_at_path<"$.engine.cc", car>(encoded, cc)`. No other byte changes, and

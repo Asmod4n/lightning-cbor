@@ -110,7 +110,7 @@ void decode(R &&, T &) = CBOR_DELETED("cbor: a view needs a const message or a s
 /// needs both copies the vector first. After an exception, such as `std::bad_alloc`, `value` can still hold
 /// views into an earlier message.
 template <range_of_bytes R, detail::stands_for_a_data_item T>
-    requires detail::holds_a_view<T> && (!std::ranges::view<std::remove_cv_t<R>>)
+    requires detail::holds_a_view<T> && detail::message_that_owns_its_bytes<R>
 constexpr const decode_result decode(const R &encoded CBOR_CAPTURED_BY(value), T &value)
 {
     return detail::decode_from(detail::bytes_of(encoded), value);

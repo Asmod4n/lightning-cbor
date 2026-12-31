@@ -231,21 +231,19 @@ template <byte B, class Leaf, class F> struct walk_over_plain_cbor {
         }
         const segment &slice = segments.subspan(before_the_slice).front();
         const std::uint64_t count = container.argument;
-        const std::uint64_t lower = bound_of_a_slice(slice.index, count);
-        const std::uint64_t upper = slice.has_an_end ? bound_of_a_slice(slice.end, count) : count;
-        const std::uint64_t step = static_cast<std::uint64_t>(slice.step);
+        const bounds_of_a_slice bounds = bounds_in_an_array(slice, count);
         const std::span<const segment> inside = segments.subspan(before_the_slice + 1);
         const std::span<const path_argument> arguments_inside = arguments.subspan(arguments_to_the_array);
         std::uint64_t elements_passed = 0;
-        if (step != 0 && lower < upper) {
-            at = skip_data_items(std::move(at), lower, encoded, report);
-            for (std::uint64_t index = lower; at;) {
+        if (!bounds.selects_nothing()) {
+            at = skip_data_items(std::move(at), bounds.lower, encoded, report);
+            for (std::uint64_t index = bounds.lower; at;) {
                 at = call_for_each_selected_item(std::move(at), inside, arguments_inside, false, true);
                 elements_passed = index + 1;
-                if (!at || upper - elements_passed < step) [[unlikely]]
+                if (!at || bounds.upper - elements_passed < bounds.step) [[unlikely]]
                     break;
-                at = skip_data_items(std::move(at), step - 1, encoded, report);
-                index += step;
+                at = skip_data_items(std::move(at), bounds.step - 1, encoded, report);
+                index += bounds.step;
             }
             if (!at) [[unlikely]]
                 return {};

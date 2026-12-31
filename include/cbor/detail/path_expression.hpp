@@ -146,6 +146,12 @@ template <index_argument T> constexpr path_argument as_a_path_argument(T index) 
     return {static_cast<std::int64_t>(index), true};
 }
 
+template <index_argument... Indices>
+constexpr std::array<path_argument, sizeof...(Indices)> path_arguments_of(Indices... indices) noexcept
+{
+    return {as_a_path_argument(indices)...};
+}
+
 enum class fault_of_a_path : std::uint8_t {
     none,
     no_root_identifier,
@@ -358,6 +364,20 @@ constexpr std::uint64_t bound_of_a_slice(std::int64_t bound, std::uint64_t count
     return distance <= count ? count - distance : 0;
 }
 
+struct bounds_of_a_slice {
+    std::uint64_t lower;
+    std::uint64_t upper;
+    std::uint64_t step;
+    constexpr bool selects_nothing() const noexcept { return step == 0 || lower >= upper; }
+};
+
+constexpr bounds_of_a_slice bounds_in_an_array(const segment &slice, std::uint64_t count) noexcept
+{
+    return {bound_of_a_slice(slice.index, count),
+            slice.has_an_end ? bound_of_a_slice(slice.end, count) : count,
+            static_cast<std::uint64_t>(slice.step)};
+}
+
 constexpr std::size_t count_of_arguments_of(std::span<const segment> segments) noexcept
 {
     return static_cast<std::size_t>(std::ranges::count_if(segments, &segment::takes_an_argument));
@@ -401,13 +421,12 @@ template <std::size_t N> struct path_expression {
     /// The count of indices that a call gives: one for each pair of braces in the query.
     constexpr std::size_t count_of_arguments() const noexcept
     {
-        return static_cast<std::size_t>(std::ranges::count_if(steps(), &detail::segment::takes_an_argument));
+        return detail::count_of_arguments_of(steps());
     }
     /// The count of arguments that the segments before segment `k` take.
     constexpr std::size_t count_of_arguments_before(std::size_t k) const noexcept
     {
-        return static_cast<std::size_t>(
-            std::ranges::count_if(steps().first(k), &detail::segment::takes_an_argument));
+        return detail::count_of_arguments_of(steps().first(k));
     }
     constexpr std::span<const detail::segment> steps() const & noexcept
     {
@@ -420,6 +439,15 @@ template <std::size_t N> struct path_expression {
         return std::ranges::any_of(steps(), &detail::segment::is_a_slice);
     }
 };
+
+namespace detail
+{
+template <auto path, class... Indices>
+concept names_one_item_with =
+    !path.selects_several_items() && sizeof...(Indices) == path.count_of_arguments();
+template <auto path, class... Indices>
+concept selects_items_with = path.selects_several_items() && sizeof...(Indices) == path.count_of_arguments();
+} // namespace detail
 
 } // namespace cbor
 
