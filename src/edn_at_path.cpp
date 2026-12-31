@@ -94,18 +94,13 @@ class walk_over_the_notation
     {
         if (!takes_the_blank_space() || !takes_an_item()) [[unlikely]]
             return {not_found(), 0};
-        std::size_t start_of_the_next = place_of(text.remaining());
-        if (!text.takes_the_blank_space(blank_of_the_notation))
-            return {found({}, {}), start_of_the_next};
-        const bool has_a_blank = place_of(text.remaining()) != start_of_the_next;
-        if (!text.takes(',') && !has_a_blank && !text.is_at_the_end()) [[unlikely]] {
+        const std::optional<std::size_t> size_of_the_separator =
+            size_of_the_separator_at_the_start_of(text.remaining());
+        if (!size_of_the_separator) [[unlikely]] {
             fails_here();
             return {not_found(), 0};
         }
-        start_of_the_next = place_of(text.remaining());
-        if (text.takes_the_blank_space(blank_of_the_notation))
-            start_of_the_next = place_of(text.remaining());
-        return {found({}, {}), start_of_the_next};
+        return {found({}, {}), place_of(text.remaining()) + *size_of_the_separator};
     }
 
   private:
@@ -400,6 +395,11 @@ decode_result replace_by_the_first_item_of(std::vector<B> &message, data_item<B>
         throw_invalid_argument("cbor: parse does not read a text that stands in the message it replaces");
     item = data_item<B>{};
     message.clear();
+    if (const std::optional<place_of_an_item> place = append_the_first_item_of_the_text(message, text))
+        [[likely]] {
+        fills_a_data_item::with(item, std::span<const B>{message});
+        return {place->start_of_the_next, errc{}};
+    }
     const auto [found, start_of_the_next] = first_item_of(text);
     if (found.result.ec != errc{}) [[unlikely]]
         return found.result;

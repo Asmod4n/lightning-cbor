@@ -2,16 +2,19 @@
 // the order of the draft. https://datatracker.ietf.org/doc/html/draft-ietf-cbor-edn-literals-29#section-5
 #include "edn_characters.hpp"
 #include "edn_common.hpp"
+#include "edn_decimal.hpp"
 #include "edn_time.hpp"
 
 #include <cbor/detail/bignum.hpp>
 #include <cbor/detail/characters_to_read.hpp>
 #include <cbor/detail/floating_point.hpp>
+#include <cbor/detail/macros.hpp>
 #include <cbor/detail/sink.hpp>
 #include <cbor/detail/time_text.hpp>
 #include <cbor/detail/utf8.hpp>
 #include <cbor/edn.hpp>
 #include <cbor/ip.hpp>
+#include <cbor/parse_edn.hpp>
 #if defined(WITH_GMP)
 #include <cbor/gmp.hpp>
 #endif
@@ -21,7 +24,7 @@
 #include <bit>
 #include <charconv>
 #include <cstdint>
-#include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -62,6 +65,7 @@ constexpr std::uint8_t value_of_the_digit_of_base_64(char digit) noexcept
 {
     return std::span{values_of_the_digits_of_base_64}.subspan(to_uint8(digit)).front();
 }
+
 struct epoch_based_time {
     std::int64_t seconds;
     std::string_view digits_of_the_fraction;
@@ -86,7 +90,7 @@ inline std::string decimal_number_of(const epoch_based_time &time)
            (counts_back_from_the_next_second ? one_minus_the_fraction(digits) : digits);
 }
 
-enum class container_of_the_text : std::uint8_t {
+enum class container_of_the_text : std::uint64_t {
     array,
     map,
     tag,
@@ -104,10 +108,12 @@ enum class container_of_the_text : std::uint8_t {
 
 struct open_container_of_the_text {
     container_of_the_text kind;
-    std::string_view text_at_its_start;
+    std::size_t size_of_the_text_from_its_start;
     std::size_t place_in_the_message;
     std::uint64_t count_of_items;
 };
+using open_containers_of_the_text = std::array<open_container_of_the_text, greatest_count_of_open_containers>;
+using room_for_the_open_containers = std::span<open_container_of_the_text, greatest_count_of_open_containers>;
 
 constexpr std::string_view token_that_closes(container_of_the_text kind) noexcept
 {
@@ -140,15 +146,791 @@ constexpr std::optional<container_of_the_text> container_of_the_prefix(std::stri
     return std::nullopt;
 }
 
+inline constexpr std::size_t size_of_a_block = 16;
+inline constexpr std::size_t size_of_a_long_block = 64;
+inline constexpr std::uint64_t high_bit_of_each_octet = 0x8080808080808080;
+inline constexpr std::size_t room_behind_a_usual_item = 32;
+inline constexpr std::size_t growth_for_one_item = 256;
+inline constexpr std::size_t growth_for_a_whole_text = 4096;
+
+using block_of_characters = std::array<char, size_of_a_block>;
+using words_of_a_block = std::array<std::uint64_t, size_of_a_block / sizeof(std::uint64_t)>;
+
+template <std::same_as<bool>... T> constexpr bool any_holds(T... conditions) noexcept
+{
+    return (static_cast<unsigned>(conditions) | ...) != 0;
+}
+template <std::same_as<bool>... T> constexpr bool all_hold(T... conditions) noexcept
+{
+    return (static_cast<unsigned>(conditions) & ...) != 0;
+}
+
+[[gnu::always_inline]] constexpr block_of_characters first_block_of(std::string_view text) noexcept
+{
+    block_of_characters block{};
+    if (text.size() >= size_of_a_block) [[likely]]
+        std::ranges::copy(std::span<const char>{text}.first<size_of_a_block>(), block.begin());
+    else
+        std::ranges::copy(text, block.begin());
+    return block;
+}
+
+template <class Predicate>
+[[gnu::always_inline]] constexpr std::size_t place_of_the_first_in(const block_of_characters &block,
+                                                                   Predicate predicate) noexcept
+{
+    constexpr std::uint8_t every_bit = std::numeric_limits<std::uint8_t>::max();
+    auto octets = std::bit_cast<std::array<std::uint8_t, size_of_a_block>>(block);
+    for (std::uint8_t &octet : octets)
+        octet = predicate(octet) ? every_bit : std::uint8_t{0};
+    const auto [first, second] = std::bit_cast<words_of_a_block>(octets);
+    const auto bits_before = [](std::uint64_t half) {
+        return static_cast<std::size_t>(std::endian::native == std::endian::little ? std::countr_zero(half)
+                                                                                   : std::countl_zero(half));
+    };
+    return (bits_before(first) + (first == 0 ? bits_before(second) : 0)) / rfc8949::bits_of_a_byte;
+}
+
+constexpr std::string_view behind_the_first(std::size_t count, std::string_view text) noexcept
+{
+    std::string_view rest = text;
+    rest.remove_prefix(count);
+    return rest;
+}
+
+struct plain_characters {
+    std::size_t count;
+    std::uint64_t high_bits;
+    constexpr bool can_hold_characters_of_several_octets() const noexcept { return high_bits != 0; }
+};
+
+[[gnu::always_inline]] constexpr plain_characters plain_characters_at_the_start_of(std::string_view text,
+                                                                                   char quote) noexcept
+{
+    const auto ends_them = [quote = to_uint8(quote)](std::uint8_t octet) {
+        return any_holds(octet == quote, octet == to_uint8('\\'), octet < first_printable_character);
+    };
+    std::string_view rest = text;
+    std::uint64_t bits_of_all = 0;
+    for (;;) {
+        const block_of_characters block = first_block_of(rest);
+        for (const std::uint64_t word : std::bit_cast<words_of_a_block>(block))
+            bits_of_all |= word;
+        const std::size_t place = std::min(place_of_the_first_in(block, ends_them), rest.size());
+        rest.remove_prefix(place);
+        if (place != size_of_a_block) [[likely]]
+            return {text.size() - rest.size(), bits_of_all & high_bit_of_each_octet};
+        while (rest.size() >= size_of_a_long_block) {
+            std::uint8_t is_found = 0;
+            std::uint8_t bits_of_the_block = 0;
+            for (const char c : std::span<const char>{rest}.first<size_of_a_long_block>()) {
+                is_found |= static_cast<std::uint8_t>(ends_them(to_uint8(c)));
+                bits_of_the_block |= to_uint8(c);
+            }
+            if (is_found != 0)
+                break;
+            bits_of_all |= bits_of_the_block;
+            rest.remove_prefix(size_of_a_long_block);
+        }
+    }
+}
+
+constexpr bool is_a_character_of_the_blank_space(std::uint8_t octet) noexcept
+{
+    return any_holds(octet == to_uint8(' '), octet == to_uint8('\n'), octet == to_uint8('\r'),
+                     octet == to_uint8('\t'));
+}
+
+[[gnu::always_inline]] constexpr std::string_view
+behind_the_run_of_blank_characters_of(std::string_view text) noexcept
+{
+    std::string_view rest = text;
+    while (!rest.empty() && is_a_character_of_the_blank_space(to_uint8(rest.front())))
+        rest.remove_prefix(1);
+    return rest;
+}
+
+[[gnu::always_inline]] constexpr std::string_view
+behind_the_blank_characters_of(std::string_view text) noexcept
+{
+    if (text.empty() || to_uint8(text.front()) > to_uint8(' '))
+        return text;
+    const std::string_view rest = behind_the_first(1, text);
+    if (text.front() == ' ' && (rest.empty() || to_uint8(rest.front()) > to_uint8(' ')))
+        return rest;
+    return behind_the_run_of_blank_characters_of(text);
+}
+
+inline constexpr std::size_t octets_before_a_tail = rfc3629::most_octets_of_a_character - 1;
+inline constexpr std::uint8_t least_first_octet_of_two = 0xc2;
+inline constexpr std::uint8_t least_tail_behind_e0 = 0xa0;
+inline constexpr std::uint8_t first_octet_of_the_surrogates = 0xed;
+inline constexpr std::uint8_t first_tail_of_the_surrogates = 0xa0;
+inline constexpr std::uint8_t least_tail_behind_f0 = 0x90;
+inline constexpr std::uint8_t greatest_first_octet = 0xf4;
+inline constexpr std::uint8_t greatest_tail_behind_f4 = 0x8f;
+
+constexpr bool is_out_of_place_in_utf8(std::uint8_t octet, std::uint8_t first_before,
+                                       std::uint8_t second_before, std::uint8_t third_before) noexcept
+{
+    const bool is_a_tail = all_hold(octet >= rfc3629::tail_octet, octet < rfc3629::first_octet_of_two);
+    const bool must_be_a_tail =
+        any_holds(first_before >= rfc3629::first_octet_of_two, second_before >= rfc3629::first_octet_of_three,
+                  third_before >= rfc3629::first_octet_of_four);
+    return any_holds(
+        is_a_tail != must_be_a_tail,
+        all_hold(octet >= rfc3629::first_octet_of_two, octet < least_first_octet_of_two),
+        all_hold(first_before == rfc3629::first_octet_of_three, octet < least_tail_behind_e0),
+        all_hold(first_before == first_octet_of_the_surrogates, octet >= first_tail_of_the_surrogates),
+        all_hold(first_before == rfc3629::first_octet_of_four, octet < least_tail_behind_f0),
+        all_hold(first_before == greatest_first_octet, octet > greatest_tail_behind_f4),
+        octet > greatest_first_octet);
+}
+
+[[gnu::always_inline]] constexpr bool
+goes_on_in_utf8(std::span<const char, octets_before_a_tail + size_of_a_block> text) noexcept
+{
+    using octets = std::array<std::uint8_t, size_of_a_block>;
+    const auto octets_at = [text]<std::size_t place>() {
+        std::array<char, size_of_a_block> block{};
+        std::ranges::copy(text.template subspan<place, size_of_a_block>(), block.begin());
+        return std::bit_cast<octets>(block);
+    };
+    const octets third_before = octets_at.template operator()<0>();
+    const octets second_before = octets_at.template operator()<1>();
+    const octets first_before = octets_at.template operator()<2>();
+    octets octets_to_check = octets_at.template operator()<3>();
+    auto first = std::span{first_before}.begin();
+    auto second = std::span{second_before}.begin();
+    auto third = std::span{third_before}.begin();
+    for (std::uint8_t &octet : octets_to_check)
+        octet = is_out_of_place_in_utf8(octet, *first++, *second++, *third++) ? 1 : 0;
+    const auto [front, back] = std::bit_cast<words_of_a_block>(octets_to_check);
+    return (front | back) == 0;
+}
+
+constexpr bool holds_only_characters_of_utf8(std::string_view text) noexcept
+{
+    std::span<const char> rest{text};
+    while (!rest.empty()) {
+        const std::size_t count = first_character_of(rest).count_of_octets;
+        if (count == 0) [[unlikely]]
+            return false;
+        rest = rest.subspan(count);
+    }
+    return true;
+}
+
+CBOR_NOINLINE constexpr bool ends_in_utf8(std::span<const char> text, std::size_t count) noexcept
+{
+    constexpr std::size_t size_of_a_step = octets_before_a_tail + size_of_a_block;
+    if (text.size() < count + octets_before_a_tail || text.size() < size_of_a_step)
+        return holds_only_characters_of_utf8(std::string_view{text.last(count)});
+    for (std::span<const char> rest = text.last(count + octets_before_a_tail); rest.size() > size_of_a_step;
+         rest = rest.subspan(size_of_a_block))
+        if (!goes_on_in_utf8(rest.first<size_of_a_step>())) [[unlikely]]
+            return false;
+    return goes_on_in_utf8(text.last<size_of_a_step>());
+}
+
+inline constexpr std::size_t digits_of_a_usual_exponent = 4;
+
+template <byte_of_a_message B> class message_with_room
+{
+  public:
+    message_with_room(std::vector<B> &destination, std::size_t growth, std::size_t size_of_the_text)
+        : whole{destination}, used{destination.size()}, least_growth{growth},
+          greatest_growth{size_of_the_text + growth_for_one_item}
+    {
+    }
+    std::size_t size() const noexcept { return used; }
+    std::span<B> written() noexcept { return std::span{whole}.first(used); }
+    std::span<B> room() noexcept { return std::span{whole}.subspan(used); }
+    std::span<B> written_and_room() noexcept { return std::span{whole}; }
+    void shrink_to(std::size_t size) noexcept { used = size; }
+    void make_room_where_none_is_left()
+    {
+        if (used == whole.size()) [[unlikely]]
+            make_room_for(used == whole.capacity() ? 1 : 0);
+    }
+
+    template <std::ranges::contiguous_range R> void put(const R &bytes)
+    {
+        const std::span<const std::ranges::range_value_t<R>> added{bytes};
+        if (room().size() < added.size()) [[unlikely]]
+            make_room_for(added.size());
+        std::ranges::copy(view_as<B>(added), room().begin());
+        used += added.size();
+    }
+    void put_head(const shortest_head &head) { put(head.used()); }
+    void insert_at(std::size_t place, std::span<const std::byte> bytes)
+    {
+        if (bytes.empty())
+            return;
+        const std::size_t size_before = used;
+        put(bytes);
+        const std::span<B> behind = written().subspan(place);
+        std::ranges::copy_backward(behind.first(size_before - place), behind.end());
+        std::ranges::copy(view_as<B>(bytes), behind.begin());
+    }
+    void erase_at(std::size_t place) noexcept
+    {
+        const std::span<B> behind = written().subspan(place);
+        std::ranges::copy(behind.subspan(1), behind.begin());
+        --used;
+    }
+
+  private:
+    CBOR_NOINLINE void make_room_for(std::size_t added)
+    {
+        const std::size_t least = used + added;
+        const bool is_reserved = least <= whole.capacity();
+        const std::size_t first_growth = is_reserved ? growth_for_a_whole_text : least_growth;
+        const std::size_t most = least + std::min(greatest_growth, std::max(least, first_growth));
+        whole.resize(is_reserved ? std::min(most, whole.capacity()) : most);
+    }
+
+    std::vector<B> &whole;
+    std::size_t used;
+    std::size_t least_growth;
+    std::size_t greatest_growth;
+};
+
+inline constexpr std::size_t count_of_octets = std::size_t{std::numeric_limits<std::uint8_t>::max()} + 1;
+inline constexpr auto plain_characters_of_ascii = [] {
+    std::array<bool, count_of_octets> are_plain{};
+    for (unsigned octet = first_printable_character; octet < rfc3629::tail_octet; ++octet)
+        element_at(are_plain, octet) = octet != '"' && octet != '\\';
+    return are_plain;
+}();
+constexpr bool is_a_plain_character_of_ascii(char c) noexcept
+{
+    return element_at(plain_characters_of_ascii, to_uint8(c));
+}
+
+[[gnu::always_inline]] constexpr std::size_t
+count_of_plain_characters_in(std::span<const char, size_of_a_block> block) noexcept
+{
+    std::size_t count = 0;
+    const auto is_plain = [&count](char c, std::size_t place) __attribute__((always_inline)) {
+        if (!is_a_plain_character_of_ascii(c))
+            return false;
+        count = place + 1;
+        return true;
+    };
+    [block, &is_plain]<std::size_t... places>(std::index_sequence<places...>) __attribute__((always_inline)) {
+        std::ignore = (is_plain(block.template subspan<places>().front(), places) && ...);
+    }(std::make_index_sequence<size_of_a_block>{});
+    return count;
+}
+
+inline constexpr std::size_t size_of_the_head_of_a_usual_string_with_escapes = 2;
+inline constexpr auto meanings_of_the_short_escapes = [] {
+    std::array<char, count_of_octets> meanings{};
+    constexpr std::string_view letters = "\"\\/bfnrt";
+    constexpr std::string_view characters = "\"\\/\b\f\n\r\t";
+    for (const auto [letter, character] : std::views::zip(letters, characters))
+        element_at(meanings, to_uint8(letter)) = character;
+    return meanings;
+}();
+
+template <byte_of_a_message B> struct place_of_the_reader {
+    std::string_view rest;
+    std::span<B> room;
+    std::size_t depth = 0;
+    bool is_before_an_item = true;
+    separator_of_the_items before_the_next = separator_of_the_items::is_complete;
+    std::size_t size_behind_the_whole_items = 0;
+    bool ends_behind_an_item = false;
+};
+
+template <byte_of_a_message B> class reader_of_the_usual_items
+{
+  public:
+    reader_of_the_usual_items(std::string_view text, std::span<B> message, room_for_the_open_containers open,
+                              const place_of_the_reader<B> &start) noexcept
+        : whole_text{text}, all{message}, containers{open}, rest{start.rest}, room{start.room},
+          depth{start.depth}, before_the_next{start.before_the_next},
+          size_behind_the_whole_items{start.size_behind_the_whole_items},
+          ends_behind_an_item{start.ends_behind_an_item}
+    {
+        if (depth != 0) {
+            goes_on_in(element_at(containers, depth - 1));
+        }
+    }
+
+    [[gnu::always_inline]] place_of_the_reader<B> reads(bool starts_before_an_item) noexcept
+    {
+        const bool is_the_value_behind_a_key = is_a_map && count % 2 != 0;
+        if (!starts_before_an_item && is_a_map && !is_the_value_behind_a_key) [[unlikely]]
+            return stops(false);
+        bool is_behind_an_item = !starts_before_an_item;
+        bool is_behind_a_key = is_the_value_behind_a_key && starts_before_an_item;
+        for (;;) {
+            if (!is_behind_an_item) {
+                if (rest.empty() || room.size() < room_behind_a_usual_item) [[unlikely]]
+                    return stops(true);
+                if (is_a_map && !is_behind_a_key) {
+                    if (rest.front() != '"' || !takes_a_string()) [[unlikely]]
+                        return stops(true);
+                    const std::string_view behind = behind_the_blank_characters_of(rest);
+                    if (!behind.starts_with(':')) [[unlikely]]
+                        return stops(false);
+                    const std::string_view at_the_value =
+                        behind_the_blank_characters_of(behind_the_first(1, behind));
+                    if (is_at_the_end_or_at_a_comment(at_the_value)) [[unlikely]]
+                        return stops(false);
+                    rest = at_the_value;
+                    ++count;
+                    if (room.size() < room_behind_a_usual_item) [[unlikely]]
+                        return stops(true);
+                }
+                is_behind_a_key = false;
+                const char first = rest.front();
+                if (first == '"') {
+                    if (!takes_a_string()) [[unlikely]]
+                        return stops(true);
+                } else if (first == '{' || first == '[') {
+                    const std::string_view behind = behind_the_blank_characters_of(behind_the_first(1, rest));
+                    if (depth == containers.size() || is_at_the_end_or_at_a_comment(behind) ||
+                        behind.front() == '_') [[unlikely]]
+                        return stops(true);
+                    opens(first == '{');
+                    rest = behind;
+                    if (behind.front() != (first == '{' ? '}' : ']')) [[likely]]
+                        continue;
+                    rest = behind_the_first(1, behind);
+                    closes();
+                } else if (first <= '9') {
+                    if (!takes_a_number()) [[unlikely]]
+                        return stops(true);
+                } else if (!takes_a_word()) [[unlikely]] {
+                    return stops(true);
+                }
+            }
+            is_behind_an_item = false;
+            for (;;) {
+                const std::string_view behind = behind_the_blank_characters_of(rest);
+                if (is_at_the_end_or_at_a_comment(behind)) [[unlikely]]
+                    return stops(false);
+                const char next = behind.front();
+                if (depth == 0) [[unlikely]] {
+                    if (ends_behind_an_item || behind.size() == rest.size() || next == ',')
+                        return stops(false);
+                    size_behind_the_whole_items = all.size() - room.size();
+                    before_the_next = separator_of_the_items::is_a_blank;
+                    rest = behind;
+                    break;
+                }
+                const char bracket = is_a_map ? '}' : ']';
+                if (next == ',') [[likely]] {
+                    const std::string_view at_the_next =
+                        behind_the_blank_characters_of(behind_the_first(1, behind));
+                    if (is_at_the_end_or_at_a_comment(at_the_next) || at_the_next.front() == bracket ||
+                        !(is_a_map || is_an_array)) [[unlikely]]
+                        return stops(false);
+                    rest = at_the_next;
+                    ++count;
+                    break;
+                }
+                if (next != bracket || !(is_a_map || is_an_array) || room.size() < room_behind_a_usual_item)
+                    [[unlikely]]
+                    return stops(false);
+                rest = behind_the_first(1, behind);
+                ++count;
+                closes();
+                const bool is_behind_a_container_as_a_key = is_a_map && count % 2 == 0;
+                if (is_behind_a_container_as_a_key) [[unlikely]]
+                    return stops(false);
+            }
+        }
+    }
+
+  private:
+    struct place_behind_an_item {
+        std::string_view rest;
+        std::span<B> room;
+        bool is_read = false;
+    };
+
+    [[gnu::always_inline]] place_of_the_reader<B> stops(bool is_before_an_item) noexcept
+    {
+        keeps_the_count_of_the_innermost();
+        return {rest,
+                room,
+                depth,
+                is_before_an_item,
+                before_the_next,
+                size_behind_the_whole_items,
+                ends_behind_an_item};
+    }
+
+    static constexpr bool is_at_the_end_or_at_a_comment(std::string_view text) noexcept
+    {
+        return text.empty() || text.front() == '#' || text.front() == '/';
+    }
+
+    [[gnu::always_inline]] void keeps_the_count_of_the_innermost() noexcept
+    {
+        if (depth != 0)
+            element_at(containers, depth - 1).count_of_items = count;
+    }
+
+    [[gnu::always_inline]] void opens(bool opens_a_map) noexcept
+    {
+        keeps_the_count_of_the_innermost();
+        place = all.size() - room.size();
+        element_at(containers, depth) = {
+            opens_a_map ? container_of_the_text::map : container_of_the_text::array, rest.size(), place, 0};
+        ++depth;
+        is_a_map = opens_a_map;
+        is_an_array = !opens_a_map;
+        count = 0;
+        room = room.subspan(rfc8949::size_of_initial_byte);
+    }
+
+    [[gnu::always_inline]] void closes() noexcept
+    {
+        const std::uint64_t argument = is_a_map ? count / 2 : count;
+        const major_type major = is_a_map ? major_type::map : major_type::array;
+        if (argument < rfc8949::least_information_with_following_bytes) [[likely]]
+            element_at(all, place) = cast_to<B>(initial_byte_as_a_byte(major, argument));
+        else
+            room = room_behind_a_long_head(all, room, place, head_in_shortest_form(major, argument));
+        --depth;
+        is_a_map = is_an_array = false;
+        if (depth != 0)
+            goes_on_in(element_at(containers, depth - 1));
+    }
+
+    [[gnu::always_inline]] void goes_on_in(const open_container_of_the_text &innermost) noexcept
+    {
+        is_a_map = innermost.kind == container_of_the_text::map;
+        is_an_array = innermost.kind == container_of_the_text::array;
+        count = innermost.count_of_items;
+        place = innermost.place_in_the_message;
+    }
+
+    static constexpr std::byte initial_byte_as_a_byte(major_type major, std::uint64_t argument) noexcept
+    {
+        return static_cast<std::byte>(initial_byte_of(major, static_cast<unsigned>(argument)));
+    }
+
+    CBOR_NOINLINE static std::span<B> room_behind_a_long_head(std::span<B> all, std::span<B> room,
+                                                              std::size_t place, shortest_head head) noexcept
+    {
+        const std::span<B> from_the_head = all.subspan(place);
+        const std::span<const std::byte> argument = head.used().subspan(rfc8949::size_of_initial_byte);
+        const std::span<B> content =
+            from_the_head.first(from_the_head.size() - room.size()).subspan(rfc8949::size_of_initial_byte);
+        const std::span<B> room_left = room.subspan(argument.size());
+        std::ranges::copy_backward(content,
+                                   from_the_head.first(from_the_head.size() - room_left.size()).end());
+        from_the_head.front() = cast_to<B>(head.bytes.front());
+        copy_as(argument, content);
+        return room_left;
+    }
+
+    [[gnu::always_inline]] static std::span<B> puts_the_long_head(shortest_head head,
+                                                                  std::span<B> to) noexcept
+    {
+        copy_as(std::span<const std::byte>{head.bytes}, to);
+        return to.subspan(head.size);
+    }
+    [[gnu::always_inline]] static std::span<B> puts_the_head(major_type major, std::uint64_t argument,
+                                                             std::span<B> to) noexcept
+    {
+        if (argument < rfc8949::least_information_with_following_bytes) [[likely]] {
+            to.front() = cast_to<B>(initial_byte_as_a_byte(major, argument));
+            return to.subspan(rfc8949::size_of_initial_byte);
+        }
+        return puts_the_long_head(head_in_shortest_form(major, argument), to);
+    }
+    [[gnu::always_inline]] static std::span<B> puts_the_number(double number, std::span<B> to) noexcept
+    {
+        constexpr std::uint64_t bits_that_only_a_double_has = 0x1fffffff;
+        const auto bits = std::bit_cast<std::uint64_t>(number);
+        if ((bits & bits_that_only_a_double_has) != 0) [[likely]] {
+            constexpr std::uint8_t initial_byte_of_a_double = 0xfb;
+            const auto bytes = std::bit_cast<std::array<std::byte, sizeof(double)>>(
+                std::endian::native == std::endian::little ? std::byteswap(bits) : bits);
+            to.front() = cast_to<B>(std::byte{initial_byte_of_a_double});
+            copy_as(std::span<const std::byte>{bytes}, to.subspan(rfc8949::size_of_initial_byte));
+            return to.subspan(rfc8949::size_of_initial_byte + sizeof(double));
+        }
+        return puts_the_long_head(float_in_shortest_form(bits), to);
+    }
+
+    [[gnu::always_inline]] bool takes_a_string() noexcept
+    {
+        const std::string_view content_and_rest = behind_the_first(1, rest);
+        std::size_t count_of_plain_characters = 0;
+        if (content_and_rest.size() > size_of_a_block + 1) [[likely]] {
+            const auto block = std::span<const char>{content_and_rest}.first<size_of_a_block>();
+            count_of_plain_characters = count_of_plain_characters_in(block);
+            const std::string_view behind = behind_the_first(count_of_plain_characters, content_and_rest);
+            if (behind.front() == '"' && behind_the_first(1, behind).front() != '_') [[likely]] {
+                room = puts_the_head(major_type::text_string, count_of_plain_characters, room);
+                copy_as(std::span<const char>{first_block_of(content_and_rest)}, room);
+                room = room.subspan(count_of_plain_characters);
+                rest = behind_the_first(1, behind);
+                return true;
+            }
+        } else {
+            const std::span<B> room_of_the_content = room.subspan(rfc8949::size_of_initial_byte);
+            for (const char c : content_and_rest | std::views::take(size_of_a_block)) {
+                if (!is_a_plain_character_of_ascii(c))
+                    break;
+                element_at(room_of_the_content, count_of_plain_characters) =
+                    cast_to<B>(static_cast<std::byte>(c));
+                ++count_of_plain_characters;
+            }
+            const std::string_view behind = behind_the_first(count_of_plain_characters, content_and_rest);
+            if (behind.starts_with('"') && !behind_the_first(1, behind).starts_with('_')) [[likely]] {
+                room = puts_the_head(major_type::text_string, count_of_plain_characters, room)
+                           .subspan(count_of_plain_characters);
+                rest = behind_the_first(1, behind);
+                return true;
+            }
+        }
+        const place_behind_an_item place_behind =
+            behind_a_long_string(whole_text, rest, count_of_plain_characters, room);
+        rest = place_behind.rest;
+        room = place_behind.room;
+        return place_behind.is_read;
+    }
+
+    CBOR_NOINLINE [[gnu::flatten]] static place_behind_an_item
+    behind_a_long_string(std::string_view whole_text, std::string_view text,
+                         std::size_t count_of_plain_characters, std::span<B> to) noexcept
+    {
+        const place_behind_an_item nothing{text, to, false};
+        const std::span<const char> whole{whole_text};
+        const std::string_view content_and_rest = behind_the_first(1, text);
+        plain_characters content = plain_characters_at_the_start_of(
+            behind_the_first(count_of_plain_characters, content_and_rest), '"');
+        content.count += count_of_plain_characters;
+        const std::string_view behind = behind_the_first(content.count, content_and_rest);
+        if (behind.empty() || to.size() < content.count + room_behind_a_usual_item) [[unlikely]]
+            return nothing;
+        if (behind.front() != '"')
+            return behind_a_string_with_escapes(whole_text, text, to);
+        const std::string_view behind_the_quote = behind_the_first(1, behind);
+        if (content.can_hold_characters_of_several_octets() &&
+            !ends_in_utf8(whole.first(whole.size() - behind_the_quote.size()), content.count + 1))
+            [[unlikely]]
+            return nothing;
+        if (behind_the_quote.starts_with('_')) [[unlikely]]
+            return nothing;
+        const std::span<B> room_of_the_content = puts_the_head(major_type::text_string, content.count, to);
+        copy_as(std::span<const char>{content_and_rest}.first(content.count), room_of_the_content);
+        return {behind_the_quote, room_of_the_content.subspan(content.count), true};
+    }
+
+    CBOR_NOINLINE [[gnu::flatten]] static place_behind_an_item
+    behind_a_string_with_escapes(std::string_view whole_text, std::string_view text, std::span<B> to) noexcept
+    {
+        const place_behind_an_item nothing{text, to, false};
+        const std::span<const char> whole{whole_text};
+        const std::span<B> room_of_the_content = to.subspan(size_of_the_head_of_a_usual_string_with_escapes);
+        std::span<B> room_left = room_of_the_content;
+        std::uint64_t high_bits = 0;
+        const auto ends_a_part = [](std::uint8_t octet) {
+            return any_holds(octet == to_uint8('"'), octet == to_uint8('\\'),
+                             octet < first_printable_character);
+        };
+        for (characters_to_read characters{behind_the_first(1, text)};;) {
+            const block_of_characters block = first_block_of(characters.remaining());
+            const std::size_t count_in_the_block =
+                std::min(place_of_the_first_in(block, ends_a_part), characters.remaining().size());
+            if (room_left.size() < size_of_a_block + room_behind_a_usual_item) [[unlikely]]
+                return nothing;
+            for (const std::uint64_t word : std::bit_cast<words_of_a_block>(block))
+                high_bits |= word & high_bit_of_each_octet;
+            copy_as(std::span<const char>{block}, room_left);
+            room_left = room_left.subspan(count_in_the_block);
+            characters = characters_to_read{behind_the_first(count_in_the_block, characters.remaining())};
+            if (count_in_the_block == size_of_a_block)
+                continue;
+            if (characters.is_at_the_end()) [[unlikely]]
+                return nothing;
+            if (characters.is_at('\\') && characters.remaining().size() > 1) {
+                const std::string_view at_the_letter = behind_the_first(1, characters.remaining());
+                const char meaning =
+                    element_at(meanings_of_the_short_escapes, to_uint8(at_the_letter.front()));
+                if (meaning != '\0') [[likely]] {
+                    room_left.front() = cast_to<B>(static_cast<std::byte>(meaning));
+                    room_left = room_left.subspan(1);
+                    characters = characters_to_read{behind_the_first(1, at_the_letter)};
+                    continue;
+                }
+            }
+            if (characters.takes('"')) {
+                const std::string_view behind = characters.remaining();
+                if (high_bits != 0 && !ends_in_utf8(whole.first(whole.size() - behind.size()),
+                                                    text.size() - behind.size())) [[unlikely]]
+                    return nothing;
+                if (behind.starts_with('_')) [[unlikely]]
+                    return nothing;
+                const std::size_t size = room_of_the_content.size() - room_left.size();
+                const shortest_head head = head_in_shortest_form(major_type::text_string, size);
+                const std::span<B> behind_the_head = to.subspan(head.size);
+                if (head.size > size_of_the_head_of_a_usual_string_with_escapes)
+                    std::ranges::copy_backward(room_of_the_content.first(size),
+                                               behind_the_head.first(size).end());
+                else if (head.size < size_of_the_head_of_a_usual_string_with_escapes)
+                    std::ranges::copy(room_of_the_content.first(size), behind_the_head.begin());
+                copy_as(head.used(), to);
+                return {behind, behind_the_head.subspan(size), true};
+            }
+            if (characters.takes('\r'))
+                continue;
+            if (characters.takes('\n')) {
+                room_left.front() = cast_to<B>(std::byte{'\n'});
+                room_left = room_left.subspan(1);
+                continue;
+            }
+            const std::optional<char32_t> character = characters.take_the_number_of_an_escape(
+                {.quote = '"', .has_a_slash = true, .has_a_number_in_braces = true});
+            if (!character || !is_a_unicode_scalar_value(*character)) [[unlikely]]
+                return nothing;
+            const octets_of_a_character octets = octets_of(*character);
+            copy_as(octets.used(), room_left);
+            room_left = room_left.subspan(octets.count);
+        }
+    }
+
+    [[gnu::always_inline]] static bool can_stand_behind_a_number_or_a_word(std::string_view text) noexcept
+    {
+        if (text.empty()) [[unlikely]]
+            return false;
+        const char c = text.front();
+        return c == ',' || c == '}' || c == ']' || is_a_character_of_the_blank_space(to_uint8(c));
+    }
+
+    [[gnu::always_inline]] bool takes_a_word() noexcept
+    {
+        switch (rest.front()) {
+        case 't':
+            return takes_the_word("true", rfc8949::information_of_true);
+        case 'f':
+            return takes_the_word("false", rfc8949::information_of_false);
+        case 'n':
+            return takes_the_word("null", rfc8949::information_of_null);
+        default:
+            return false;
+        }
+    }
+    [[gnu::always_inline]] bool takes_the_word(std::string_view word, unsigned information) noexcept
+    {
+        if (!rest.starts_with(word)) [[unlikely]]
+            return false;
+        const std::string_view behind = behind_the_first(word.size(), rest);
+        if (!can_stand_behind_a_number_or_a_word(behind)) [[unlikely]]
+            return false;
+        rest = behind;
+        room.front() = cast_to<B>(initial_byte_as_a_byte(major_type::simple_or_float, information));
+        room = room.subspan(rfc8949::size_of_initial_byte);
+        return true;
+    }
+
+    CBOR_NOINLINE static std::optional<double> number_in(std::string_view digits) noexcept
+    {
+        double number = 0;
+        return number_of_the_digits(digits, number) == std::errc{} ? std::optional{number} : std::nullopt;
+    }
+
+    [[gnu::always_inline]] bool takes_a_number() noexcept
+    {
+        const bool is_negative = rest.front() == '-';
+        const std::string_view digits = behind_the_first(is_negative ? 1 : 0, rest);
+        const run_of_digits whole_part = digits_at_the_start_of(digits, 0);
+        if (whole_part.count == 0 || (whole_part.count > 1 && digits.front() == '0')) [[unlikely]]
+            return false;
+        std::string_view behind = behind_the_first(whole_part.count, digits);
+        if (can_stand_behind_a_number_or_a_word(behind)) {
+            if (whole_part.count > digits_that_always_fit) [[unlikely]]
+                return false;
+            const bool is_below_zero = is_negative && whole_part.number != 0;
+            room = puts_the_head(is_below_zero ? major_type::negative_integer : major_type::unsigned_integer,
+                                 whole_part.number - (is_below_zero ? 1 : 0), room);
+            rest = behind;
+            return true;
+        }
+        std::uint64_t significand = whole_part.number;
+        std::size_t count_of_digits = whole_part.count;
+        std::int64_t exponent = 0;
+        if (behind.starts_with('.')) {
+            behind.remove_prefix(1);
+            const run_of_digits fraction = digits_at_the_start_of(behind, significand);
+            if (fraction.count == 0) [[unlikely]]
+                return false;
+            behind.remove_prefix(fraction.count);
+            significand = fraction.number;
+            count_of_digits += fraction.count;
+            exponent = -static_cast<std::int64_t>(fraction.count);
+        }
+        if (!behind.empty() && (behind.front() == 'e' || behind.front() == 'E')) {
+            behind.remove_prefix(1);
+            const bool is_below_one = behind.starts_with('-');
+            if (is_below_one || behind.starts_with('+'))
+                behind.remove_prefix(1);
+            const run_of_digits written = digits_at_the_start_of(behind, 0);
+            if (written.count == 0 || written.count > digits_of_a_usual_exponent) [[unlikely]]
+                return false;
+            behind.remove_prefix(written.count);
+            const auto power = static_cast<std::int64_t>(written.number);
+            exponent += is_below_one ? -power : power;
+        }
+        if (!can_stand_behind_a_number_or_a_word(behind)) [[unlikely]]
+            return false;
+        std::optional<double> number;
+        if (count_of_digits <= digits_that_always_fit) [[likely]]
+            number = nearest_double_of(significand, exponent);
+        if (!number) [[unlikely]]
+            number = number_in(std::string_view{digits.begin(), behind.begin()});
+        if (!number) [[unlikely]]
+            return false;
+        room = puts_the_number(is_negative ? -*number : *number, room);
+        rest = behind;
+        return true;
+    }
+
+    std::string_view whole_text;
+    std::span<B> all;
+    room_for_the_open_containers containers;
+    std::string_view rest;
+    std::span<B> room;
+    std::size_t depth;
+    std::uint64_t count = 0;
+    std::size_t place = 0;
+    bool is_a_map = false;
+    bool is_an_array = false;
+    separator_of_the_items before_the_next;
+    std::size_t size_behind_the_whole_items;
+    bool ends_behind_an_item;
+};
+
+template <byte_of_a_message B>
+[[gnu::flatten]] CBOR_NOINLINE place_of_the_reader<B>
+behind_the_usual_items(std::string_view text, std::span<B> message, room_for_the_open_containers containers,
+                       place_of_the_reader<B> start) noexcept
+{
+    reader_of_the_usual_items<B> local{text, message, containers, start};
+    return local.reads(start.is_before_an_item);
+}
+
 template <byte_of_a_message B> class reader_of_the_notation
 {
   public:
     reader_of_the_notation(std::vector<B> &destination, std::string_view notation,
-                           separator_of_the_items before) noexcept
-        : message{destination}, text{notation}, whole_text{notation}, before_the_next{before},
-          size_behind_the_whole_items{destination.size()}
+                           separator_of_the_items before, room_for_the_open_containers open,
+                           std::size_t growth = growth_for_a_whole_text)
+        : message{destination, growth, notation.size()}, text{notation}, whole_text{notation},
+          before_the_next{before}, size_behind_the_whole_items{message.size()}, containers{open}
     {
     }
+    std::size_t size_of_the_message() const noexcept { return message.size(); }
     std::size_t offset() const noexcept { return whole_text.size() - text.remaining().size(); }
     separator_of_the_items separator_before_the_next() const noexcept { return before_the_next; }
     std::size_t size_of_the_message_behind_the_whole_items() const noexcept
@@ -167,41 +949,77 @@ template <byte_of_a_message B> class reader_of_the_notation
                                                                                         : errc::not_valid_edn;
     }
 
-    bool reads_the_sequence()
+    std::optional<place_of_an_item> reads_the_first_item()
     {
-        if (!takes_what_separates_two_items()) [[unlikely]]
-            return false;
-        while (!text.is_at_the_end() || count_of_open_containers != 0) {
-            const std::size_t count_before = count_of_open_containers;
-            if (!takes_a_scalar_or_opens_a_container()) [[unlikely]]
-                return false;
-            if (count_of_open_containers != count_before) {
-                if (!takes_the_blank_space()) [[unlikely]]
-                    return false;
-                if (innermost().kind == container_of_the_text::tag || !is_at_the_end_of_the_innermost())
-                    continue;
-                if (!closes_the_innermost()) [[unlikely]]
-                    return false;
-            }
-            for (bool is_before_an_item = false; !is_before_an_item;) {
-                if (count_of_open_containers == 0) {
+        if (!takes_the_blank_space() || text.is_at_the_end()) [[unlikely]]
+            return std::nullopt;
+        const std::size_t start = offset();
+        ends_behind_an_item = true;
+        if (!reads_the_items()) [[unlikely]]
+            return std::nullopt;
+        const std::optional<std::size_t> size_of_the_separator =
+            size_of_the_separator_at_the_start_of(text.remaining());
+        if (!size_of_the_separator) [[unlikely]]
+            return std::nullopt;
+        return place_of_an_item{start, offset() + *size_of_the_separator};
+    }
+
+    bool reads_the_sequence() { return takes_what_separates_two_items() && reads_the_items(); }
+
+  private:
+    bool reads_the_items()
+    {
+        for (bool is_before_an_item = true;;) {
+            if (is_before_an_item && !text.is_at_the_end())
+                message.make_room_where_none_is_left();
+            is_before_an_item = takes_the_usual_items(is_before_an_item);
+            if (!is_before_an_item) {
+                if ((ends_behind_an_item || text.is_at_the_end()) && count_of_open_containers == 0) {
                     before_the_next = separator_of_the_items::is_missing;
-                    if (is_behind_a_closing_bracket() || is_at_a_separator())
-                        size_behind_the_whole_items = message.size();
-                    if (!takes_what_separates_two_items()) [[unlikely]]
-                        return false;
                     size_behind_the_whole_items = message.size();
-                    break;
+                    return true;
                 }
-                ++innermost().count_of_items;
-                if (!takes_what_stands_behind_an_item(is_before_an_item)) [[unlikely]]
+                if (!takes_what_stands_between_two_items(is_before_an_item)) [[unlikely]]
                     return false;
+            } else if (text.is_at_the_end() && count_of_open_containers == 0) {
+                return true;
+            } else if (!takes_an_item_or_opens_a_container(is_before_an_item)) [[unlikely]] {
+                return false;
             }
         }
+    }
+
+    bool takes_an_item_or_opens_a_container(bool &is_before_an_item)
+    {
+        const std::size_t count_before = count_of_open_containers;
+        is_before_an_item = false;
+        if (!takes_a_scalar_or_opens_a_container()) [[unlikely]]
+            return false;
+        if (count_of_open_containers == count_before)
+            return true;
+        if (!takes_the_blank_space()) [[unlikely]]
+            return false;
+        is_before_an_item =
+            innermost().kind == container_of_the_text::tag || !is_at_the_end_of_the_innermost();
+        return is_before_an_item || closes_the_innermost();
+    }
+
+    bool takes_what_stands_between_two_items(bool &is_before_an_item)
+    {
+        if (count_of_open_containers != 0) {
+            ++innermost().count_of_items;
+            return takes_what_stands_behind_an_item(is_before_an_item);
+        }
+        before_the_next = separator_of_the_items::is_missing;
+        if (is_behind_a_closing_bracket() || is_at_a_separator())
+            size_behind_the_whole_items = message.size();
+        if (!takes_what_separates_two_items()) [[unlikely]]
+            return false;
+        size_behind_the_whole_items = message.size();
+        is_before_an_item = true;
         return true;
     }
 
-  private:
     bool is_behind_a_closing_bracket() const noexcept
     {
         constexpr std::string_view closing_brackets = "]})";
@@ -238,7 +1056,11 @@ template <byte_of_a_message B> class reader_of_the_notation
         text = characters_of_the_notation{place};
         return fails_with(code);
     }
-    bool takes_the_blank_space() noexcept { return text.takes_the_blank_space(blank_of_the_notation); }
+    bool takes_the_blank_space() noexcept
+    {
+        text = characters_of_the_notation{behind_the_blank_characters_of(text.remaining())};
+        return (!text.is_at('#') && !text.is_at('/')) || text.takes_the_blank_space(blank_of_the_notation);
+    }
 
     open_container_of_the_text &innermost() noexcept
     {
@@ -249,21 +1071,18 @@ template <byte_of_a_message B> class reader_of_the_notation
         return text.remaining().starts_with(token_that_closes(innermost().kind));
     }
 
-    template <byte From> void append(std::span<const From> bytes)
-    {
-        growing_sink<B, std::allocator<B>>{message}.put(bytes);
-    }
+    template <byte From> void append(std::span<const From> bytes) { message.put(bytes); }
     void append(std::string_view characters) { append(std::span<const char>{characters}); }
     void append(const shortest_head &head) { append(std::span<const std::byte>{head.used()}); }
     std::size_t reserve_the_initial_byte()
     {
         const std::size_t place = message.size();
-        message.push_back(B{});
+        message.put(std::array{B{}});
         return place;
     }
     std::span<std::byte> bytes_from(std::size_t place) noexcept
     {
-        return std::as_writable_bytes(std::span{message}.subspan(place));
+        return std::as_writable_bytes(message.written().subspan(place));
     }
     std::span<std::byte> content_behind(std::size_t place) noexcept
     {
@@ -273,11 +1092,8 @@ template <byte_of_a_message B> class reader_of_the_notation
     {
         const shortest_head head = head_in_shortest_form(major, argument);
         bytes_from(place).front() = head.used().front();
-        const auto behind_the_initial_byte =
-            std::ranges::next(message.begin(), static_cast<std::ptrdiff_t>(place + 1));
-        const std::span<const std::byte> argument_of_the_head =
-            std::span<const std::byte>{head.used()}.subspan(rfc8949::size_of_initial_byte);
-        message.insert_range(behind_the_initial_byte, view_as<B>(argument_of_the_head));
+        message.insert_at(place + rfc8949::size_of_initial_byte,
+                          std::span<const std::byte>{head.used()}.subspan(rfc8949::size_of_initial_byte));
     }
     void put_the_head_of_the_string_at(std::size_t place, major_type major)
     {
@@ -334,7 +1150,7 @@ template <byte_of_a_message B> class reader_of_the_notation
         const std::size_t place =
             kind == container_of_the_text::tag ? message.size() : reserve_the_initial_byte();
         ++count_of_open_containers;
-        innermost() = {kind, text_at_its_start, place, 0};
+        innermost() = {kind, text_at_its_start.size(), place, 0};
         return true;
     }
 
@@ -387,6 +1203,8 @@ template <byte_of_a_message B> class reader_of_the_notation
         case container_of_the_text::tagged_ip:
             break;
         }
+        const std::string_view text_at_its_start =
+            behind_the_first(whole_text.size() - container.size_of_the_text_from_its_start, whole_text);
         const bool is_a_text =
             !content_behind(container.place_in_the_message).empty() &&
             major_type_of_the_first_item_behind(container.place_in_the_message) == major_type::text_string;
@@ -394,9 +1212,9 @@ template <byte_of_a_message B> class reader_of_the_notation
             container.kind == container_of_the_text::b1 || container.kind == container_of_the_text::t1;
         if (!(joins_strings || container.count_of_items == 1) ||
             !the_strings_are_joined_behind(container.place_in_the_message)) [[unlikely]]
-            return fails_at(container.text_at_its_start, errc::not_valid_edn);
+            return fails_at(text_at_its_start, errc::not_valid_edn);
         return applies_the_prefix(container.kind, is_a_text, container.place_in_the_message,
-                                  container.text_at_its_start) &&
+                                  text_at_its_start) &&
                takes_an_encoding_indicator();
     }
 
@@ -424,7 +1242,7 @@ template <byte_of_a_message B> class reader_of_the_notation
             room = room.subspan(size);
             items_left = content_and_rest.subspan(size);
         }
-        message.resize(message.size() - room.size());
+        message.shrink_to(message.size() - room.size());
         return true;
     }
 
@@ -491,7 +1309,7 @@ template <byte_of_a_message B> class reader_of_the_notation
                 return fails_at(text_at_its_start, errc::result_out_of_range);
             number = float_in_shortest_form(std::bit_cast<std::uint64_t>(with_the_fraction));
         }
-        message.resize(place);
+        message.shrink_to(place);
         if (has_a_tag)
             append(head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time));
         append(number);
@@ -515,7 +1333,7 @@ template <byte_of_a_message B> class reader_of_the_notation
         const decode_result found = from_chars(content, network);
         if (!found || found.offset != content.size()) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
-        message.resize(place);
+        message.shrink_to(place);
         if (has_a_tag)
             append(head_in_shortest_form(major_type::tag, tag_of_the_address(network.address())));
         if (has_a_prefix) {
@@ -569,7 +1387,7 @@ template <byte_of_a_message B> class reader_of_the_notation
             room.front() = std::byte{value};
             room = room.subspan(1);
         }
-        message.resize(message.size() - room.size());
+        message.shrink_to(message.size() - room.size());
         return true;
     }
 
@@ -610,7 +1428,7 @@ template <byte_of_a_message B> class reader_of_the_notation
             if (!digits.is_at_the_end()) [[unlikely]]
                 return false;
         }
-        message.resize(message.size() - room.size());
+        message.shrink_to(message.size() - room.size());
         return true;
     }
 
@@ -763,8 +1581,7 @@ template <byte_of_a_message B> class reader_of_the_notation
             return false;
         if (is_negative)
             mpz_neg(number.get_mpz_t(), number.get_mpz_t());
-        growing_sink<B, std::allocator<B>> sink{message};
-        detail::append(sink, number);
+        detail::append(message, number);
         return true;
     }
 #elif defined(__SIZEOF_INT128__)
@@ -779,37 +1596,57 @@ template <byte_of_a_message B> class reader_of_the_notation
                 return false;
             magnitude = magnitude * base_of_the_digits + value;
         }
-        growing_sink<B, std::allocator<B>> sink{message};
-        append_the_number_and_its_sign(sink, is_negative ? magnitude - 1 : magnitude, is_negative);
+        append_the_number_and_its_sign(message, is_negative ? magnitude - 1 : magnitude, is_negative);
         return true;
     }
 #else
     bool the_integer_above_64_bits_is_appended(std::string_view, bool, int) noexcept { return false; }
 #endif
 
+    bool takes_the_usual_items(bool starts_before_an_item) noexcept
+    {
+        const std::span<B> all = message.written_and_room();
+        const place_of_the_reader<B> end = behind_the_usual_items<B>(
+            whole_text, all, containers,
+            {text.remaining(), message.room(), count_of_open_containers, starts_before_an_item,
+             before_the_next, size_behind_the_whole_items, ends_behind_an_item});
+        text = characters_of_the_notation{end.rest};
+        message.shrink_to(all.size() - end.room.size());
+        count_of_open_containers = end.depth;
+        before_the_next = end.before_the_next;
+        size_behind_the_whole_items = end.size_behind_the_whole_items;
+        return end.is_before_an_item;
+    }
+
     bool takes_a_quoted_string()
     {
         const char quote = text.take(1).front();
         for (;;) {
-            append(text.take_while([quote](char c) {
-                return c != quote && c != '\\' && is_ascii(c) && (!is_a_control_character(c) || c == '\n');
-            }));
+            const plain_characters plain = plain_characters_at_the_start_of(text.remaining(), quote);
+            const std::string_view characters = text.take(plain.count);
+            if (plain.can_hold_characters_of_several_octets() && !holds_only_characters_of_utf8(characters))
+                [[unlikely]]
+                return fails_at_the_first_character_that_is_none(characters);
+            append(characters);
             if (text.takes(quote))
                 return true;
             if (text.takes('\r'))
                 continue;
-            if (text.is_at('\\')) {
-                if (!takes_an_escape(quote)) [[unlikely]]
-                    return false;
+            if (text.takes('\n')) {
+                append("\n");
                 continue;
             }
-            if (text.is_at_the_end() || is_ascii(text.remaining().front())) [[unlikely]]
+            if (!text.is_at('\\') || !takes_an_escape(quote)) [[unlikely]]
                 return false;
-            const std::string_view character = text.take_the_character_of_several_octets();
-            if (character.empty()) [[unlikely]]
-                return false;
-            append(character);
         }
+    }
+
+    bool fails_at_the_first_character_that_is_none(std::string_view characters) noexcept
+    {
+        text = characters_of_the_notation{{characters.begin(), whole_text.end()}};
+        while (!text.take_the_character_of_several_octets().empty()) {
+        }
+        return false;
     }
 
     bool takes_an_escape(char quote)
@@ -826,7 +1663,7 @@ template <byte_of_a_message B> class reader_of_the_notation
         if (is_refused) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
         const octets_of_a_character octets = octets_of(*character);
-        growing_sink<B, std::allocator<B>>{message}.put(octets.used());
+        message.put(octets.used());
         return true;
     }
 
@@ -863,9 +1700,9 @@ template <byte_of_a_message B> class reader_of_the_notation
         const bool stands_between_spaces =
             written.size() > 1 && to_uint8(written.front()) == ' ' && to_uint8(written.back()) == ' ';
         if (stands_between_spaces)
-            message.pop_back();
+            message.shrink_to(message.size() - 1);
         if (starts_with_a_newline || stands_between_spaces)
-            message.erase(std::ranges::next(message.begin(), static_cast<std::ptrdiff_t>(place)));
+            message.erase_at(place);
     }
 
     bool takes_an_encoding_indicator() noexcept
@@ -898,14 +1735,15 @@ template <byte_of_a_message B> class reader_of_the_notation
                (is_at_the_end_of_the_innermost() || text.remaining().size() != size_before);
     }
 
-    std::vector<B> &message;
+    message_with_room<B> message;
     characters_of_the_notation text;
     std::string_view whole_text;
     separator_of_the_items before_the_next;
     std::size_t size_behind_the_whole_items;
+    bool ends_behind_an_item = false;
     errc reason{};
     std::size_t count_of_open_containers = 0;
-    std::array<open_container_of_the_text, greatest_count_of_open_containers> containers{};
+    room_for_the_open_containers containers;
 };
 
 template <byte_of_a_message B>
@@ -914,10 +1752,11 @@ decode_result append_the_items_of_the_text(std::vector<B> &message, std::string_
     if (the_two_overlap(text, view_as<char>(std::span<const B>{message}))) [[unlikely]]
         throw_invalid_argument("cbor: parse_edn does not read a text that stands in its own message");
     size_that_comes_back_after_a_throw<std::vector<B>> guard{message};
-    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete};
+    open_containers_of_the_text containers;
+    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete, containers};
     if (!reader.reads_the_sequence()) [[unlikely]]
         return {reader.offset(), reader.error()};
-    guard.is_kept = true;
+    guard.size = reader.size_of_the_message();
     return {text.size(), errc{}};
 }
 
@@ -926,12 +1765,31 @@ end_of_the_items append_the_items_up_to_a_fault(std::vector<B> &message, std::st
                                                 separator_of_the_items before)
 {
     size_that_comes_back_after_a_throw<std::vector<B>> guard{message};
-    reader_of_the_notation reader{message, text, before};
+    open_containers_of_the_text containers;
+    reader_of_the_notation reader{message, text, before, containers};
     const errc error = reader.reads_the_sequence() ? errc{} : reader.error();
     guard.size = reader.size_of_the_message_behind_the_whole_items();
     return {{reader.offset(), error}, reader.separator_before_the_next()};
 }
 
+template <byte_of_a_message B>
+std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<B> &message,
+                                                                  std::string_view text)
+{
+    size_that_comes_back_after_a_throw<std::vector<B>> guard{message};
+    open_containers_of_the_text containers;
+    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete, containers,
+                                  growth_for_one_item};
+    const std::optional<place_of_an_item> place = reader.reads_the_first_item();
+    if (place) [[likely]]
+        guard.size = reader.size_of_the_message();
+    return place;
+}
+
+template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<std::byte> &,
+                                                                           std::string_view);
+template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<char> &,
+                                                                           std::string_view);
 template decode_result append_the_items_of_the_text(std::vector<std::byte> &, std::string_view);
 template decode_result append_the_items_of_the_text(std::vector<char> &, std::string_view);
 template end_of_the_items append_the_items_up_to_a_fault(std::vector<std::byte> &, std::string_view,

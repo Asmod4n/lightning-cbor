@@ -8,6 +8,7 @@
 #include "owning.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,18 @@ struct first_item_of_a_text {
 };
 first_item_of_a_text first_item_of(std::string_view text);
 
+struct place_of_an_item {
+    std::size_t start;
+    std::size_t start_of_the_next;
+};
+template <byte_of_a_message B>
+std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<B> &message,
+                                                                  std::string_view text);
+extern template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<std::byte> &,
+                                                                                  std::string_view);
+extern template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<char> &,
+                                                                                  std::string_view);
+
 template <byte_of_a_message B>
 decode_result replace_by_the_first_item_of(std::vector<B> &message, data_item<B> &item,
                                            std::string_view text);
@@ -32,8 +45,19 @@ extern template decode_result replace_by_the_first_item_of(std::vector<std::byte
 extern template decode_result replace_by_the_first_item_of(std::vector<char> &, data_item<char> &,
                                                            std::string_view);
 
+inline constexpr std::size_t size_of_a_usual_item = 1024;
+
 template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::string_view text, T &value)
 {
+    if constexpr (!has_a_usual_item<T>) {
+        std::vector<std::byte> message;
+        message.reserve(size_of_a_usual_item);
+        if (const std::optional<place_of_an_item> place = append_the_first_item_of_the_text(message, text))
+            [[likely]] {
+            const errc error = structs::decode(message, value).ec;
+            return {error == errc{} ? place->start_of_the_next : place->start, error};
+        }
+    }
     const auto [found, start_of_the_next] = first_item_of(text);
     if (found.result.ec != errc{}) [[unlikely]] {
         empty_and_keep_the_allocator(value);

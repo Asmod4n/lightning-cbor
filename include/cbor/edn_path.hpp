@@ -62,6 +62,10 @@ template <class Number> bool reads_the_whole_number(std::string_view item, Numbe
     return true;
 }
 
+template <class T>
+concept has_a_usual_item = unsigned_integer<T> || signed_integer<T> || std::same_as<T, double> ||
+                           boolean<T> || std::same_as<T, std::string>;
+
 template <class T> bool reads_a_usual_item(std::string_view item, T &value)
 {
     if constexpr (unsigned_integer<T> || signed_integer<T>) {

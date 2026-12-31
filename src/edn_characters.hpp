@@ -7,6 +7,8 @@
 #include <cbor/detail/rfc3629.hpp>
 #include <cbor/detail/utf8.hpp>
 
+#include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -98,6 +100,19 @@ class characters_of_the_notation : public characters_to_read
         return !is_at('/') && takes_the_characters_before('/', blank.characters) && takes('/');
     }
 };
+
+constexpr std::optional<std::size_t> size_of_the_separator_at_the_start_of(std::string_view rest) noexcept
+{
+    characters_of_the_notation text{rest};
+    if (!text.takes_the_blank_space(blank_of_the_notation))
+        return 0;
+    const bool has_a_blank = text.remaining().size() != rest.size();
+    if (!text.takes(',') && !has_a_blank && !text.is_at_the_end()) [[unlikely]]
+        return std::nullopt;
+    const std::string_view behind_the_comma = text.remaining();
+    const bool is_followed_by_blank_space = text.takes_the_blank_space(blank_of_the_notation);
+    return rest.size() - (is_followed_by_blank_space ? text.remaining() : behind_the_comma).size();
+}
 
 } // namespace cbor::detail::edn
 
