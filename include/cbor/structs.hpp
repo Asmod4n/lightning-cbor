@@ -149,7 +149,7 @@ template <detail::output_range_of_bytes R, detail::stands_for_a_data_item T>
 [[nodiscard]] constexpr const encode_result encode(R &&destination, const T &value)
 {
     detail::fixed_sink<std::ranges::range_value_t<R>> sink{std::span{destination}};
-    detail::append(sink, value);
+    append(sink, value);
     detail::throw_for_a_wrong_value_in(sink);
     if (sink.is_too_small) [[unlikely]]
         return {0, errc::value_too_large};
@@ -171,7 +171,7 @@ constexpr const encode_result encode(std::vector<B, A> &destination, const T &va
 {
     detail::size_that_comes_back_after_a_throw<std::vector<B, A>> guard{destination};
     detail::blocked_sink<B, A> sink{destination};
-    detail::append(sink, value);
+    append(sink, value);
     sink.flush();
     detail::throw_for_a_wrong_value_in(sink);
     guard.is_kept = true;

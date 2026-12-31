@@ -7,8 +7,13 @@
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
 
+// This file includes the times after the other headers and test.cpp includes them first, so both orders are
+// compiled.
+#include <cbor/chrono.hpp>
+
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -436,6 +441,26 @@ template <class Message>
 concept holds_a_message = requires { typename cbor::owning<std::string_view, Message>; };
 static_assert(holds_a_message<characters> && holds_a_message<bytes>);
 static_assert(!holds_a_message<std::string> && !holds_a_message<std::span<const char>>);
+
+// A time is written and read also where its header stands after cbor/structs.hpp.
+template <class T> constexpr bool a_time_comes_back(const T &value)
+{
+    bytes message;
+    cbor::structs::encode(message, value);
+    std::array<std::byte, 32> room{};
+    const auto written = cbor::structs::encode(room, value);
+    T read{};
+    T read_by_path{};
+    return written.ec == errc{} && written.offset == message.size() &&
+           cbor::structs::decode(message, read).ec == errc{} && read == value &&
+           cbor::structs::at_path<"$">(message, read_by_path).ec == errc{} && read_by_path == value;
+}
+static_assert(a_time_comes_back(std::chrono::sys_seconds{std::chrono::seconds{1363896240}}));
+static_assert(a_time_comes_back(std::chrono::year_month_day{std::chrono::year{2026}, std::chrono::December,
+                                                            std::chrono::day{31}}));
+static_assert(a_time_comes_back(std::chrono::milliseconds{1500}));
+static_assert(a_time_comes_back(std::chrono::sys_time<std::chrono::nanoseconds>{
+    std::chrono::nanoseconds{1}}));
 
 // The tags 28 and 29 of shared values have an error of their own. The head of tag 27 with one or two added to
 // its last byte is their head.
