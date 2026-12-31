@@ -1,7 +1,10 @@
 // The bench of a value that stands in one object with the message that its views point into, against a read of
 // views from a message that stays outside. OWNING=0 reads as the library does today. OWNING=1 reads messages
 // that already lie in their objects. OWNING=2 makes one object for each message: the message moves in, is read
-// and moves out again. The class stands in this file only; the library has no such class.
+// and moves out again. OWNING=3 uses one object for all messages, and each message moves in and out again.
+// With FILL each arm copies the bytes of a message into one buffer that keeps its storage, as a read from a
+// socket fills it: OWNING=0 into a buffer beside the value, each other number into the buffer of the object.
+// The class stands in this file only; the library has no such class.
 #include <benchmark/benchmark.h>
 #include <cbor/schema.hpp>
 #include <cbor/structs.hpp>
@@ -51,6 +54,9 @@ namespace
 using views::log_line, views::log_lines;
 using message = std::vector<std::byte>;
 
+inline void clear_and_keep_the_storage(log_line<std::string_view> &value) noexcept { value = {}; }
+inline void clear_and_keep_the_storage(log_lines<std::string_view> &value) noexcept { value.lines.clear(); }
+
 template <class T> class owning
 {
     message bytes;
@@ -78,6 +84,26 @@ template <class T> class owning
         value = T{};
         return std::move(bytes);
     }
+    void clear() noexcept
+    {
+        clear_and_keep_the_storage(value);
+        bytes.clear();
+    }
+    void replace(message &&encoded) noexcept
+    {
+        clear_and_keep_the_storage(value);
+        bytes = std::move(encoded);
+    }
+    message extract() noexcept
+    {
+        clear_and_keep_the_storage(value);
+        return std::move(bytes);
+    }
+    void assign(std::span<const std::byte> encoded)
+    {
+        clear_and_keep_the_storage(value);
+        bytes.assign(encoded.begin(), encoded.end());
+    }
     template <class Read> cbor::decode_result read_by(Read read)
     {
         return read(std::span<const std::byte>{bytes}, value);
@@ -90,9 +116,9 @@ log_line<std::string> a_line()
 {
     return {3232235777U, "a-user-of-the-machine", "2026-12-28T17:57:29Z", "GET /pictures/of/the/house.png HTTP/1.1", 200, 48213};
 }
-log_lines<std::string> many_lines()
+log_lines<std::string> many_lines(std::size_t count = count_of_lines)
 {
-    return {std::vector<log_line<std::string>>(count_of_lines, a_line())};
+    return {std::vector<log_line<std::string>>(count, a_line())};
 }
 
 std::vector<message> copies_in_the_cold_bytes(const message &one)
@@ -112,7 +138,39 @@ void check(const cbor::decode_result &result)
 template <class T, class Read> void read_each_copy(benchmark::State &state, const message &one, Read read)
 {
     std::vector<message> all = copies_in_the_cold_bytes(one);
-#if OWNING == 0
+#if defined(FILL) && OWNING == 0
+    message buffer;
+    T to{};
+    for (auto _ : state) {
+        for (const message &from : all) {
+            buffer.assign(from.begin(), from.end());
+            const cbor::decode_result result = read(std::span<const std::byte>{buffer}, to);
+            check(result);
+            benchmark::DoNotOptimize(to);
+        }
+    }
+#elif defined(FILL)
+    owning<T> object{message{}};
+    for (auto _ : state) {
+        for (const message &from : all) {
+            object.assign(from);
+            const cbor::decode_result result = object.read_by(read);
+            check(result);
+            benchmark::DoNotOptimize(object);
+        }
+    }
+#elif OWNING == 3
+    owning<T> object{message{}};
+    for (auto _ : state) {
+        for (message &from : all) {
+            object.replace(std::move(from));
+            const cbor::decode_result result = object.read_by(read);
+            check(result);
+            benchmark::DoNotOptimize(object);
+            from = object.extract();
+        }
+    }
+#elif OWNING == 0
     T to{};
     for (auto _ : state) {
         for (const message &from : all) {
@@ -170,7 +228,11 @@ void structs_line(benchmark::State &state) { read_each_copy<line_of_views>(state
 void structs_20_lines(benchmark::State &state) { read_each_copy<lines_of_views>(state, by_structs(many_lines()), structs_read); }
 void schema_line(benchmark::State &state) { read_each_copy<line_of_views>(state, by_schema(a_line()), schema_read); }
 void schema_20_lines(benchmark::State &state) { read_each_copy<lines_of_views>(state, by_schema(many_lines()), schema_read); }
+void structs_100_lines(benchmark::State &state) { read_each_copy<lines_of_views>(state, by_structs(many_lines(100)), structs_read); }
+void schema_100_lines(benchmark::State &state) { read_each_copy<lines_of_views>(state, by_schema(many_lines(100)), schema_read); }
 
+BENCHMARK(structs_100_lines);
+BENCHMARK(schema_100_lines);
 BENCHMARK(structs_line);
 BENCHMARK(structs_20_lines);
 BENCHMARK(schema_line);
