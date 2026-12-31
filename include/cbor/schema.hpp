@@ -47,8 +47,9 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_fixed_size T
 }
 
 /// Appends `value` to `destination` as one data item of a fixed size. It throws `std::invalid_argument` for a
-/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
-/// before. It returns the size of `destination` after the item.
+/// `std::chrono::year_month_day` that is no date of the calendar, and `std::bad_alloc` where the allocator of
+/// `destination` has no more memory; `destination` then holds what it held before. The program catches it, or
+/// the process ends. It returns the size of `destination` after the item.
 template <byte B, class A, detail::schema_struct_of_fixed_size T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
@@ -86,10 +87,11 @@ template <detail::output_range_of_bytes R, detail::schema_struct_of_dynamic_size
 /// Appends `value`, which has a member of dynamic size, to `destination` as one data item. It throws
 /// `std::length_error` for an item of more bytes than a `std::uint32_t` counts, and `std::invalid_argument`
 /// for a `std::u8string` whose content is not UTF-8, for a `std::variant` that holds no value and for a
-/// `std::chrono::year_month_day` that is no date of the calendar; `destination` then holds what it held
-/// before. Every struct is written behind its tag. It returns the size of `destination` after the item.
-/// `destination` is output only: `value` holds no view that was read from it, because the vector moves its
-/// bytes when it grows, and `encode` then reads freed memory.
+/// `std::chrono::year_month_day` that is no date of the calendar, and `std::bad_alloc` where the allocator of
+/// `destination` has no more memory; `destination` then holds what it held before. The program catches it, or
+/// the process ends. Every struct is written behind its tag. It returns the size of `destination` after the
+/// item. `destination` is output only: `value` holds no view that was read from it, because the vector moves
+/// its bytes when it grows, and `encode` then reads freed memory.
 template <byte B, class A, detail::schema_struct_of_dynamic_size T>
 constexpr const encode_result encode(std::vector<B, A> &destination, const T &value)
 {
@@ -122,8 +124,9 @@ CBOR_FLATTEN constexpr const decode_result unverified_decode(const R &encoded, T
 
 /// Reads a `T` that has a text or a `std::vector` in it, and checks each type, each length and each count.
 /// The members stand in the order of `T`; a message that keeps another order is refused. The bytes of a text
-/// are not checked to be UTF-8. After an error, `value` holds `T{}`. A `std::pmr` container limits the memory
-/// as `cbor::structs::decode` says.
+/// are not checked to be UTF-8. After an error, `value` holds `T{}`. It throws `std::bad_alloc` where the
+/// allocator of a container has no more memory, and `value` then holds a part of the message: the program
+/// catches it, or the process ends. A `std::pmr` container limits the memory as `cbor::structs::decode` says.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
@@ -161,7 +164,7 @@ constexpr const decode_result decode(const R encoded CBOR_CAPTURED_BY(value), T 
 /// Reads a `T` that has a text or a `std::vector` in it for a peer that the program trusts. It checks that
 /// each length and each count lies inside `encoded` and that the members stand in the order of `T`. It does
 /// not check a type, and it does not check that a `std::u8string` is UTF-8. After an error, `value` holds
-/// `T{}`.
+/// `T{}`. It throws `std::bad_alloc` as `decode` does.
 template <range_of_bytes R, detail::schema_struct_of_dynamic_size T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result unverified_decode(const R &encoded, T &value)
@@ -211,9 +214,9 @@ constexpr const decode_result unverified_decode(owning<T, Bytes> &both)
 /// does not have does not compile. An index is checked against the count of its array. A pair of braces in
 /// the place of an index, as in `"$.cars[{}].engine.cc"`, takes the index from `indices`, one for each pair
 /// in the order of the path; a negative index counts from the end, and a count of indices that is not the
-/// count of pairs does not compile. It checks the type
-/// of each item that it reads. After an error, `value` holds `V{}`. After a success, the offset of the
-/// result is the place of the member.
+/// count of pairs does not compile. It checks the type of each item that it reads. After an error, `value`
+/// holds `V{}`. After a success, the offset of the result is the place of the member. Where `value` has a
+/// container, it throws `std::bad_alloc` as `decode` does.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<V>)
@@ -254,7 +257,7 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), V
 
 /// The read of one member for a peer that the program trusts. It checks that each place lies inside
 /// `encoded` and each index against the count of its array; it does not check a type or that a
-/// `std::u8string` is UTF-8.
+/// `std::u8string` is UTF-8. It throws as `at_path` does.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class V,
           detail::index_argument... Indices>
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<V>)
@@ -328,7 +331,8 @@ constexpr const decode_result unverified_at_path(owning<V, Bytes> &both, const I
 /// so the work is bounded by the size of `encoded`. An element in which a `std::optional` on the way is
 /// empty, or which has no element at an index of `path`, gives no call and no error. The call ends at the
 /// first error, after the calls for the items before it. After a success, the offset of the result is the
-/// place of the first container that a selector stands on.
+/// place of the first container that a selector stands on. What `each` throws ends the call and goes to the
+/// caller, and so does the `std::bad_alloc` of a container that `each` takes.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&
@@ -350,7 +354,7 @@ void at_path(const R &&, F &&, Indices...) = CBOR_DELETED("cbor: a view needs a 
 
 /// The walk for a peer that the program trusts. It checks that each place lies inside `encoded`, each index
 /// and each selector against the count of its container, and that the walk goes forward only; it does not
-/// check a type.
+/// check a type. It throws as the walk of `at_path` does.
 template <path_expression path, detail::schema_struct T, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::takes_each_item_of_the_walk<T, path, std::remove_reference_t<F>> &&

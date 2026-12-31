@@ -120,8 +120,9 @@ template <class R> constexpr std::string_view characters_of(const R &block) noex
 /// after an exception. A text that ends where more must follow is `errc::unexpected_end`, and one that ends
 /// inside a word is `errc::not_valid_edn`. A number that is too large, or too close to zero for a `double`,
 /// is `errc::result_out_of_range`, and more than 128 arrays, maps, tags and `<<` inside each other are
-/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `text` lies in `message`. `message` is a
-/// `std::vector` of `std::byte` or of `char`.
+/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `text` lies in `message`, and
+/// `std::bad_alloc` where there is no more memory: the program catches it, or the process ends. `message` is
+/// a `std::vector` of `std::byte` or of `char`.
 template <detail::edn::byte_of_a_message B>
 const decode_result parse_edn(std::vector<B> &message, std::string_view text)
 {
@@ -131,8 +132,10 @@ const decode_result parse_edn(std::vector<B> &message, std::string_view text)
 /// Reads the texts of `parse_edn` from a stream that comes in blocks, such as a pipe or a socket. A block
 /// ends at any place, also inside a number, an escape or a character of UTF-8. The parser keeps the
 /// characters of the item that is still open, and it is made with the allocator for them, so a `std::pmr`
-/// resource with a limit is the limit for an item, or a comment, that never ends. After an exception, the
-/// message and the parser hold what they held before.
+/// resource with a limit is the limit for an item, or a comment, that never ends. `write` and `finish` throw
+/// `std::bad_alloc` where that resource or the allocator of the message has no more memory: the program
+/// catches it, or the process ends. After an exception, the message and the parser hold what they held
+/// before, so the same call can be made again.
 class edn_stream_parser
 {
   public:
@@ -191,7 +194,8 @@ extern template const decode_result edn_stream_parser::finish(std::vector<char> 
 /// decimal number, and in a build `WITH_GMP` a bignum of any size is one; every other bignum is `2(h'...')`
 /// or `3(h'...')`. A key that a map holds twice is written twice. A text that is not UTF-8 is
 /// `errc::invalid_utf8`, and more than 128 arrays, maps and tags inside each other are
-/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `encoded` lies in `text`.
+/// `errc::nested_too_deep`. It throws `std::invalid_argument` where `encoded` lies in `text`, and
+/// `std::bad_alloc` where there is no more memory: the program catches it, or the process ends.
 template <range_of_bytes R> const decode_result diagnose(std::string &text, const R &encoded)
 {
     return detail::edn::append_the_first_data_item(text,

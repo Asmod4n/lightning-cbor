@@ -94,8 +94,11 @@ namespace structs
 /// takes memory only from its resource, and a `std::pmr::monotonic_buffer_resource` over a block of the
 /// program, with `std::pmr::null_memory_resource()` behind it, is a hard limit. A `value` with a `std::pmr`
 /// container that no container around it gives an allocator, such as one in a `std::variant`, does not
-/// compile. A container with `std::allocator` has no limit. Where the memory ends, the `std::bad_alloc` of
-/// the allocator goes to the caller, and `value` then holds a part of the message.
+/// compile. A container with `std::allocator` has no limit. It throws `std::bad_alloc` where the allocator of
+/// a container has no more memory, and `value` then holds a part of the message: the program catches it, or
+/// the process ends. In a build with no exceptions the process ends. A `value` with no container in it takes
+/// no memory and throws nothing. A `mpz_class` takes its memory from GMP, which ends the process where there
+/// is none.
 template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result decode(const R &encoded, T &value)
@@ -169,7 +172,8 @@ template <detail::output_range_of_bytes R, detail::stands_for_a_data_item T>
 /// `std::u8string` whose content is not UTF-8, for a `char8_t`, `char16_t` or `char32_t` that is no single
 /// character, for a `std::chrono::year_month_day` that is no date of the
 /// calendar, for a `std::variant` that holds no value and for a `cbor::data_item` that is empty or whose
-/// bytes changed and are no longer one well-formed item. After any exception, also one of the allocator,
+/// bytes changed and are no longer one well-formed item, and `std::bad_alloc` where the allocator of
+/// `destination` has no more memory. The program catches it, or the process ends. After an exception,
 /// `destination` holds what it held before. It returns the size of `destination` after the item.
 /// `destination` is output only: `value` holds no view that was read from it, because the vector moves its
 /// bytes when it grows, and `encode` then reads freed memory.

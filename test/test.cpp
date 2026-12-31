@@ -22,6 +22,7 @@
 #include <limits>
 #include <map>
 #include <memory_resource>
+#include <new>
 #include <optional>
 #include <print>
 #include <ranges>
@@ -1190,6 +1191,49 @@ void an_owning_keeps_its_memory_for_the_next_message()
     check(third && both->back() == "three" && both->data() == elements, "the message moves out and in");
 }
 
+#if defined(__cpp_exceptions)
+// The memory ends in the middle of a call. A program that catches the exception goes on with what it had
+// before, and it can make the same call again.
+template <class Call> bool throws_bad_alloc(Call call)
+{
+    try {
+        call();
+    } catch (const std::bad_alloc &) {
+        return true;
+    }
+    return false;
+}
+void a_call_with_no_memory_left_changes_nothing()
+{
+    std::array<std::byte, 64> buffer;
+    std::pmr::monotonic_buffer_resource memory{buffer.data(), buffer.size(),
+                                               std::pmr::null_memory_resource()};
+    const std::vector<std::string> texts(20, "a text of some length");
+    bytes message;
+    cbor::structs::encode(message, texts);
+
+    std::pmr::vector<std::byte> destination({std::byte{1}, std::byte{2}}, &memory);
+    const std::pmr::vector<std::byte> before = destination;
+    const bool encode_throws = throws_bad_alloc([&] { cbor::structs::encode(destination, texts); });
+    check(encode_throws && destination == before, "encode with no memory left");
+
+    std::pmr::vector<std::pmr::string> value{&memory};
+    check(throws_bad_alloc([&] { std::ignore = cbor::structs::decode(message, value); }),
+          "decode with no memory left");
+
+    std::array<std::byte, 64> buffer_of_the_parser;
+    std::pmr::monotonic_buffer_resource memory_of_the_parser{
+        buffer_of_the_parser.data(), buffer_of_the_parser.size(), std::pmr::null_memory_resource()};
+    cbor::edn_stream_parser parser{&memory_of_the_parser};
+    bytes read;
+    const auto open = parser.write(read, "[1, ");
+    const std::string many_blanks(1000, ' ');
+    const bool write_throws = throws_bad_alloc([&] { std::ignore = parser.write(read, many_blanks); });
+    const auto closed = parser.write(read, "2]");
+    check(open && write_throws && closed && !read.empty(), "a stream with no memory left goes on");
+}
+#endif
+
 // The memory resource of the value that the program gives is a hard limit, for each message.
 void an_owning_takes_the_memory_that_the_program_gives()
 {
@@ -1240,5 +1284,8 @@ int main()
     the_open_item_stands_in_the_memory_of_the_user();
     an_owning_keeps_its_memory_for_the_next_message();
     an_owning_takes_the_memory_that_the_program_gives();
+#if defined(__cpp_exceptions)
+    a_call_with_no_memory_left_changes_nothing();
+#endif
     return count_of_failures == 0 ? 0 : 1;
 }

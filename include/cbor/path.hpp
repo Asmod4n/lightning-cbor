@@ -23,6 +23,7 @@ namespace structs
 /// replacement field of `std::format` takes its argument; with braces the query is no query of RFC 9535. A
 /// count of indices that is not the count of pairs does not compile. After an error, `value` holds `T{}`.
 /// After a success, the offset of the result is the place of the item. Bytes after the item are not read.
+/// Where `value` has a container, it throws `std::bad_alloc` as `cbor::structs::decode` does.
 template <path_expression path, range_of_bytes R, detail::stands_for_a_data_item T,
           detail::index_argument... Indices>
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<T>)
@@ -67,7 +68,8 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(value), T
 /// with the path as a template argument gives. `path` holds name and index selectors, and no wildcard, no
 /// slice and no pair of braces. A text that is no such path is `errc::not_valid_path`, and a path of more
 /// than 32 segments is `errc::nested_too_deep`; the offset is then a place in `path`, and no byte of
-/// `encoded` was read. After an error, `value` holds `T{}`. The path takes no memory from the heap.
+/// `encoded` was read. After an error, `value` holds `T{}`. The path takes no memory from the heap; where
+/// `value` has a container, it throws `std::bad_alloc` as `cbor::structs::decode` does.
 template <range_of_bytes R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)
 constexpr const decode_result at_path(const R &encoded, T &value, const std::string_view path)
@@ -129,7 +131,8 @@ constexpr const decode_result at_path(owning<T, Bytes> &both, const std::string_
 /// same as another and none is the start of another; such a call does not compile. An array that a path
 /// enters with an index from its end is read once for each path. After a success, the offset of the result is
 /// the place of the item of the first path, or zero where that item is not there. Bytes after the last item
-/// that a path names are not read.
+/// that a path names are not read. Where one of the values has a container, it throws `std::bad_alloc` as
+/// `cbor::structs::decode` does.
 template <path_expression first, path_expression second, path_expression... more, range_of_bytes R,
           detail::stands_for_a_data_item... Ts>
     requires(sizeof...(more) + 2 == sizeof...(Ts)) && (!first.selects_several_items()) &&
@@ -178,7 +181,8 @@ constexpr const decode_result at_path(const R encoded CBOR_CAPTURED_BY(values), 
 /// no map and no array, and an item that is not of the type of the parameter; so a wildcard on a map is an
 /// error. A name on an array is an item that is not there. The call ends at the first error, after the calls
 /// for the items before it. After a success, the offset of the result is the place of the first array that a
-/// selector stands on.
+/// selector stands on. What `each` throws ends the call and goes to the caller, and so does the
+/// `std::bad_alloc` of a container that `each` takes; a parameter that is a view takes no memory.
 template <path_expression path, range_of_bytes R, class F, detail::index_argument... Indices>
     requires detail::selects_items_with<path, Indices...> &&
              detail::stands_for_a_data_item<detail::parameter_of<std::remove_reference_t<F>>> &&
@@ -210,7 +214,7 @@ void at_path(const R &&, F &&, Indices...) = CBOR_DELETED("cbor: a view needs a 
 /// ends at the first error, after the calls for the items before it. A parameter that is a view is valid
 /// during the call only. The further paths hold no wildcard, no slice and no pair of braces, none is the same
 /// as another and none is the start of another. A function object with a call operator that is a template or
-/// that is overloaded has no one signature and does not compile.
+/// that is overloaded has no one signature and does not compile. It throws as the form with one path does.
 template <path_expression path, path_expression second, path_expression... more, range_of_bytes R, class F,
           detail::index_argument... Indices>
     requires detail::selects_items_with<path, Indices...> &&
