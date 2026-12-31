@@ -172,8 +172,8 @@ template <class S> constexpr void append(S &sink, const period &value)
     constexpr std::uint64_t start_and_end = 2;
     sink.put_head(head_in_shortest_form(major_type::tag, tag_of_a_period));
     sink.put_head(head_in_shortest_form(major_type::array, start_and_end));
-    append_the_map_of_an_extended_time(sink, value.start.time_since_epoch());
-    append_the_map_of_an_extended_time(sink, value.end.time_since_epoch());
+    append_the_extended_type<false>(sink, value.start);
+    append_the_extended_type<false>(sink, value.end);
 }
 
 constexpr errc take_the_date_time_of_a_log(characters_to_read &text, date_time &value) noexcept

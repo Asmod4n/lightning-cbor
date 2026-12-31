@@ -373,13 +373,24 @@ constexpr errc the_text_gives_the_time(std::string_view text, std::chrono::year_
     return errc{};
 }
 
+template <byte B, class Report>
+CBOR_COLD constexpr cursor<B> read_the_head_behind_a_rare_tag(cursor<B> at, head &found,
+                                                              std::span<const B> encoded,
+                                                              Report &report) noexcept
+{
+    if constexpr (std::same_as<Report, no_report>)
+        return read_head(std::move(at), found);
+    else
+        return read_head_or_report(std::move(at), found, encoded, report);
+}
+
 template <byte B, class T, class Report>
 CBOR_COLD constexpr cursor<B> read_the_text_of_a_time(cursor<B> at, T &value, std::span<const B> encoded,
                                                       Report &report) noexcept
 {
     const std::size_t place_of_the_text = place_in(encoded, at);
     head found{};
-    at = read_head_or_report(std::move(at), found, encoded, report);
+    at = read_the_head_behind_a_rare_tag(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
         return {};
     if (found.major != major_type::text_string) [[unlikely]] {
@@ -406,7 +417,7 @@ CBOR_COLD constexpr cursor<B> read_the_seconds_since_the_epoch(cursor<B> at, std
 {
     const std::size_t place_of_the_number = place_in(encoded, at);
     head found{};
-    at = read_head_or_report(std::move(at), found, encoded, report);
+    at = read_the_head_behind_a_rare_tag(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
         return {};
     std::int64_t seconds = 0;
@@ -587,9 +598,18 @@ template <class S> constexpr void append(S &sink, const std::chrono::sys_seconds
     append(sink, std::int64_t{value.time_since_epoch().count()});
 }
 
-template <class S, duration_of_rfc9581 D> constexpr void append_the_map_of_an_extended_time(S &sink, D since)
+template <bool HasItsTag, class S, extended_time_or_duration T>
+constexpr void append_the_extended_type(S &sink, const T &value)
 {
+    using D = typename duration_of_the_extended_type<T>::type;
+    D since{};
+    if constexpr (is_an_extended_time<T>)
+        since = value.time_since_epoch();
+    else
+        since = value;
     const seconds_and_fraction parts = seconds_and_fraction_of(since);
+    if constexpr (HasItsTag)
+        sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
     sink.put_head(head_as_two_words(major_type::map, count_of_pairs_of_rfc9581<D>));
     sink.put_head(head_as_two_words(major_type::unsigned_integer, key_of_the_base_time));
     append(sink, parts.seconds);
@@ -604,11 +624,7 @@ template <class S, duration_of_rfc9581 D> constexpr void append_the_map_of_an_ex
 
 template <class S, extended_time_or_duration T> constexpr void append(S &sink, const T &value)
 {
-    sink.put_head(head_as_two_words(major_type::tag, tag_of_the_extended_type<T>));
-    if constexpr (is_an_extended_time<T>)
-        append_the_map_of_an_extended_time(sink, value.time_since_epoch());
-    else
-        append_the_map_of_an_extended_time(sink, value);
+    append_the_extended_type<true>(sink, value);
 }
 
 template <class S> constexpr void append(S &sink, const std::chrono::year_month_day &value)
