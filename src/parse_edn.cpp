@@ -1021,17 +1021,25 @@ template <byte_of_a_message B> class reader_of_the_notation
     {
     }
     reader_of_the_notation(std::vector<B> &room_for_a_string, std::string_view notation,
-                           room_for_the_open_containers open, output_of_the_notation written,
-                           std::size_t containers_around_the_text = 0)
+                           room_for_the_open_containers open, heads_of_an_item &heads,
+                           std::size_t containers_around_the_text)
         : message{room_for_a_string, growth_for_a_part_of_an_item, notation.size()}, text{notation},
           whole_text{notation}, before_the_next{separator_of_the_items::is_complete},
-          size_behind_the_whole_items{0}, containers{open}, output{written},
-          greatest_count_of_containers{open.size() - containers_around_the_text}
+          size_behind_the_whole_items{0}, containers{open}, output{output_of_the_notation::is_one_item},
+          greatest_count_of_containers{open.size() - containers_around_the_text}, heads_of_the_item{&heads}
     {
         message.shrink_to(0);
     }
-    const heads_of_an_item &heads() const noexcept { return heads_of_the_item; }
-    containers_of_a_text take_the_containers() noexcept { return std::move(containers_that_were_read); }
+    reader_of_the_notation(std::vector<B> &room_for_a_string, std::string_view notation,
+                           room_for_the_open_containers open,
+                           containers_of_a_text &containers_of_the_notation)
+        : message{room_for_a_string, growth_for_a_part_of_an_item, notation.size()}, text{notation},
+          whole_text{notation}, before_the_next{separator_of_the_items::is_complete},
+          size_behind_the_whole_items{0}, containers{open}, output{output_of_the_notation::is_nothing},
+          containers_that_were_read{&containers_of_the_notation}
+    {
+        message.shrink_to(0);
+    }
     std::span<const B> content_of_the_string() noexcept
     {
         return message.written().subspan(std::min(place_of_the_content, message.size()));
@@ -1209,8 +1217,8 @@ template <byte_of_a_message B> class reader_of_the_notation
     {
         if (!keeps_what_stands_here())
             return;
-        element_at(heads_of_the_item.heads, heads_of_the_item.count) = found;
-        ++heads_of_the_item.count;
+        element_at(heads_of_the_item->heads, heads_of_the_item->count) = found;
+        ++heads_of_the_item->count;
     }
     void note_the_item_behind_the_prefix(major_type major) noexcept
     {
@@ -1233,7 +1241,7 @@ template <byte_of_a_message B> class reader_of_the_notation
     void note_the_container_that_opens(std::size_t size_of_the_text, major_type major, std::uint64_t argument)
     {
         if (output == output_of_the_notation::is_nothing && count_of_open_sequences == 0)
-            containers_that_were_read.push_back(
+            containers_that_were_read->push_back(
                 {.size_of_the_text = size_of_the_text, .argument = argument, .major = major});
     }
     void note_the_end_of(const open_container_of_the_text &container)
@@ -1241,9 +1249,9 @@ template <byte_of_a_message B> class reader_of_the_notation
         if (output != output_of_the_notation::is_nothing || count_of_open_sequences != 0)
             return;
         const auto place =
-            std::ranges::lower_bound(containers_that_were_read, container.size_of_the_text_from_its_start,
+            std::ranges::lower_bound(*containers_that_were_read, container.size_of_the_text_from_its_start,
                                      std::ranges::greater{}, &container_of_a_text::size_of_the_text);
-        if (place == containers_that_were_read.end()) [[unlikely]]
+        if (place == containers_that_were_read->end()) [[unlikely]]
             return;
         place->size_of_the_rest = text.remaining().size();
         if (container.kind == container_of_the_text::array)
@@ -1960,8 +1968,8 @@ template <byte_of_a_message B> class reader_of_the_notation
     output_of_the_notation output = output_of_the_notation::is_a_message;
     std::size_t greatest_count_of_containers = greatest_count_of_open_containers;
     std::size_t count_of_open_sequences = 0;
-    heads_of_an_item heads_of_the_item{};
-    containers_of_a_text containers_that_were_read{};
+    heads_of_an_item *heads_of_the_item = nullptr;
+    containers_of_a_text *containers_that_were_read = nullptr;
     std::size_t place_of_the_content = 0;
 };
 
@@ -2182,11 +2190,9 @@ std::optional<item_of_a_text> item_at_the_start_of(std::string_view text, std::s
     const std::string_view text_to_read =
         is_at_a_container(text) ? text.substr(0, greatest_size_of_a_container_that_is_read_again) : text;
     open_containers_of_the_text containers;
-    reader_of_the_notation<char> reader{room, text_to_read, containers, output_of_the_notation::is_one_item,
-                                        containers_around_it};
+    reader_of_the_notation<char> reader{room, text_to_read, containers, item.heads, containers_around_it};
     if (!reader.reads_the_item_that_starts_here()) [[unlikely]]
         return std::nullopt;
-    item.heads = reader.heads();
     item.content = reader.content_of_the_string();
     item.size_of_the_rest = text.size() - reader.offset();
     const major_type major = item.heads.heads.front().major;
@@ -2199,20 +2205,22 @@ std::optional<item_of_a_text> item_at_the_start_of(std::string_view text, std::s
 first_place_of_a_text place_of_the_first_item_of(std::string_view text)
 {
     std::vector<char> room;
-    open_containers_of_the_text containers;
-    reader_of_the_notation<char> reader{room, text, containers, output_of_the_notation::is_nothing};
-    const std::optional<place_of_an_item> place = reader.reads_the_first_item();
-    return {place, reader.take_the_containers()};
+    open_containers_of_the_text open;
+    first_place_of_a_text found;
+    reader_of_the_notation<char> reader{room, text, open, found.containers};
+    found.place = reader.reads_the_first_item();
+    return found;
 }
 
 result_of_a_text result_of_the_notation(std::string_view text)
 {
     std::vector<char> room;
-    open_containers_of_the_text containers;
-    reader_of_the_notation<char> reader{room, text, containers, output_of_the_notation::is_nothing};
+    open_containers_of_the_text open;
+    result_of_a_text found{.result = {text.size(), errc{}}};
+    reader_of_the_notation<char> reader{room, text, open, found.containers};
     if (!reader.reads_the_sequence()) [[unlikely]]
-        return {.result = {reader.offset(), reader.error()}};
-    return {{text.size(), errc{}}, reader.take_the_containers()};
+        found.result = {reader.offset(), reader.error()};
+    return found;
 }
 
 std::optional<std::size_t> offset_behind_the_separator(std::string_view text, std::string_view rest) noexcept
