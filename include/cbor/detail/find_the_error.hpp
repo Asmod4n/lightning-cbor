@@ -20,48 +20,46 @@
 namespace cbor::detail
 {
 
-template <tagged_standard_type T, byte B>
-constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded);
+template <tagged_standard_type T, class Whole>
+constexpr decode_result find_the_error_behind_the_tag(Whole encoded);
 
-template <tagged_standard_type T, byte B>
-constexpr decode_result find_the_error_of_a_standard_type(std::span<const B> encoded);
+template <tagged_standard_type T, class Whole>
+constexpr decode_result find_the_error_of_a_standard_type(Whole encoded);
 
-template <stands_for_a_data_item T, byte B>
-constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded);
+template <stands_for_a_data_item T, class Whole>
+constexpr decode_result find_the_error_and_change(T &value, Whole encoded);
 
-template <stands_for_a_data_item T, byte B>
-constexpr decode_result find_the_error_inside_and_change(T &value, std::span<const B> encoded,
-                                                         std::size_t place)
+template <stands_for_a_data_item T, class Whole>
+constexpr decode_result find_the_error_inside_and_change(T &value, Whole encoded, std::size_t place)
 {
     decode_result inside = find_the_error_and_change(value, encoded.subspan(place));
     inside.offset += place;
     return inside;
 }
 
-template <class T, byte B>
+template <class T, class Whole>
 CBOR_COLD constexpr decode_result
-find_the_error_behind_the_tag_of_the_type_and_change(T &value, std::span<const B> encoded,
-                                                     tag_of_the_type tag)
+find_the_error_behind_the_tag_of_the_type_and_change(T &value, Whole encoded, tag_of_the_type tag)
 {
     const std::size_t place_of_the_tag = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
         return of_the_head;
-    const cursor<B> content = read_the_tag(start_at(encoded), tag);
+    const auto content = read_the_tag(start_at(encoded), tag);
     if (!content)
         return {place_of_the_tag, errc::incorrect_type};
     return find_the_error_inside_and_change(value, encoded, place_in(encoded, content));
 }
 
-template <byte B>
-CBOR_COLD constexpr decode_result find_the_error_of_the_byte_string(std::span<const B> encoded,
-                                                                    std::size_t place_of_the_bytes,
-                                                                    head &of_the_bytes) noexcept
+template <class Whole>
+CBOR_COLD constexpr decode_result find_the_error_of_the_byte_string(
+    Whole encoded, std::size_t place_of_the_bytes,
+    head &of_the_bytes) noexcept(gives_heads_with_no_exception<decltype(start_at(encoded))>)
 {
     const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place_of_the_bytes));
     if (of_the_head.ec != errc{})
         return {place_of_the_bytes + of_the_head.offset, of_the_head.ec};
-    const cursor<B> after_the_head = read_head(start_at(encoded.subspan(place_of_the_bytes)), of_the_bytes);
+    const auto after_the_head = read_head(start_at(encoded.subspan(place_of_the_bytes)), of_the_bytes);
     if (of_the_bytes.major != major_type::byte_string)
         return {place_of_the_bytes, errc::incorrect_type};
     if (!split_at(after_the_head, of_the_bytes.argument).rest())
@@ -69,9 +67,8 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_byte_string(std::span<co
     return {place_of_the_bytes, errc{}};
 }
 
-template <stands_for_a_data_item T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_change(T &value,
-                                                                                   std::span<const B> encoded)
+template <stands_for_a_data_item T, class Whole>
+CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_change(T &value, Whole encoded)
 {
     std::ignore = value;
     const std::size_t place_of_the_head = 0;
@@ -79,7 +76,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_chan
     if (of_the_head.ec != errc{})
         return of_the_head;
     head found{};
-    cursor<B> next = read_head(start_at(encoded), found);
+    auto next = read_head(start_at(encoded), found);
     if (!takes<T>(found))
         return {place_of_the_head, errc::incorrect_type};
     if constexpr (integer_of_128_bits<T> || is_the_bignum<T> || big_integer_of_a_library<T>) {
@@ -188,12 +185,12 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_chan
         }
         return {place_of_the_head, errc::not_well_formed};
     } else if constexpr (character<T>) {
-        const front_and_rest<B> content = split_at(std::move(next), found.argument);
+        const auto content = split_at(std::move(next), found.argument);
         if (!content.rest())
             return {encoded.size(), errc::unexpected_end};
         if (content.front().size() > rfc3629::most_octets_of_a_character)
             return {place_of_the_head, errc::result_out_of_range};
-        for (std::span<const B> left = content.front(); !left.empty();) {
+        for (auto left = content.front(); !left.empty();) {
             const character_and_its_octets first = first_character_of(left);
             if (first.count_of_octets == 0)
                 return {place_of_the_head, errc::invalid_utf8};
@@ -213,8 +210,8 @@ CBOR_COLD constexpr decode_result find_the_error_of_an_item_with_no_tag_and_chan
     }
 }
 
-template <stands_for_a_data_item T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, std::span<const B> encoded)
+template <stands_for_a_data_item T, class Whole>
+CBOR_COLD constexpr decode_result find_the_error_and_change(T &value, Whole encoded)
 {
     if constexpr (optional_item<T>) {
         return find_the_error_and_change(value.has_value() ? *value : value.emplace(), encoded);

@@ -9,6 +9,9 @@
 // one_small_object: a text of 24 characters.
 #include <../src/parse_edn.cpp>
 #include <../src/edn_at_path.cpp>
+#if __has_include(<../src/ip.cpp>)
+#include <../src/ip.cpp>
+#endif
 
 #include <cbor/chrono.hpp>
 

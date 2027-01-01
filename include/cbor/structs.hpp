@@ -24,18 +24,17 @@ namespace cbor
 
 namespace detail
 {
-template <byte B, stands_for_a_data_item T>
-CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(std::span<const B> bytes,
-                                                                                T &value)
+template <class Whole, stands_for_a_data_item T>
+CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(Whole bytes, T &value)
 {
     std::size_t passed = 0;
-    while (const cursor<B> behind =
+    while (const auto behind =
                read_the_tag_number(start_at(bytes.subspan(passed)), tag_of_self_described_cbor))
         passed = place_in(bytes, behind);
-    const std::span<const B> item = bytes.subspan(passed);
+    const Whole item = bytes.subspan(passed);
     empty_and_keep_the_allocator(value);
     if (passed != 0) {
-        const cursor<B> end = read(start_at(item), value);
+        const auto end = read(start_at(item), value);
         if (end)
             return {place_in(bytes, end), errc{}};
         empty_and_keep_the_allocator(value);
@@ -45,11 +44,10 @@ CBOR_COLD constexpr decode_result decode_behind_the_tags_of_self_described_cbor(
     return name_a_shared_value(bytes, {passed + of_the_item.offset, of_the_item.ec});
 }
 
-template <byte B, stands_for_a_data_item T>
-constexpr decode_result decode_from(std::span<const B> bytes, T &value)
+template <class Whole, stands_for_a_data_item T> constexpr decode_result decode_from(Whole bytes, T &value)
 {
     every_container_gets_an_allocator<T>();
-    const cursor<B> end = read(start_at(bytes), value);
+    const auto end = read(start_at(bytes), value);
     if (!end) [[unlikely]]
         return decode_behind_the_tags_of_self_described_cbor(bytes, value);
     return {place_in(bytes, end), errc{}};

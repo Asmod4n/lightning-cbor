@@ -1,11 +1,12 @@
 // The cursor over a text in JSON or in the diagnostic notation of CBOR (EDN). It gives the heads, the strings
 // and the separators of the items to the reads of read.hpp, so a value is filled by the same code as from a
-// message. An item that JSON does not have goes over its bytes in CBOR.
+// message. An item that JSON does not have is read over its heads, see heads_of_a_text.hpp.
 // https://datatracker.ietf.org/doc/html/draft-ietf-cbor-edn-literals-29#section-5.1
 #ifndef CBOR_DETAIL_CURSOR_OF_A_TEXT_HPP
 #define CBOR_DETAIL_CURSOR_OF_A_TEXT_HPP
 
 #include "characters_to_read.hpp"
+#include "heads_of_a_text.hpp"
 #include "structure.hpp"
 #include "variant.hpp"
 
@@ -13,8 +14,11 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -28,65 +32,20 @@ namespace cbor::detail
 namespace edn
 {
 
-inline constexpr std::size_t greatest_count_of_open_containers = 128;
-
-constexpr bool is_a_character_of_the_blank_space(std::uint8_t octet) noexcept
-{
-    return (static_cast<unsigned>(octet == to_uint8(' ')) | static_cast<unsigned>(octet == to_uint8('\n')) |
-            static_cast<unsigned>(octet == to_uint8('\r')) |
-            static_cast<unsigned>(octet == to_uint8('\t'))) != 0;
-}
-
-constexpr std::string_view behind_the_first(std::size_t count, std::string_view text) noexcept
-{
-    std::string_view rest = text;
-    rest.remove_prefix(count);
-    return rest;
-}
-
-[[gnu::always_inline]] constexpr std::string_view
-behind_the_run_of_blank_characters_of(std::string_view text) noexcept
-{
-    std::string_view rest = text;
-    while (!rest.empty() && is_a_character_of_the_blank_space(to_uint8(rest.front())))
-        rest.remove_prefix(1);
-    return rest;
-}
-
-[[gnu::always_inline]] constexpr std::string_view
-behind_the_blank_characters_of(std::string_view text) noexcept
-{
-    if (text.empty() || to_uint8(text.front()) > to_uint8(' '))
-        return text;
-    const std::string_view rest = behind_the_first(1, text);
-    if (text.front() == ' ' && (rest.empty() || to_uint8(rest.front()) > to_uint8(' ')))
-        return rest;
-    return behind_the_run_of_blank_characters_of(text);
-}
-
 struct string_at_the_start {
     std::size_t size_of_the_content = 0;
     bool is_read = false;
 };
 
-std::string_view behind_the_comments_of(std::string_view text) noexcept;
 std::string_view behind_a_usual_scalar(std::string_view text, head &found) noexcept;
 string_at_the_start string_at_the_start_of(std::string_view text) noexcept;
-std::string_view append_the_item_at_the_start_of(std::vector<std::byte> &message, std::string_view text);
 
-[[gnu::always_inline]] constexpr std::string_view behind_the_blank_space_of(std::string_view text) noexcept
-{
-    const std::string_view rest = behind_the_blank_characters_of(text);
-    if (rest.starts_with('/') || rest.starts_with('#')) [[unlikely]]
-        return behind_the_comments_of(rest);
-    return rest;
-}
-
-struct memory_of_a_read {
-    std::string_view text;
-    std::vector<std::byte> message_of_an_item{};
-    std::size_t count_of_open_containers = 0;
+struct string_with_escapes {
+    std::span<const char> content{};
+    std::string_view rest{};
+    bool is_read = false;
 };
+string_with_escapes string_with_escapes_at_the_start_of(std::string_view text, std::vector<char> &room);
 
 } // namespace edn
 
@@ -148,38 +107,31 @@ constexpr std::size_t place_in(std::string_view whole, cursor_of_a_text at) noex
     return whole.size() - at.remaining().size();
 }
 
-inline cursor_of_a_text read_as_a_message(cursor_of_a_text at, std::span<const std::byte> &message)
+inline cursor_of_the_heads_of_a_text heads_from(cursor_of_a_text at) noexcept
 {
-    if (at.remaining().empty()) [[unlikely]]
+    if (!at) [[unlikely]]
         return {};
     edn::memory_of_a_read &memory = at.memory_of_the_read();
-    memory.message_of_an_item.clear();
-    const std::string_view rest =
-        edn::append_the_item_at_the_start_of(memory.message_of_an_item, at.remaining());
-    if (rest.data() == nullptr) [[unlikely]]
+    return start_at(items_of_a_text{memory}.subspan(place_in(memory.text, at)));
+}
+inline cursor_of_a_text behind_the_heads(cursor_of_a_text at, cursor_of_the_heads_of_a_text end) noexcept
+{
+    if (!end.is_behind_a_whole_item()) [[unlikely]]
         return {};
-    const std::string_view item{at.remaining().begin(), rest.begin()};
-    const std::size_t depth_that_is_left =
-        edn::greatest_count_of_open_containers - memory.count_of_open_containers;
-    const auto opens_a_container = [](char c) { return c == '[' || c == '{' || c == '(' || c == '<'; };
-    if (item.size() > depth_that_is_left &&
-        std::cmp_greater(std::ranges::count_if(item, opens_a_container), depth_that_is_left)) [[unlikely]]
-        return {};
-    message = memory.message_of_an_item;
-    return at.moved_to(rest);
+    const std::span<const char> text{at.remaining()};
+    return at.moved_to(std::string_view{text.last(end.count_of_places_left())});
 }
 
+CBOR_NOINLINE inline cursor_of_a_text read_head_over_the_heads(cursor_of_a_text at, head &found)
+{
+    return behind_the_heads(at, read_head(heads_from(at), found));
+}
 inline cursor_of_a_text read_head(cursor_of_a_text at, head &found)
 {
     const std::string_view rest = edn::behind_a_usual_scalar(at.remaining(), found);
     if (rest.data() != nullptr) [[likely]]
         return at.moved_to(rest);
-    std::span<const std::byte> message;
-    const cursor_of_a_text next = read_as_a_message(at, message);
-    const cursor<std::byte> end = read_head(start_at(message), found);
-    if (!next || !end || end.remaining() != 0) [[unlikely]]
-        return {};
-    return next;
+    return read_head_over_the_heads(at, found);
 }
 
 constexpr bool is_at_null(cursor_of_a_text at) noexcept
@@ -251,14 +203,18 @@ constexpr cursor_of_a_text behind_the_end_of_an_array_of(std::size_t count_of_el
     return at.moved_to(edn::behind_the_first(1, at_the_colon.remaining())).behind_the_blank_space();
 }
 
-CBOR_NOINLINE inline string_and_rest read_the_content_over_its_message(cursor_of_a_text at, major_type major)
+CBOR_NOINLINE inline string_and_rest read_the_content_over_the_heads(cursor_of_a_text at, major_type major)
 {
-    std::span<const std::byte> message;
-    const cursor_of_a_text next = read_as_a_message(at, message);
-    const front_and_rest<std::byte> content = read_the_content_of_a_string(start_at(message), major);
-    if (!next || !content.rest() || content.rest().remaining() != 0) [[unlikely]]
-        return {};
-    return {view_as<char>(content.front()), next};
+    if (at && major == major_type::text_string) {
+        edn::memory_of_a_read &memory = at.memory_of_the_read();
+        memory.item.reset();
+        const edn::string_with_escapes found =
+            edn::string_with_escapes_at_the_start_of(at.remaining(), memory.room_for_a_string);
+        if (found.is_read) [[likely]]
+            return {found.content, at.moved_to(found.rest)};
+    }
+    const content_and_rest_of_a_text content = read_the_content_of_a_string(heads_from(at), major);
+    return {content.front(), behind_the_heads(at, content.rest())};
 }
 [[gnu::always_inline]] inline string_and_rest read_the_content_of_a_string(cursor_of_a_text at,
                                                                            major_type major)
@@ -272,7 +228,7 @@ CBOR_NOINLINE inline string_and_rest read_the_content_over_its_message(cursor_of
                     at.moved_to(edn::behind_the_first(found.size_of_the_content + 1, content_and_rest))};
         }
     }
-    return read_the_content_over_its_message(at, major);
+    return read_the_content_over_the_heads(at, major);
 }
 [[gnu::always_inline]] inline string_and_rest read_the_name_of_a_member(cursor_of_a_text at)
 {
@@ -282,18 +238,51 @@ CBOR_NOINLINE inline string_and_rest read_the_content_over_its_message(cursor_of
     return {key.front(), behind_the_separator_of_a_key(key.rest())};
 }
 
-constexpr cursor_of_a_text read_the_tag(cursor_of_a_text at, tag_of_the_type tag) noexcept
+struct tag_at_the_start {
+    std::uint64_t number = 0;
+    std::size_t size_of_the_text_at_the_bracket = 0;
+    bool is_read = false;
+};
+constexpr tag_at_the_start tag_at_the_start_of(std::string_view text) noexcept
 {
-    if (tag.requirement == tag_requirement::tag) [[unlikely]]
+    if (text.empty() || !is_a_decimal_digit(text.front()))
         return {};
-    return at;
+    characters_to_read behind{text};
+    const std::optional<std::uint64_t> number = behind.take_the_number_without_leading_zeros<std::uint64_t>();
+    return {number.value_or(0), behind.remaining().size(), number.has_value() && behind.is_at('(')};
 }
-template <class Report>
-constexpr cursor_of_a_text read_the_tag_or_report(cursor_of_a_text at, tag_of_the_type tag, std::string_view,
-                                                  Report &) noexcept
+
+enum class form_of_a_tagged_item : std::uint8_t { is_the_content, has_the_tag_before_a_bracket, is_another };
+constexpr form_of_a_tagged_item form_of_the_item_at(cursor_of_a_text at, tag_of_the_type tag) noexcept
 {
-    static_assert(!Report::is_wanted);
-    return read_the_tag(at, tag);
+    if (tag.requirement == tag_requirement::not_a_tag)
+        return form_of_a_tagged_item::is_the_content;
+    const tag_at_the_start found = tag_at_the_start_of(at.remaining());
+    if (found.is_read && found.number == tag.number)
+        return form_of_a_tagged_item::has_the_tag_before_a_bracket;
+    return tag.requirement == tag_requirement::optional_tag && !found.is_read
+               ? form_of_a_tagged_item::is_the_content
+               : form_of_a_tagged_item::is_another;
+}
+
+template <class Read, class ReadOverTheHeads>
+cursor_of_a_text read_an_item_with_a_tag(cursor_of_a_text at, tag_of_the_type tag, Read read_the_content,
+                                         ReadOverTheHeads read_over_the_heads)
+{
+    switch (form_of_the_item_at(at, tag)) {
+    case form_of_a_tagged_item::is_the_content:
+        return read_the_content(at);
+    case form_of_a_tagged_item::has_the_tag_before_a_bracket: {
+        const std::span<const char> text{at.remaining()};
+        const cursor_of_a_text at_the_bracket = at.moved_to(
+            std::string_view{text.last(tag_at_the_start_of(at.remaining()).size_of_the_text_at_the_bracket)});
+        const cursor_of_a_text end = read_the_content(open_the_container(at_the_bracket, '('));
+        return close_the_container(end.behind_the_blank_space(), ')');
+    }
+    case form_of_a_tagged_item::is_another:
+        break;
+    }
+    return behind_the_heads(at, read_over_the_heads(heads_from(at)));
 }
 
 inline cursor_of_a_text skip_an_item_that_is_no_container(cursor_of_a_text at)
@@ -306,8 +295,7 @@ inline cursor_of_a_text skip_an_item_that_is_no_container(cursor_of_a_text at)
     const std::string_view rest = edn::behind_a_usual_scalar(text, found);
     if (rest.data() != nullptr) [[likely]]
         return at.moved_to(rest);
-    std::span<const std::byte> message;
-    return read_as_a_message(at, message);
+    return behind_the_heads(at, heads_from(at).behind_one_item());
 }
 
 inline cursor_of_a_text skip_an_item_of_json(cursor_of_a_text at)
@@ -354,46 +342,169 @@ cursor_of_a_text skip_data_items(cursor_of_a_text at, std::uint64_t, std::string
     if (next) [[likely]]
         return next;
     at.memory_of_the_read().count_of_open_containers = open_before;
-    std::span<const std::byte> message;
-    return read_as_a_message(at, message);
+    return behind_the_heads(at, heads_from(at).behind_one_item());
 }
 
-template <class T> consteval bool is_read_over_its_message() noexcept
+inline std::optional<std::uint64_t> count_of_the_items_inside(cursor_of_a_text at)
 {
-    if constexpr (enumeration<T>)
-        return enumeration_that_names_a_tag<T>;
-    else if constexpr (structure<T>)
-        return tag_of_the_struct<T>().requirement == tag_requirement::tag;
-    else
-        return !(scalar<T> || character<T> || string<T> || optional_item<T> || array_of_items<T> ||
-                 typed_array_that_is_read<T> || tuple_of_items<T> || set<T> || map<T>);
+    const bool is_a_map = at.remaining().starts_with('{');
+    const std::size_t open_before = at.memory_of_the_read().count_of_open_containers;
+    cursor_of_a_text::count_of_items items{.closing_bracket = is_a_map ? '}' : ']'};
+    cursor_of_a_text next = open_the_container(at, is_a_map ? '{' : '[');
+    std::uint64_t count = 0;
+    while (next && goes_to_another_item(next, items)) {
+        next = skip_an_item_of_json(is_a_map ? read_the_name_of_a_member(next).rest() : next);
+        ++count;
+    }
+    at.memory_of_the_read().count_of_open_containers = open_before;
+    return next ? std::optional{count} : std::nullopt;
 }
 
-template <class T> cursor_of_a_text read_over_its_message(cursor_of_a_text at, T &value)
+template <class T> consteval bool is_read_over_its_heads() noexcept
 {
-    std::span<const std::byte> message;
-    const cursor_of_a_text next = read_as_a_message(at, message);
-    if (!next || (is_at_null(start_at(message)) && !is_at_null(at))) [[unlikely]]
+    return !(scalar<T> || enumeration<T> || structure<T> || character<T> || string<T> || optional_item<T> ||
+             array_of_items<T> || typed_array_that_is_read<T> || tuple_of_items<T> || set<T> || map<T> ||
+             is_a_tagged_item<T> || is_a_variant<T>);
+}
+
+template <class T> cursor_of_a_text read_over_its_heads(cursor_of_a_text at, T &value)
+{
+    const cursor_of_the_heads_of_a_text heads = heads_from(at);
+    if (is_at_null(heads) && !is_at_null(at)) [[unlikely]]
         return {};
-    const cursor<std::byte> end = read(start_at(message), value);
-    if (!end || end.remaining() != 0) [[unlikely]]
-        return {};
-    return next;
+    return behind_the_heads(at, read(heads, value));
 }
 
 template <class T>
-    requires(is_read_over_its_message<T>())
+    requires(is_read_over_its_heads<T>())
 cursor_of_a_text read(cursor_of_a_text at, T &value)
 {
-    return read_over_its_message(at, value);
+    return read_over_its_heads(at, value);
+}
+
+template <class T, tag_of_the_type Tag>
+cursor_of_a_text read(cursor_of_a_text at, basic_tagged_item<T, Tag> &value)
+{
+    return read_an_item_with_a_tag(
+        at, Tag, [&value](cursor_of_a_text content) { return read(content, value.content); },
+        [&value](cursor_of_the_heads_of_a_text heads) { return read(heads, value); });
+}
+
+template <class T>
+    requires enumeration_that_names_a_tag<T>
+cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    std::underlying_type_t<T> number{};
+    const cursor_of_a_text next = read_an_item_with_a_tag(
+        at, tag_of_the_enumeration<T>(),
+        [&number](cursor_of_a_text content) { return read(content, number); },
+        [&number](cursor_of_the_heads_of_a_text heads) {
+            return read(read_the_tag(heads, tag_of_the_enumeration<T>()), number);
+        });
+    if (!next) [[unlikely]]
+        return {};
+    value = T{number};
+    return next;
+}
+
+template <structure T, class Report>
+cursor_of_a_text read_structure(cursor_of_a_text at, T &value, std::string_view encoded, Report &report)
+{
+    if constexpr (struct_that_names_a_tag<T>)
+        return read_an_item_with_a_tag(
+            at, tag_of_the_struct<T>(),
+            [&](cursor_of_a_text content) {
+                return read_the_content_of_a_structure(content, value, encoded, report);
+            },
+            [&value](cursor_of_the_heads_of_a_text heads) { return read(heads, value); });
+    else
+        return read_the_content_of_a_structure(at, value, encoded, report);
+}
+
+template <tag_of_the_type Entry, class M, class Report>
+cursor_of_a_text read_the_item_with_the_tag_of_its_entry(cursor_of_a_text at, M &place,
+                                                         std::string_view encoded, Report &report)
+{
+    if constexpr (Entry.requirement == tag_requirement::not_a_tag)
+        return read_the_content_without_its_tag(at, place, encoded, report);
+    else
+        return read_an_item_with_a_tag(
+            at, Entry, [&place](cursor_of_a_text content) { return read(content, place); },
+            [&](cursor_of_the_heads_of_a_text heads) {
+                return read_the_item_with_the_tag_of_its_entry<Entry>(heads, place, items_of_a_text{},
+                                                                      report);
+            });
+}
+
+template <class... Ts> consteval bool an_alternative_takes_one_count_of_elements()
+{
+    std::vector<std::uint64_t> counts;
+    (add_the_numbers_that_the_alternative_names<Ts>(counts), ...);
+    const auto array_of = [](std::uint64_t count) {
+        return head{.major = major_type::array, .information = 0, .argument = count};
+    };
+    const auto takes_it_and_no_other = [&]<class T>(std::type_identity<T>, std::uint64_t count) {
+        return the_alternative_takes<T, true>(array_of(count)) &&
+               !the_alternative_takes<T, true>(array_of(std::numeric_limits<std::uint64_t>::max()));
+    };
+    return std::ranges::any_of(counts, [&](std::uint64_t count) {
+        return (takes_it_and_no_other(std::type_identity<Ts>{}, count) || ...);
+    });
+}
+
+template <bool count_is_needed> std::optional<head> head_of_the_item(cursor_of_a_text at)
+{
+    const std::string_view text = at.remaining();
+    head found{};
+    if (edn::behind_a_usual_scalar(text, found).data() != nullptr)
+        return found;
+    if (const edn::string_at_the_start string = edn::string_at_the_start_of(text); string.is_read)
+        return head{
+            .major = major_type::text_string, .information = 0, .argument = string.size_of_the_content};
+    if (const tag_at_the_start tag = tag_at_the_start_of(text); tag.is_read)
+        return head{.major = major_type::tag, .information = 0, .argument = tag.number};
+    if (text.starts_with('{') || text.starts_with('[')) {
+        const std::optional<std::uint64_t> count =
+            count_is_needed ? count_of_the_items_inside(at) : std::optional<std::uint64_t>{0};
+        if (count)
+            return head{.major = text.starts_with('{') ? major_type::map : major_type::array,
+                        .information = 0,
+                        .argument = *count};
+    }
+    return heads_from(at).next_head();
+}
+
+template <class... Ts>
+    requires stands_for_a_data_item<std::variant<Ts...>>
+cursor_of_a_text read(cursor_of_a_text at, std::variant<Ts...> &value)
+{
+    static_assert(the_head_selects_the_alternative<Ts...>);
+    const std::optional<head> found =
+        head_of_the_item<an_alternative_takes_one_count_of_elements<Ts...>()>(at);
+    if (!found || (takes<std::nullptr_t>(*found) && !is_at_null(at))) [[unlikely]]
+        return {};
+    const std::size_t selected = index_of_the_alternative_that_takes<Ts...>(*found);
+    if (selected == sizeof...(Ts)) [[unlikely]]
+        return {};
+    cursor_of_a_text next;
+    call_at_the_index(
+        selected, std::index_sequence_for<Ts...>{},
+        [&]<std::size_t I>(std::in_place_index_t<I>) { next = read(at, alternative_to_fill<I>(value)); });
+    return next;
 }
 
 template <class T>
     requires array_of_items<T> || typed_array_that_is_read<T>
 cursor_of_a_text read(cursor_of_a_text at, T &value)
 {
-    if (container_with_a_state_in_its_allocator<T> || !at.remaining().starts_with('[')) [[unlikely]]
-        return read_over_its_message(at, value);
+    if (!at.remaining().starts_with('[')) [[unlikely]]
+        return read_over_its_heads(at, value);
+    if constexpr (is_a_vector<T> && container_with_a_state_in_its_allocator<T>) {
+        const std::optional<std::uint64_t> count = count_of_the_items_inside(at);
+        if (!count) [[unlikely]]
+            return {};
+        value.resize(saturating_cast<std::size_t>(*count));
+    }
     cursor_of_a_text::count_of_items count;
     cursor_of_a_text next = open_the_container(at, '[');
     std::size_t count_of_read_elements = 0;
@@ -446,6 +557,8 @@ template <character T> cursor_of_a_text read(cursor_of_a_text at, T &value)
 
 template <set T> cursor_of_a_text read(cursor_of_a_text at, T &value)
 {
+    if (!at.remaining().starts_with('[')) [[unlikely]]
+        return read_over_its_heads(at, value);
     cursor_of_a_text::count_of_items elements;
     cursor_of_a_text next = open_the_container(at, '[');
     value.clear();
@@ -587,12 +700,19 @@ bool can_hold_the_text(const T &value, std::string_view text, end_of_the_object 
     }
 }
 
-template <class T>
-std::string_view read_the_item_that_starts(std::string_view whole_text, std::string_view text, T &value)
+template <class T, class Read>
+decode_result read_a_text_that_is_not_in_the_value(std::string_view text, const T &value, Read read_from)
+{
+    if (can_hold_the_text(value, text, end_of_the_object::is_after_the_read)) [[unlikely]] {
+        const std::string copy{text};
+        return read_from(std::string_view{copy});
+    }
+    return read_from(text);
+}
+
+template <class T> std::string_view read_the_item_that_starts(std::string_view text, T &value)
 {
     every_container_gets_an_allocator<T>();
-    if (can_hold_the_text(value, whole_text, end_of_the_object::is_after_the_read)) [[unlikely]]
-        return {};
     memory_of_a_read memory{.text = text};
     return read(cursor_of_a_text{memory}, value).remaining();
 }

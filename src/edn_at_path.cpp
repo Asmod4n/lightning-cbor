@@ -15,6 +15,7 @@
 #include <optional>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace cbor::detail::edn
@@ -66,8 +67,7 @@ std::optional<std::string_view> plain_text_between_quotes(std::string_view item)
 
 decode_result error_of_the_text(std::string_view text, decode_result error_of_a_part)
 {
-    std::vector<std::byte> message;
-    const decode_result read = append_the_items_of_the_text(message, text);
+    const decode_result read = result_of_the_notation(text).result;
     return read.ec != errc{} ? read : error_of_a_part;
 }
 
@@ -240,16 +240,16 @@ class walk_over_the_notation
         const char first = key.front();
         if (step.is_a_name && (is_a_decimal_digit(first) || first == '-') && !key.contains('('))
             return false;
-        std::vector<std::byte> message;
-        const decode_result read = append_the_items_of_the_text(message, key);
+        auto [read, containers] = result_of_the_notation(key);
         if (read.ec != errc{}) [[unlikely]] {
             fault = {place_of(key) + read.offset, read.ec};
             return std::nullopt;
         }
-        const std::span<const std::byte> encoded{message};
+        memory_of_a_read memory{.text = key, .containers_of_a_valid_text = std::move(containers)};
+        const items_of_a_text items{memory};
         no_report report;
-        key_of_a_pair<std::byte> found;
-        std::ignore = read_the_key(start_at(encoded), found, encoded, report);
+        key_of_a_pair<char> found;
+        std::ignore = read_the_key(start_at(items), found, items, report);
         return step.is_a_name ? is_selected(found, name_in(path, step))
                               : index.is_in_range && is_the_integer(found.found, index.index);
     }

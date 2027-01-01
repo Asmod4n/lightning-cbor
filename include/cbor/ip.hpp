@@ -213,9 +213,9 @@ inline std::optional<ip_network> take_the_ip_network(characters_to_read &text) n
     return ip_network_of(*address, *length);
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_the_tag_of_ip(cursor<B> at, std::size_t &size_of_the_address,
-                                       std::span<const B> encoded, Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_the_tag_of_ip(S at, std::size_t &size_of_the_address, typename S::whole encoded,
+                               Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_tag = place_in(encoded, at);
     head tag{};
@@ -245,10 +245,9 @@ struct octets_of_a_message {
     }
 };
 
-template <byte B, class Report>
-constexpr cursor<B> read_the_octets(cursor<B> behind_the_head, const head &found, octets_of_a_message &read,
-                                    std::size_t place_of_the_head, std::span<const B> encoded,
-                                    Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_the_octets(S behind_the_head, const head &found, octets_of_a_message &read,
+                            std::size_t place_of_the_head, typename S::whole encoded, Report &report) noexcept
 {
     if (found.major != major_type::byte_string) [[unlikely]] {
         report(errc::incorrect_type, place_of_the_head);
@@ -258,19 +257,19 @@ constexpr cursor<B> read_the_octets(cursor<B> behind_the_head, const head &found
         report(errc::result_out_of_range, place_of_the_head);
         return {};
     }
-    const front_and_rest<B> content = split_at(std::move(behind_the_head), found.argument);
+    const content_and_rest_of<S> content = split_at(std::move(behind_the_head), found.argument);
     if (!content.rest()) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
-    copy_as<std::byte, B>(content.front(), read.octets);
+    copy_as<std::byte, typename S::octet>(content.front(), read.octets);
     read.count = content.front().size();
     return content.rest();
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_or_report(cursor<B> at, ip_address &value, std::span<const B> encoded,
-                                   Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_or_report(S at, ip_address &value, typename S::whole encoded,
+                           Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     std::size_t size = 0;
     at = read_the_tag_of_ip(std::move(at), size, encoded, report);
@@ -293,9 +292,9 @@ constexpr cursor<B> read_or_report(cursor<B> at, ip_address &value, std::span<co
     return at;
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_or_report(cursor<B> at, ip_network &value, std::span<const B> encoded,
-                                   Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_or_report(S at, ip_network &value, typename S::whole encoded,
+                           Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     std::size_t size = 0;
     at = read_the_tag_of_ip(std::move(at), size, encoded, report);

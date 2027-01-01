@@ -84,10 +84,11 @@ constexpr bool the_number_and_its_sign_give_the_value(unsigned_integer_of_128_bi
     }
 }
 
-template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_heads S, integer_of_128_bits T>
+constexpr S read(S at, T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     if (found.major != major_type::tag) {
@@ -101,7 +102,7 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     const bool is_negative = found.argument == tag_of_a_negative_bignum;
     head of_the_bytes{};
     next = read_head(std::move(next), of_the_bytes);
-    const front_and_rest<B> content = split_at(next, of_the_bytes.argument);
+    const content_and_rest_of<S> content = split_at(next, of_the_bytes.argument);
     unsigned_integer_of_128_bits number = 0;
     if (!content.rest() || of_the_bytes.major != major_type::byte_string ||
         !the_content_of_the_bignum_gives_the_number(content.front(), next.remaining_bytes(), number) ||
@@ -110,10 +111,10 @@ template <byte B, integer_of_128_bits T> constexpr cursor<B> read(cursor<B> at, 
     return content.rest();
 }
 
-template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
+template <source_of_heads S> constexpr S read(S at, bignum &value) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<bignum>(found)) [[unlikely]]
         return {};
     if (found.major == major_type::unsigned_integer) {
@@ -127,7 +128,7 @@ template <byte B> constexpr cursor<B> read(cursor<B> at, bignum &value) noexcept
     const bool is_negative = found.argument == tag_of_a_negative_bignum;
     head of_the_bytes{};
     next = read_head(std::move(next), of_the_bytes);
-    const front_and_rest<B> content = split_at(next, of_the_bytes.argument);
+    const content_and_rest_of<S> content = split_at(next, of_the_bytes.argument);
     if (!content.rest() || of_the_bytes.major != major_type::byte_string) [[unlikely]]
         return {};
     unsigned_bignum number = 0;

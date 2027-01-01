@@ -28,6 +28,7 @@
 #include <optional>
 #include <print>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1153,6 +1154,8 @@ void a_name_in_a_path_holds_escapes()
     int value = 0;
     const auto longer = cbor::structs::at_path(message, value, R"($['\n'])");
     check(longer.ec == errc::path_not_found, "a key that is longer than the name");
+    const auto of_nothing = cbor::structs::at_path(bytes{}, value, "$");
+    check(of_nothing.ec == errc::unexpected_end && of_nothing.offset == 0, "a message with no item");
 }
 
 // A person writes a file by hand, and the program wants one item of it. The text says it in each form that
@@ -1363,6 +1366,106 @@ void each_item_of_a_text_is_parsed()
         check(as_a_vector.ec == expected.ec && as_a_vector.offset == expected.offset && numbers.empty(),
               text);
         check(as_an_item.ec == expected.ec && as_an_item.offset == expected.offset && (*item).empty(), text);
+    }
+}
+
+// The notation has more items than JSON: a tag, a byte string, an address, a time, an integer of any size.
+// Each of them meets each type here, and the two ways to the value agree on the value and on the error.
+template <class T> void each_rare_item_gives_what_its_message_gives()
+{
+    constexpr std::array<std::string_view, 34> texts{"1(5)",
+                                                     "1(5.5)",
+                                                     "1_0(5)",
+                                                     "0(\"2026-12-17T05:00:00.5Z\")",
+                                                     "DT'2026-12-31T20:00:00Z'",
+                                                     "1001({1: 5, -3: 7, \"a\": [1, {2: 3}]})",
+                                                     "1001([1])",
+                                                     "4711(\"a\\nb\")",
+                                                     "4711( 7 /c/ )",
+                                                     "4711(7",
+                                                     "52(h'0a000001')",
+                                                     "IP'10.0.0.0/8'",
+                                                     "ip'10.0.0.0/8'",
+                                                     "54([32, h'20010db8'])",
+                                                     "h'0102'",
+                                                     "b1<<'a', h'00', \"c\">>",
+                                                     "b1<<[1]>>",
+                                                     "h<<\"0102\">>",
+                                                     "<<1, [2]>>",
+                                                     "float'3f800000'",
+                                                     "b64'AQI='",
+                                                     "64(h'0102')",
+                                                     "85(h'0000803f')",
+                                                     "258([\"a\", \"b\"])",
+                                                     "258([\"a\", \"a\"])",
+                                                     "18446744073709551615",
+                                                     "18446744073709551616",
+                                                     "-18446744073709551617",
+                                                     "simple(22)",
+                                                     "simple(7)",
+                                                     "55799([1, 2])",
+                                                     "28(1)",
+                                                     "[1(5), DT'2026-12-31T20:00:00Z']",
+                                                     "[\"a\", h'00', IP'::1']"};
+    for (const std::string_view text : texts) {
+        bytes message;
+        T of_the_text{};
+        T of_the_message{};
+        const auto whole = cbor::parse_edn(message, text);
+        const auto a = cbor::structs::parse_edn(text, of_the_text);
+        const auto b = whole ? cbor::structs::decode(message, of_the_message) : whole;
+        check(a.ec == b.ec && of_the_text == of_the_message, text);
+    }
+}
+void an_item_that_json_does_not_have_is_read()
+{
+    using namespace std::chrono;
+    each_rare_item_gives_what_its_message_gives<sys_seconds>();
+    each_rare_item_gives_what_its_message_gives<sys_time<milliseconds>>();
+    each_rare_item_gives_what_its_message_gives<cbor::ip_address>();
+    each_rare_item_gives_what_its_message_gives<cbor::ip_network>();
+    each_rare_item_gives_what_its_message_gives<cbor::tagged_item<std::string, 4711>>();
+    each_rare_item_gives_what_its_message_gives<cbor::tagged_item<int, cbor::optional_tag{4711}>>();
+    each_rare_item_gives_what_its_message_gives<bytes>();
+    each_rare_item_gives_what_its_message_gives<std::array<std::byte, 2>>();
+    each_rare_item_gives_what_its_message_gives<std::vector<std::uint8_t>>();
+    each_rare_item_gives_what_its_message_gives<std::vector<float>>();
+    each_rare_item_gives_what_its_message_gives<std::set<std::string>>();
+    each_rare_item_gives_what_its_message_gives<std::vector<sys_seconds>>();
+    each_rare_item_gives_what_its_message_gives<double>();
+    each_rare_item_gives_what_its_message_gives<std::uint64_t>();
+#if defined(__SIZEOF_INT128__)
+    each_rare_item_gives_what_its_message_gives<signed_128>();
+#endif
+    each_rare_item_gives_what_its_message_gives<
+        std::variant<sys_seconds, std::string, cbor::ip_address, std::vector<std::optional<int>>>>();
+}
+
+// A sender nests a long list in tags and in lists, and each level meets the whole rest of the text. The value
+// is right at each length of the list, with and without a fault at its end.
+void a_long_list_in_several_levels_is_read()
+{
+    constexpr std::size_t count_of_the_tags = 100;
+    std::string tags;
+    for (std::size_t i = 0; i < count_of_the_tags; ++i)
+        tags += "55799(";
+    for (const std::size_t count : {1U, 50U, 100U, 2000U}) {
+        std::string list;
+        for (std::size_t i = 0; i < count; ++i)
+            list += "1(5), ";
+        const std::vector<std::chrono::sys_seconds> expected(
+            count, std::chrono::sys_seconds{std::chrono::seconds{5}});
+        std::vector<std::chrono::sys_seconds> times;
+        const auto in_tags =
+            cbor::structs::parse_edn(tags + "[" + list + "]" + std::string(count_of_the_tags, ')'), times);
+        check(in_tags && times == expected, "a list in tags");
+        std::vector<std::vector<std::vector<std::chrono::sys_seconds>>> nested;
+        const auto in_lists = cbor::structs::parse_edn("[_ [_ [_ " + list + "]]]", nested);
+        check(in_lists && nested.size() == 1 && nested.front().size() == 1 &&
+                  nested.front().front() == expected,
+              "a list in lists");
+        const auto a_fault = cbor::structs::parse_edn("[[[" + list + "\"x\"]]]", nested);
+        check(a_fault.ec == errc::incorrect_type && nested.empty(), "a fault at the end");
     }
 }
 
@@ -1652,6 +1755,8 @@ int main()
     a_text_of_each_type_is_read();
     a_text_becomes_a_value_of_each_type();
     each_item_of_a_text_is_parsed();
+    an_item_that_json_does_not_have_is_read();
+    a_long_list_in_several_levels_is_read();
     a_text_gives_the_value_of_its_message();
     a_list_takes_the_memory_of_a_resource_once();
     a_text_that_lies_in_the_value_is_read();

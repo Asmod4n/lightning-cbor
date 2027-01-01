@@ -167,9 +167,10 @@ struct parts_of_an_extended_time {
     unsigned digits_of_the_fraction = 0;
 };
 
-template <byte B, class Report>
-constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_extended_time &parts,
-                                                     std::span<const B> encoded, Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_the_map_of_an_extended_time(S at, parts_of_an_extended_time &parts,
+                                             typename S::whole encoded,
+                                             Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_map = place_in(encoded, at);
     head map{};
@@ -180,8 +181,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
         report(errc::incorrect_type, place_of_the_map);
         return {};
     }
-    if (the_count_is_more_than_the_bytes_hold(map.argument, least_bytes_of_a_pair, at.remaining()))
-        [[unlikely]] {
+    if (the_count_is_more_than_the_rest_holds(map.argument, least_bytes_of_a_pair, at)) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
@@ -190,7 +190,7 @@ constexpr cursor<B> read_the_map_of_an_extended_time(cursor<B> at, parts_of_an_e
     bool has_a_timescale = false;
     for (std::uint64_t pair = 0; pair < map.argument; ++pair) {
         const std::size_t place_of_the_key = place_in(encoded, at);
-        const cursor<B> at_the_key = at;
+        const S at_the_key = at;
         head key{};
         at = read_head_or_report(std::move(at), key, encoded, report);
         if (!at) [[unlikely]]
@@ -375,10 +375,10 @@ constexpr errc the_text_gives_the_time(std::string_view text, std::chrono::year_
     return errc{};
 }
 
-template <byte B, class Report>
-CBOR_COLD constexpr cursor<B> read_the_head_behind_a_rare_tag(cursor<B> at, head &found,
-                                                              std::span<const B> encoded,
-                                                              Report &report) noexcept
+template <source_of_heads S, class Report>
+CBOR_COLD constexpr S
+read_the_head_behind_a_rare_tag(S at, head &found, typename S::whole encoded,
+                                Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     if constexpr (std::same_as<Report, no_report>)
         return read_head(std::move(at), found);
@@ -386,9 +386,9 @@ CBOR_COLD constexpr cursor<B> read_the_head_behind_a_rare_tag(cursor<B> at, head
         return read_head_or_report(std::move(at), found, encoded, report);
 }
 
-template <byte B, class T, class Report>
-CBOR_COLD constexpr cursor<B> read_the_text_of_a_time(cursor<B> at, T &value, std::span<const B> encoded,
-                                                      Report &report) noexcept
+template <source_of_heads S, class T, class Report>
+CBOR_COLD constexpr S read_the_text_of_a_time(S at, T &value, typename S::whole encoded,
+                                              Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_text = place_in(encoded, at);
     head found{};
@@ -399,7 +399,8 @@ CBOR_COLD constexpr cursor<B> read_the_text_of_a_time(cursor<B> at, T &value, st
         report(errc::incorrect_type, place_of_the_text);
         return {};
     }
-    const front_and_rest<B> text = split_at_or_report_the_end(std::move(at), found.argument, encoded, report);
+    const content_and_rest_of<S> text =
+        split_at_or_report_the_end(std::move(at), found.argument, encoded, report);
     if (!text.rest()) [[unlikely]]
         return {};
     const errc error = with_the_characters_of(text.front(), [&value](std::string_view characters) {
@@ -412,10 +413,10 @@ CBOR_COLD constexpr cursor<B> read_the_text_of_a_time(cursor<B> at, T &value, st
     return text.rest();
 }
 
-template <byte B, duration_of_rfc9581 D, class Report>
-CBOR_COLD constexpr cursor<B> read_the_seconds_since_the_epoch(cursor<B> at, std::chrono::sys_time<D> &value,
-                                                               std::span<const B> encoded,
-                                                               Report &report) noexcept
+template <source_of_heads S, duration_of_rfc9581 D, class Report>
+CBOR_COLD constexpr S
+read_the_seconds_since_the_epoch(S at, std::chrono::sys_time<D> &value, typename S::whole encoded,
+                                 Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_number = place_in(encoded, at);
     head found{};
@@ -437,9 +438,9 @@ CBOR_COLD constexpr cursor<B> read_the_seconds_since_the_epoch(cursor<B> at, std
     return at;
 }
 
-template <byte B, extended_time_or_duration T, class Report>
-constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::span<const B> encoded,
-                                                   Report &report) noexcept
+template <source_of_heads S, extended_time_or_duration T, class Report>
+constexpr S read_behind_the_tag_of_rfc9581(S at, T &value, typename S::whole encoded,
+                                           Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_map = place_in(encoded, at);
     parts_of_an_extended_time parts{};
@@ -455,10 +456,10 @@ constexpr cursor<B> read_behind_the_tag_of_rfc9581(cursor<B> at, T &value, std::
     return at;
 }
 
-template <byte B, class T, class Report>
-CBOR_COLD constexpr cursor<B> read_behind_a_rare_tag(cursor<B> at, std::uint64_t number_of_the_tag, T &value,
-                                                     std::size_t place_of_the_tag, std::span<const B> encoded,
-                                                     Report &report) noexcept
+template <source_of_heads S, class T, class Report>
+CBOR_COLD constexpr S read_behind_a_rare_tag(S at, std::uint64_t number_of_the_tag, T &value,
+                                             std::size_t place_of_the_tag, typename S::whole encoded,
+                                             Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     if (number_of_the_tag == tag_of_an_epoch_based_time)
         return read_the_seconds_since_the_epoch(std::move(at), value, encoded, report);
@@ -468,17 +469,18 @@ CBOR_COLD constexpr cursor<B> read_behind_a_rare_tag(cursor<B> at, std::uint64_t
     return {};
 }
 
-template <byte B, class T>
-CBOR_COLD CBOR_NOINLINE constexpr cursor<B>
-read_behind_a_rare_tag(cursor<B> at, std::uint64_t number_of_the_tag, T &value) noexcept
+template <source_of_heads S, class T>
+CBOR_COLD CBOR_NOINLINE constexpr S
+read_behind_a_rare_tag(S at, std::uint64_t number_of_the_tag,
+                       T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     no_report report;
-    return read_behind_a_rare_tag(std::move(at), number_of_the_tag, value, 0, std::span<const B>{}, report);
+    return read_behind_a_rare_tag(std::move(at), number_of_the_tag, value, 0, typename S::whole{}, report);
 }
 
-template <byte B, extended_time_or_duration T, class Report>
-constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<const B> encoded,
-                                           Report &report) noexcept
+template <source_of_heads S, extended_time_or_duration T, class Report>
+constexpr S read_the_extended_type(S at, T &value, typename S::whole encoded,
+                                   Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_tag = place_in(encoded, at);
     head tag{};
@@ -501,11 +503,12 @@ constexpr cursor<B> read_the_extended_type(cursor<B> at, T &value, std::span<con
     return read_behind_the_tag_of_rfc9581(std::move(at), value, encoded, report);
 }
 
-template <byte B>
-constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &value) noexcept
+template <source_of_heads S>
+constexpr S read_behind_the_tag(S at,
+                                std::chrono::sys_seconds &value) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     std::int64_t seconds{};
     if (!next || !the_head_gives_whole_seconds(found, seconds)) [[unlikely]]
         return {};
@@ -513,11 +516,12 @@ constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::sys_seconds &
     return next;
 }
 
-template <byte B>
-constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_day &value) noexcept
+template <source_of_heads S>
+constexpr S read_behind_the_tag(S at,
+                                std::chrono::year_month_day &value) noexcept(gives_heads_with_no_exception<S>)
 {
     std::int64_t days{};
-    cursor<B> next = read(std::move(at), days);
+    S next = read(std::move(at), days);
     if (!next || !the_days_give_a_date(days)) [[unlikely]]
         return {};
     value = std::chrono::year_month_day{
@@ -525,20 +529,21 @@ constexpr cursor<B> read_behind_the_tag(cursor<B> at, std::chrono::year_month_da
     return next;
 }
 
-template <byte B>
-CBOR_COLD constexpr cursor<B>
-read_the_whole_seconds_of_an_extended_time(cursor<B> at, std::chrono::sys_seconds &value) noexcept
+template <source_of_heads S>
+CBOR_COLD constexpr S read_the_whole_seconds_of_an_extended_time(
+    S at, std::chrono::sys_seconds &value) noexcept(gives_heads_with_no_exception<S>)
 {
     no_report report;
     parts_of_an_extended_time parts{};
-    at = read_the_map_of_an_extended_time(std::move(at), parts, std::span<const B>{}, report);
+    at = read_the_map_of_an_extended_time(std::move(at), parts, typename S::whole{}, report);
     if (!at || parts.fraction != 0) [[unlikely]]
         return {};
     value = std::chrono::sys_seconds{std::chrono::seconds{parts.seconds}};
     return at;
 }
 
-template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_heads S, tagged_standard_type T>
+constexpr S read(S at, T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
     at = read_head(std::move(at), found);
@@ -552,19 +557,20 @@ template <byte B, tagged_standard_type T> constexpr cursor<B> read(cursor<B> at,
     }
     if (found.argument == tag_of_the_text_of<T>) {
         no_report report;
-        return read_the_text_of_a_time(std::move(at), value, std::span<const B>{}, report);
+        return read_the_text_of_a_time(std::move(at), value, typename S::whole{}, report);
     }
     return {};
 }
 
-template <byte B, extended_time_or_duration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_heads S, extended_time_or_duration T>
+constexpr S read(S at, T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     no_report report;
-    return read_the_extended_type(std::move(at), value, std::span<const B>{}, report);
+    return read_the_extended_type(std::move(at), value, typename S::whole{}, report);
 }
 
-template <tagged_standard_type T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_behind_the_tag(std::span<const B> encoded)
+template <tagged_standard_type T, class Whole>
+CBOR_COLD constexpr decode_result find_the_error_behind_the_tag(Whole encoded)
 {
     const std::size_t place_of_the_content = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
@@ -577,15 +583,15 @@ CBOR_COLD constexpr decode_result find_the_error_behind_the_tag(std::span<const 
     return {place_of_the_content, is_a_number ? errc::result_out_of_range : errc::incorrect_type};
 }
 
-template <tagged_standard_type T, byte B>
-CBOR_COLD constexpr decode_result find_the_error_of_a_standard_type(std::span<const B> encoded)
+template <tagged_standard_type T, class Whole>
+CBOR_COLD constexpr decode_result find_the_error_of_a_standard_type(Whole encoded)
 {
     const std::size_t place_of_the_tag = 0;
     const decode_result of_the_head = find_the_error_of_the_head(encoded);
     if (of_the_head.ec != errc{})
         return of_the_head;
     head found{};
-    cursor<B> behind_the_tag = read_head(start_at(encoded), found);
+    auto behind_the_tag = read_head(start_at(encoded), found);
     if (found.major == major_type::tag && found.argument == tag_of_the_text_of<T>) {
         T probe{};
         report_of_the_error report;
@@ -602,7 +608,7 @@ CBOR_COLD constexpr decode_result find_the_error_of_a_standard_type(std::span<co
             return {place_of_the_map, errc::result_out_of_range};
         }
     }
-    const cursor<B> content = read_the_tag_number(start_at(encoded), tag_of_the_standard_type<T>);
+    const auto content = read_the_tag_number(start_at(encoded), tag_of_the_standard_type<T>);
     if (!content)
         return {place_of_the_tag, errc::incorrect_type};
     const std::size_t place_of_the_content = place_in(encoded, content);

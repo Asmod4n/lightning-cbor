@@ -123,22 +123,24 @@ constexpr cursor<B> read(cursor<B> at, cbor::data_item<To> &value CBOR_CAPTURED_
     return next;
 }
 
-template <byte B, type_with_tags_of_its_own T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_heads S, type_with_tags_of_its_own T>
+constexpr S read(S at, T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     no_report report;
-    return read_or_report(std::move(at), value, std::span<const B>{}, report);
+    return read_or_report(std::move(at), value, typename S::whole{}, report);
 }
 
-template <byte B, byte_string_of_fixed_size T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_heads S, byte_string_of_fixed_size T>
+constexpr S read(S at, T &value) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
+    S after_the_head = read_head(std::move(at), found);
     if (!after_the_head || !takes<T>(found)) [[unlikely]]
         return {};
-    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    content_and_rest_of<S> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest()) [[unlikely]]
         return {};
-    copy_as<std::byte, B>(content.front().template first<std::tuple_size_v<T>>(), value);
+    copy_as<std::byte, typename S::octet>(content.front().template first<std::tuple_size_v<T>>(), value);
     return content.rest();
 }
 
@@ -160,10 +162,10 @@ template <source_of_items S, optional_item T> constexpr S read(S at, T &value)
     return read(std::move(at), value_to_fill(value));
 }
 
-template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_heads S, tuple_of_items T> constexpr S read(S at, T &value)
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     [&]<std::size_t... I>(std::index_sequence<I...>) {
@@ -172,9 +174,9 @@ template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &va
     return next;
 }
 
-template <byte B> constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, head &found)
+template <source_of_heads S> constexpr S read_the_head_of_the_array_of_a_set(S at, head &found)
 {
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (next && found.major == major_type::tag) {
         if (found.argument != tag_of_a_set) [[unlikely]]
             return {};
@@ -197,14 +199,14 @@ template <source_of_items S, set T>
     return next;
 }
 
-template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_heads S, set T> constexpr S read(S at, T &value)
 {
     head found{};
-    cursor<B> next = read_the_head_of_the_array_of_a_set(std::move(at), found);
+    S next = read_the_head_of_the_array_of_a_set(std::move(at), found);
     if (!next) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<typename T::key_type>(),
-                                              next.remaining())) [[unlikely]]
+    if (the_count_is_more_than_the_rest_holds(found.argument, least_size_on_the_wire<typename T::key_type>(),
+                                              next)) [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
@@ -225,16 +227,16 @@ template <source_of_items S, map T>
     return read(std::move(at), place->second);
 }
 
-template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_heads S, map T> constexpr S read(S at, T &value)
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument,
+    if (the_count_is_more_than_the_rest_holds(found.argument,
                                               least_size_on_the_wire<typename T::key_type>() +
                                                   least_size_on_the_wire<typename T::mapped_type>(),
-                                              next.remaining())) [[unlikely]]
+                                              next)) [[unlikely]]
         return {};
     value.clear();
     for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
@@ -249,8 +251,8 @@ template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
-template <byte B, class T, tag_of_the_type Tag>
-constexpr cursor<B> read(cursor<B> at, basic_tagged_item<T, Tag> &value)
+template <source_of_heads S, class T, tag_of_the_type Tag>
+constexpr S read(S at, basic_tagged_item<T, Tag> &value)
 {
     return read(read_the_tag(std::move(at), Tag), value.content);
 }
@@ -264,9 +266,9 @@ template <source_of_items S, structure T> constexpr S read(S at, T &value)
     return read_structure(std::move(at), value, typename S::whole{}, report);
 }
 
-template <byte B, class... Ts, class Report>
-constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
-                                                               std::span<const B> encoded, Report &report);
+template <source_of_heads S, class... Ts, class Report>
+constexpr S read_the_alternative_that_the_head_selects(S at, std::variant<Ts...> &value,
+                                                       typename S::whole encoded, Report &report);
 
 } // namespace cbor::detail
 

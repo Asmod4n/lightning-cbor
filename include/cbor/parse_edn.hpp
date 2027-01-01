@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace cbor
@@ -25,18 +26,6 @@ struct first_item_of_a_text {
 };
 first_item_of_a_text first_item_of(std::string_view text);
 
-struct place_of_an_item {
-    std::size_t start;
-    std::size_t start_of_the_next;
-};
-template <byte_of_a_message B>
-std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<B> &message,
-                                                                  std::string_view text);
-extern template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<std::byte> &,
-                                                                                  std::string_view);
-extern template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<char> &,
-                                                                                  std::string_view);
-
 template <byte_of_a_message B>
 decode_result replace_by_the_first_item_of(std::vector<B> &message, data_item<B> &item,
                                            std::string_view text);
@@ -45,15 +34,13 @@ extern template decode_result replace_by_the_first_item_of(std::vector<std::byte
 extern template decode_result replace_by_the_first_item_of(std::vector<char> &, data_item<char> &,
                                                            std::string_view);
 
-inline constexpr std::size_t size_of_a_usual_item = 1024;
-
 template <stands_for_a_data_item T>
-CBOR_COLD decode_result read_the_first_item_over_its_message(std::string_view text, T &value)
+CBOR_COLD decode_result read_the_first_item_over_its_heads(std::string_view text, T &value)
 {
-    std::vector<std::byte> message;
-    message.reserve(size_of_a_usual_item);
-    if (const std::optional<place_of_an_item> place = append_the_first_item_of_the_text(message, text)) {
-        const errc error = structs::decode(message, value).ec;
+    if (auto [place, containers] = place_of_the_first_item_of(text); place) {
+        memory_of_a_read memory{.text = behind_the_first(place->start, text),
+                                .containers_of_a_valid_text = std::move(containers)};
+        const errc error = decode_from(items_of_a_text{memory}, value).ec;
         return {error == errc{} ? place->start_of_the_next : place->start, error};
     }
     const auto [found, start_of_the_next] = first_item_of(text);
@@ -71,12 +58,12 @@ std::optional<std::size_t> offset_behind_the_separator(std::string_view text, st
 
 template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::string_view text, T &value)
 {
-    const std::string_view rest = read_the_item_that_starts(text, behind_the_blank_space_of(text), value);
+    const std::string_view rest = read_the_item_that_starts(behind_the_blank_space_of(text), value);
     if (rest.data() != nullptr) [[likely]] {
         if (const std::optional<std::size_t> offset = offset_behind_the_separator(text, rest)) [[likely]]
             return {*offset, errc{}};
     }
-    return read_the_first_item_over_its_message(text, value);
+    return read_the_first_item_over_its_heads(text, value);
 }
 
 } // namespace detail::edn
@@ -96,17 +83,19 @@ namespace structs
 /// place in `text`, or one of `cbor::structs::decode` with the place of the item. A `text` with no item is
 /// `errc::unexpected_end`.
 ///
-/// Numbers, strings, arrays, maps and structs go from `text` into `value` with no message between them. A
-/// string with an escape, a list in a `std::pmr` container, and a part
-/// that JSON does not have, such as a time or an address, is first a CBOR data item in memory of the heap.
-/// Where `text` has a fault, or can lie in `value`, that is the whole item. It throws `std::bad_alloc` where
-/// there is no more memory; `value` then holds a part of the item, and the program catches the exception, or
-/// the process ends.
+/// Each item goes from `text` into `value` with no message between them. Only `<<...>>` is CBOR, because it
+/// is the byte string with the encoded items. A string with an escape or a prefix, and the content of a time
+/// or an address, stands in memory of the heap until it is in `value`. A `text` that can lie in `value` is
+/// copied first. It throws `std::bad_alloc` where there is no more memory; `value` then holds a part of the
+/// item, and the program catches the exception, or the process ends.
 template <detail::edn::text_of_the_notation R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)
 const decode_result parse_edn(const R &text, T &value)
 {
-    return detail::edn::read_the_first_item_of(detail::edn::characters_of(text), value);
+    return detail::edn::read_a_text_that_is_not_in_the_value(
+        detail::edn::characters_of(text), value, [&value](std::string_view characters) {
+            return detail::edn::read_the_first_item_of(characters, value);
+        });
 }
 
 } // namespace structs

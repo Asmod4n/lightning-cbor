@@ -110,13 +110,13 @@ template <byte B, character T>
     return true;
 }
 
-template <byte B, character T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_heads S, character T> constexpr S read(S at, T &value)
 {
     head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
+    S after_the_head = read_head(std::move(at), found);
     if (!after_the_head || !takes<T>(found) || found.argument > most_octets_of_one<T>) [[unlikely]]
         return {};
-    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    content_and_rest_of<S> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest() || !set_the_character(value, content.front())) [[unlikely]]
         return {};
     return content.rest();
@@ -142,13 +142,13 @@ template <byte B, string T>
     return true;
 }
 
-template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_heads S, string T> constexpr S read(S at, T &value)
 {
     head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
+    S after_the_head = read_head(std::move(at), found);
     if (!after_the_head || !takes<T>(found)) [[unlikely]]
         return {};
-    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    content_and_rest_of<S> content = split_at(std::move(after_the_head), found.argument);
     if (!content.rest() || !set_the_string(value, content.front())) [[unlikely]]
         return {};
     return content.rest();

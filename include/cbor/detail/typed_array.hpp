@@ -94,13 +94,13 @@ constexpr order_of_a_typed_array order_that_the_tag_states(std::uint64_t tag) no
     return order_of_a_typed_array::none;
 }
 
-template <number_of_a_typed_array E, byte B>
-constexpr front_and_rest<B> split_at_the_elements_that_the_tag_states(cursor<B> after_the_tag,
-                                                                      order_of_a_typed_array order)
+template <number_of_a_typed_array E, source_of_heads S>
+constexpr content_and_rest_of<S> split_at_the_elements_that_the_tag_states(S after_the_tag,
+                                                                           order_of_a_typed_array order)
 {
     head of_the_bytes{};
-    const cursor<B> after_the_head = read_head(std::move(after_the_tag), of_the_bytes);
-    const front_and_rest<B> content = split_at(after_the_head, of_the_bytes.argument);
+    const S after_the_head = read_head(std::move(after_the_tag), of_the_bytes);
+    const content_and_rest_of<S> content = split_at(after_the_head, of_the_bytes.argument);
     if (order == order_of_a_typed_array::none || !content.rest() ||
         of_the_bytes.major != major_type::byte_string ||
         !the_bytes_hold_whole_elements<E>(content.front().size())) [[unlikely]]
@@ -137,21 +137,21 @@ template <source_of_items S, class T, class E>
     return read(std::move(at), element);
 }
 
-template <byte B, class T>
+template <source_of_heads S, class T>
     requires array_of_items<T> || typed_array_that_is_read<T>
-constexpr cursor<B> read(cursor<B> at, T &value)
+constexpr S read(S at, T &value)
 {
     using E = std::ranges::range_value_t<T>;
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || (array_of_items<T> && found.major != major_type::array)) [[unlikely]]
         return {};
     if (found.major == major_type::array) {
         if constexpr (is_a_std_array<T>) {
             if (found.argument != value.size()) [[unlikely]]
                 return {};
-        } else if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<E>(),
-                                                         next.remaining())) [[unlikely]] {
+        } else if (the_count_is_more_than_the_rest_holds(found.argument, least_size_on_the_wire<E>(), next))
+            [[unlikely]] {
             return {};
         }
         if constexpr (is_a_deque_or_a_list<T>) {
@@ -178,7 +178,7 @@ constexpr cursor<B> read(cursor<B> at, T &value)
         if (found.major != major_type::tag) [[unlikely]]
             return {};
         const order_of_a_typed_array order = order_that_the_tag_states<E>(found.argument);
-        front_and_rest<B> content = split_at_the_elements_that_the_tag_states<E>(std::move(next), order);
+        content_and_rest_of<S> content = split_at_the_elements_that_the_tag_states<E>(std::move(next), order);
         if (!content.rest()) [[unlikely]]
             return {};
         if constexpr (is_a_std_array<T>) {
@@ -191,8 +191,8 @@ constexpr cursor<B> read(cursor<B> at, T &value)
         } else {
             value.clear();
             for (auto bytes : chunk<sizeof(E)>(content.front()))
-                value.push_back(
-                    element_in_the_order<E, B>(order, std::span<const B>{bytes}.template first<sizeof(E)>()));
+                value.push_back(element_in_the_order<E, typename S::octet>(
+                    order, std::span<const typename S::octet>{bytes}.template first<sizeof(E)>()));
         }
         return content.rest();
     }

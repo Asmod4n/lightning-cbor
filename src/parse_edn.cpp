@@ -30,6 +30,7 @@
 #include <ranges>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace cbor
@@ -106,11 +107,24 @@ enum class container_of_the_text : std::uint64_t {
     tagged_ip
 };
 
+constexpr bool joins_the_strings_inside(container_of_the_text kind) noexcept
+{
+    return kind >= container_of_the_text::b1;
+}
+
+enum class items_behind_a_prefix : std::uint8_t {
+    none,
+    strings_from_a_text_string,
+    strings_from_a_byte_string,
+    no_strings
+};
+
 struct open_container_of_the_text {
     container_of_the_text kind;
     std::size_t size_of_the_text_from_its_start;
     std::size_t place_in_the_message;
     std::uint64_t count_of_items;
+    items_behind_a_prefix items;
 };
 using open_containers_of_the_text = std::array<open_container_of_the_text, greatest_count_of_open_containers>;
 using room_for_the_open_containers = std::span<open_container_of_the_text, greatest_count_of_open_containers>;
@@ -152,6 +166,7 @@ inline constexpr std::uint64_t high_bit_of_each_octet = 0x8080808080808080;
 inline constexpr std::size_t room_behind_a_usual_item = 32;
 inline constexpr std::size_t growth_for_a_part_of_an_item = 32;
 inline constexpr std::size_t room_for_a_usual_string_with_escapes = 512;
+inline constexpr std::size_t greatest_size_of_a_container_that_is_read_again = 256;
 inline constexpr std::size_t growth_for_one_item = 256;
 inline constexpr std::size_t growth_for_a_whole_text = 4096;
 
@@ -654,8 +669,9 @@ template <byte_of_a_message B> class reader_of_the_usual_items
     {
         keeps_the_count_of_the_innermost();
         place = all.size() - room.size();
-        element_at(containers, depth) = {
-            opens_a_map ? container_of_the_text::map : container_of_the_text::array, rest.size(), place, 0};
+        element_at(containers,
+                   depth) = {opens_a_map ? container_of_the_text::map : container_of_the_text::array,
+                             rest.size(), place, 0, items_behind_a_prefix::none};
         ++depth;
         is_a_map = opens_a_map;
         is_an_array = !opens_a_map;
@@ -802,12 +818,31 @@ template <byte_of_a_message B> class reader_of_the_usual_items
     }
 
   public:
-    CBOR_NOINLINE [[gnu::flatten]] static place_behind_an_item
-    behind_a_string_with_escapes(std::string_view whole_text, std::string_view text, std::span<B> to) noexcept
+    static place_behind_an_item behind_a_string_with_escapes(std::string_view whole_text,
+                                                             std::string_view text, std::span<B> to) noexcept
     {
-        const place_behind_an_item nothing{text, to, false};
-        const std::span<const char> whole{whole_text};
         const std::span<B> room_of_the_content = to.subspan(size_of_the_head_of_a_usual_string_with_escapes);
+        const auto [rest, room_left, is_read] =
+            behind_the_content_of_a_string_with_escapes(whole_text, text, room_of_the_content);
+        if (!is_read) [[unlikely]]
+            return {text, to, false};
+        const std::size_t size = room_of_the_content.size() - room_left.size();
+        const shortest_head head = head_in_shortest_form(major_type::text_string, size);
+        const std::span<B> behind_the_head = to.subspan(head.size);
+        if (head.size > size_of_the_head_of_a_usual_string_with_escapes)
+            std::ranges::copy_backward(room_of_the_content.first(size), behind_the_head.first(size).end());
+        else if (head.size < size_of_the_head_of_a_usual_string_with_escapes)
+            std::ranges::copy(room_of_the_content.first(size), behind_the_head.begin());
+        copy_as(head.used(), to);
+        return {rest, behind_the_head.subspan(size), true};
+    }
+
+    CBOR_NOINLINE [[gnu::flatten]] static place_behind_an_item
+    behind_the_content_of_a_string_with_escapes(std::string_view whole_text, std::string_view text,
+                                                std::span<B> room_of_the_content) noexcept
+    {
+        const place_behind_an_item nothing{text, room_of_the_content, false};
+        const std::span<const char> whole{whole_text};
         std::span<B> room_left = room_of_the_content;
         std::uint64_t high_bits = 0;
         const auto ends_a_part = [](std::uint8_t octet) {
@@ -847,16 +882,7 @@ template <byte_of_a_message B> class reader_of_the_usual_items
                     return nothing;
                 if (behind.starts_with('_')) [[unlikely]]
                     return nothing;
-                const std::size_t size = room_of_the_content.size() - room_left.size();
-                const shortest_head head = head_in_shortest_form(major_type::text_string, size);
-                const std::span<B> behind_the_head = to.subspan(head.size);
-                if (head.size > size_of_the_head_of_a_usual_string_with_escapes)
-                    std::ranges::copy_backward(room_of_the_content.first(size),
-                                               behind_the_head.first(size).end());
-                else if (head.size < size_of_the_head_of_a_usual_string_with_escapes)
-                    std::ranges::copy(room_of_the_content.first(size), behind_the_head.begin());
-                copy_as(head.used(), to);
-                return {behind, behind_the_head.subspan(size), true};
+                return {behind, room_left, true};
             }
             if (characters.takes('\r'))
                 continue;
@@ -933,6 +959,57 @@ inline constexpr auto first_characters_of_the_usual_items = [] {
     return are_first;
 }();
 
+enum class output_of_the_notation : std::uint8_t { is_a_message, is_one_item, is_nothing };
+
+constexpr head head_of_the_number(double number) noexcept
+{
+    return {.major = major_type::simple_or_float,
+            .information = rfc8949::information_of_double_precision,
+            .argument = std::bit_cast<std::uint64_t>(number)};
+}
+constexpr head head_of_the_simple_value(std::uint8_t number) noexcept
+{
+    return {.major = major_type::simple_or_float,
+            .information = std::min(number, rfc8949::least_information_with_following_bytes),
+            .argument = number};
+}
+constexpr head head_of_the_tag(std::uint64_t number) noexcept
+{
+    return {.major = major_type::tag, .information = 0, .argument = number};
+}
+constexpr shortest_head encoded_head_of(const head &found) noexcept
+{
+    const bool is_a_number = found.major == major_type::simple_or_float &&
+                             found.information == rfc8949::information_of_double_precision;
+    return is_a_number ? float_in_shortest_form(found.argument)
+                       : head_in_shortest_form(found.major, found.argument);
+}
+
+constexpr const container_of_a_text *container_that_starts_at(std::size_t size_of_the_text,
+                                                              const containers_of_a_text &containers) noexcept
+{
+    const auto place = std::ranges::lower_bound(containers, size_of_the_text, std::ranges::greater{},
+                                                &container_of_a_text::size_of_the_text);
+    return place != containers.end() && place->size_of_the_text == size_of_the_text ? &*place : nullptr;
+}
+
+inline head head_of(const shortest_head &encoded) noexcept
+{
+    head found{};
+    std::ignore = read_head(start_at(encoded.used()), found);
+    return found;
+}
+
+constexpr head head_of_the_integer(std::int64_t number) noexcept
+{
+    return number < 0 ? head{.major = major_type::negative_integer,
+                             .information = 0,
+                             .argument = static_cast<std::uint64_t>(-1 - number)}
+                      : head{.major = major_type::unsigned_integer,
+                             .information = 0,
+                             .argument = static_cast<std::uint64_t>(number)};
+}
+
 template <byte_of_a_message B> class reader_of_the_notation
 {
   public:
@@ -942,6 +1019,22 @@ template <byte_of_a_message B> class reader_of_the_notation
         : message{destination, growth, notation.size()}, text{notation}, whole_text{notation},
           before_the_next{before}, size_behind_the_whole_items{message.size()}, containers{open}
     {
+    }
+    reader_of_the_notation(std::vector<B> &room_for_a_string, std::string_view notation,
+                           room_for_the_open_containers open, output_of_the_notation written,
+                           std::size_t containers_around_the_text = 0)
+        : message{room_for_a_string, growth_for_a_part_of_an_item, notation.size()}, text{notation},
+          whole_text{notation}, before_the_next{separator_of_the_items::is_complete},
+          size_behind_the_whole_items{0}, containers{open}, output{written},
+          greatest_count_of_containers{open.size() - containers_around_the_text}
+    {
+        message.shrink_to(0);
+    }
+    const heads_of_an_item &heads() const noexcept { return heads_of_the_item; }
+    containers_of_a_text take_the_containers() noexcept { return std::move(containers_that_were_read); }
+    std::span<const B> content_of_the_string() noexcept
+    {
+        return message.written().subspan(std::min(place_of_the_content, message.size()));
     }
     std::size_t size_of_the_message() const noexcept { return message.size(); }
     std::size_t offset() const noexcept { return whole_text.size() - text.remaining().size(); }
@@ -1008,9 +1101,19 @@ template <byte_of_a_message B> class reader_of_the_notation
         }
     }
 
-    bool is_at_a_character_of_the_usual_items() const noexcept
+    bool writes_a_message() const noexcept
     {
-        return !text.is_at_the_end() &&
+        return output == output_of_the_notation::is_a_message || count_of_open_sequences != 0;
+    }
+    bool stands_behind_a_prefix() noexcept
+    {
+        return count_of_open_containers != 0 && joins_the_strings_inside(innermost().kind);
+    }
+
+    bool is_at_a_character_of_the_usual_items() noexcept
+    {
+        return !text.is_at_the_end() && writes_a_message() && !stands_behind_a_prefix() &&
+               greatest_count_of_containers == containers.size() &&
                element_at(first_characters_of_the_usual_items, to_uint8(text.remaining().front()));
     }
 
@@ -1098,7 +1201,56 @@ template <byte_of_a_message B> class reader_of_the_notation
 
     template <byte From> void append(std::span<const From> bytes) { message.put(bytes); }
     void append(std::string_view characters) { append(std::span<const char>{characters}); }
-    void append(const shortest_head &head) { append(std::span<const std::byte>{head.used()}); }
+    bool keeps_what_stands_here() const noexcept
+    {
+        return output == output_of_the_notation::is_one_item && count_of_open_containers == 0;
+    }
+    void keep(const head &found) noexcept
+    {
+        if (!keeps_what_stands_here())
+            return;
+        element_at(heads_of_the_item.heads, heads_of_the_item.count) = found;
+        ++heads_of_the_item.count;
+    }
+    void note_the_item_behind_the_prefix(major_type major) noexcept
+    {
+        items_behind_a_prefix &items = innermost().items;
+        if (major != major_type::text_string && major != major_type::byte_string)
+            items = items_behind_a_prefix::no_strings;
+        else if (items == items_behind_a_prefix::none)
+            items = major == major_type::text_string ? items_behind_a_prefix::strings_from_a_text_string
+                                                     : items_behind_a_prefix::strings_from_a_byte_string;
+    }
+    void append(const head &found)
+    {
+        if (stands_behind_a_prefix())
+            note_the_item_behind_the_prefix(found.major);
+        else if (writes_a_message())
+            append(std::span<const std::byte>{encoded_head_of(found).used()});
+        else
+            keep(found);
+    }
+    void note_the_container_that_opens(std::size_t size_of_the_text, major_type major, std::uint64_t argument)
+    {
+        if (output == output_of_the_notation::is_nothing && count_of_open_sequences == 0)
+            containers_that_were_read.push_back(
+                {.size_of_the_text = size_of_the_text, .argument = argument, .major = major});
+    }
+    void note_the_end_of(const open_container_of_the_text &container)
+    {
+        if (output != output_of_the_notation::is_nothing || count_of_open_sequences != 0)
+            return;
+        const auto place =
+            std::ranges::lower_bound(containers_that_were_read, container.size_of_the_text_from_its_start,
+                                     std::ranges::greater{}, &container_of_a_text::size_of_the_text);
+        if (place == containers_that_were_read.end()) [[unlikely]]
+            return;
+        place->size_of_the_rest = text.remaining().size();
+        if (container.kind == container_of_the_text::array)
+            place->argument = container.count_of_items;
+        else if (container.kind == container_of_the_text::map)
+            place->argument = container.count_of_items / 2;
+    }
     std::size_t reserve_the_initial_byte()
     {
         const std::size_t place = message.size();
@@ -1120,9 +1272,29 @@ template <byte_of_a_message B> class reader_of_the_notation
         message.insert_at(place + rfc8949::size_of_initial_byte,
                           std::span<const std::byte>{head.used()}.subspan(rfc8949::size_of_initial_byte));
     }
+    void put_the_head_of_the_container_at(std::size_t place, major_type major, std::uint64_t argument)
+    {
+        if (writes_a_message()) {
+            put_the_head_at(place, major, argument);
+        } else {
+            message.shrink_to(place);
+            keep({.major = major, .information = 0, .argument = argument});
+        }
+    }
     void put_the_head_of_the_string_at(std::size_t place, major_type major)
     {
-        put_the_head_at(place, major, content_behind(place).size());
+        const std::size_t size = content_behind(place).size();
+        if (stands_behind_a_prefix()) {
+            message.erase_at(place);
+            note_the_item_behind_the_prefix(major);
+        } else if (writes_a_message()) {
+            put_the_head_at(place, major, size);
+        } else if (keeps_what_stands_here()) {
+            place_of_the_content = place + rfc8949::size_of_initial_byte;
+            keep({.major = major, .information = 0, .argument = size});
+        } else {
+            message.shrink_to(place);
+        }
     }
 
     bool takes_a_scalar_or_opens_a_container()
@@ -1168,14 +1340,21 @@ template <byte_of_a_message B> class reader_of_the_notation
 
     bool opens(std::string_view token, container_of_the_text kind, std::string_view text_at_its_start)
     {
-        if (count_of_open_containers == containers.size()) [[unlikely]]
+        if (count_of_open_containers == greatest_count_of_containers) [[unlikely]]
             return fails_with(errc::nested_too_deep);
         if (!text.takes(token)) [[unlikely]]
             return false;
         const std::size_t place =
             kind == container_of_the_text::tag ? message.size() : reserve_the_initial_byte();
+        if (stands_behind_a_prefix() && kind <= container_of_the_text::map)
+            innermost().items = items_behind_a_prefix::no_strings;
+        if (kind == container_of_the_text::array || kind == container_of_the_text::map)
+            note_the_container_that_opens(
+                text_at_its_start.size(),
+                kind == container_of_the_text::array ? major_type::array : major_type::map, 0);
         ++count_of_open_containers;
-        innermost() = {kind, text_at_its_start.size(), place, 0};
+        innermost() = {kind, text_at_its_start.size(), place, 0, items_behind_a_prefix::none};
+        count_of_open_sequences += kind == container_of_the_text::sequence ? 1 : 0;
         return true;
     }
 
@@ -1205,16 +1384,21 @@ template <byte_of_a_message B> class reader_of_the_notation
         --count_of_open_containers;
         if (!text.takes(token_that_closes(container.kind))) [[unlikely]]
             return false;
+        if (container.kind <= container_of_the_text::tag)
+            note_the_end_of(container);
         switch (container.kind) {
         case container_of_the_text::array:
-            put_the_head_at(container.place_in_the_message, major_type::array, container.count_of_items);
+            put_the_head_of_the_container_at(container.place_in_the_message, major_type::array,
+                                             container.count_of_items);
             return true;
         case container_of_the_text::map:
-            put_the_head_at(container.place_in_the_message, major_type::map, container.count_of_items / 2);
+            put_the_head_of_the_container_at(container.place_in_the_message, major_type::map,
+                                             container.count_of_items / 2);
             return true;
         case container_of_the_text::tag:
             return true;
         case container_of_the_text::sequence:
+            --count_of_open_sequences;
             put_the_head_of_the_string_at(container.place_in_the_message, major_type::byte_string);
             return takes_an_encoding_indicator();
         case container_of_the_text::b1:
@@ -1230,45 +1414,15 @@ template <byte_of_a_message B> class reader_of_the_notation
         }
         const std::string_view text_at_its_start =
             behind_the_first(whole_text.size() - container.size_of_the_text_from_its_start, whole_text);
-        const bool is_a_text =
-            !content_behind(container.place_in_the_message).empty() &&
-            major_type_of_the_first_item_behind(container.place_in_the_message) == major_type::text_string;
-        const bool joins_strings =
+        const bool is_a_text = container.items == items_behind_a_prefix::strings_from_a_text_string;
+        const bool takes_any_count =
             container.kind == container_of_the_text::b1 || container.kind == container_of_the_text::t1;
-        if (!(joins_strings || container.count_of_items == 1) ||
-            !the_strings_are_joined_behind(container.place_in_the_message)) [[unlikely]]
+        if (!(takes_any_count || container.count_of_items == 1) ||
+            container.items == items_behind_a_prefix::no_strings) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
         return applies_the_prefix(container.kind, is_a_text, container.place_in_the_message,
                                   text_at_its_start) &&
                takes_an_encoding_indicator();
-    }
-
-    major_type major_type_of_the_first_item_behind(std::size_t place) noexcept
-    {
-        head found{};
-        std::ignore = read_head(start_at(std::span<const std::byte>{content_behind(place)}), found);
-        return found.major;
-    }
-
-    bool the_strings_are_joined_behind(std::size_t place)
-    {
-        const std::span<std::byte> items = content_behind(place);
-        std::span<std::byte> items_left = items;
-        std::span<std::byte> room = items;
-        while (!items_left.empty()) {
-            head found{};
-            const cursor<std::byte> behind_the_head =
-                read_head(start_at(std::span<const std::byte>{items_left}), found);
-            if (found.major != major_type::byte_string && found.major != major_type::text_string) [[unlikely]]
-                return false;
-            const auto size = saturating_cast<std::size_t>(found.argument);
-            const std::span<std::byte> content_and_rest = items_left.last(behind_the_head.remaining());
-            std::ranges::copy(content_and_rest.first(size), room.begin());
-            room = room.subspan(size);
-            items_left = content_and_rest.subspan(size);
-        }
-        message.shrink_to(message.size() - room.size());
-        return true;
     }
 
     bool applies_the_prefix(container_of_the_text kind, bool is_a_text, std::size_t place,
@@ -1299,8 +1453,21 @@ template <byte_of_a_message B> class reader_of_the_notation
                 return fails_at(text_at_its_start, errc::not_valid_edn);
             const unsigned information = unsigned{rfc8949::least_information_with_following_bytes} +
                                          static_cast<unsigned>(std::countr_zero(size));
-            bytes_from(place).front() =
-                static_cast<std::byte>(initial_byte_of(major_type::simple_or_float, information));
+            if (writes_a_message() && !stands_behind_a_prefix()) {
+                bytes_from(place).front() =
+                    static_cast<std::byte>(initial_byte_of(major_type::simple_or_float, information));
+                return true;
+            }
+            std::uint64_t bits = 0;
+            for (const std::byte octet : content_behind(place))
+                bits = (bits << rfc8949::bits_of_a_byte) | to_uint8(octet);
+            message.shrink_to(place);
+            if (stands_behind_a_prefix())
+                note_the_item_behind_the_prefix(major_type::simple_or_float);
+            else
+                keep({.major = major_type::simple_or_float,
+                      .information = static_cast<std::uint8_t>(information),
+                      .argument = bits});
             return true;
         }
         case container_of_the_text::dt:
@@ -1327,26 +1494,18 @@ template <byte_of_a_message B> class reader_of_the_notation
         const std::optional<epoch_based_time> time = epoch_based_time_of(content_as_characters_behind(place));
         if (!time) [[unlikely]]
             return fails_at(text_at_its_start, errc::not_valid_edn);
-        shortest_head number = head_of_the_integer(time->seconds);
+        head number = head_of_the_integer(time->seconds);
         if (!time->digits_of_the_fraction.empty()) {
             double with_the_fraction = 0;
             if (number_of_the_digits(decimal_number_of(*time), with_the_fraction) != std::errc{}) [[unlikely]]
                 return fails_at(text_at_its_start, errc::result_out_of_range);
-            number = float_in_shortest_form(std::bit_cast<std::uint64_t>(with_the_fraction));
+            number = head_of_the_number(with_the_fraction);
         }
         message.shrink_to(place);
         if (has_a_tag)
-            append(head_in_shortest_form(major_type::tag, tag_of_an_epoch_based_time));
+            append(head_of_the_tag(tag_of_an_epoch_based_time));
         append(number);
         return true;
-    }
-
-    static shortest_head head_of_the_integer(std::int64_t number) noexcept
-    {
-        return number < 0
-                   ? head_in_shortest_form(major_type::negative_integer,
-                                           static_cast<std::uint64_t>(-1 - number))
-                   : head_in_shortest_form(major_type::unsigned_integer, static_cast<std::uint64_t>(number));
     }
 
     bool the_ip_address_becomes_bytes_at(std::size_t place, bool has_a_tag,
@@ -1360,15 +1519,16 @@ template <byte_of_a_message B> class reader_of_the_notation
             return fails_at(text_at_its_start, errc::not_valid_edn);
         message.shrink_to(place);
         if (has_a_tag)
-            append(head_in_shortest_form(major_type::tag, tag_of_the_address(network.address())));
+            append(head_of_the_tag(tag_of_the_address(network.address())));
         if (has_a_prefix) {
-            append(head_in_shortest_form(major_type::array, items_of_a_prefix));
-            append(head_in_shortest_form(major_type::unsigned_integer, network.prefix_length()));
+            append(head{.major = major_type::array, .information = 0, .argument = items_of_a_prefix});
+            append(head_of_the_integer(network.prefix_length()));
         }
         const std::span<const std::byte> octets =
             has_a_prefix ? octets_of_the_prefix(network) : network.address().octets();
-        append(head_in_shortest_form(major_type::byte_string, octets.size()));
+        const std::size_t place_of_the_octets = reserve_the_initial_byte();
         append(octets);
+        put_the_head_of_the_string_at(place_of_the_octets, major_type::byte_string);
         return true;
     }
 
@@ -1488,9 +1648,9 @@ template <byte_of_a_message B> class reader_of_the_notation
                takes_an_encoding_indicator();
     }
 
-    bool appends_the_simple_value(std::uint64_t number)
+    bool appends_the_simple_value(std::uint8_t number)
     {
-        append(head_in_shortest_form(major_type::simple_or_float, number));
+        append(head_of_the_simple_value(number));
         return true;
     }
 
@@ -1573,13 +1733,14 @@ template <byte_of_a_message B> class reader_of_the_notation
         std::uint64_t number = 0;
         if (number_of_the_digits(digits, number, base_ten) != std::errc{}) [[unlikely]]
             return fails_at(text_at_its_start, errc::result_out_of_range);
-        append(head_in_shortest_form(major_type::tag, number));
+        append(head_of_the_tag(number));
+        note_the_container_that_opens(text_at_its_start.size(), major_type::tag, number);
         return opens("(", container_of_the_text::tag, text_at_its_start);
     }
 
     bool appends_the_floating_point_number(double number)
     {
-        append(float_in_shortest_form(std::bit_cast<std::uint64_t>(number)));
+        append(head_of_the_number(number));
         return takes_an_encoding_indicator();
     }
 
@@ -1589,14 +1750,37 @@ template <byte_of_a_message B> class reader_of_the_notation
         std::uint64_t magnitude = 0;
         if (number_of_the_digits(digits, magnitude, base) == std::errc{}) [[likely]] {
             const bool is_below_zero = is_negative && magnitude != 0;
-            append(head_in_shortest_form(is_below_zero ? major_type::negative_integer
-                                                       : major_type::unsigned_integer,
-                                         is_below_zero ? magnitude - 1 : magnitude));
+            append(head{.major = is_below_zero ? major_type::negative_integer : major_type::unsigned_integer,
+                        .information = 0,
+                        .argument = is_below_zero ? magnitude - 1 : magnitude});
             return true;
         }
         return the_integer_above_64_bits_is_appended(digits, is_negative, base) ||
                fails_at(text_at_its_start, errc::result_out_of_range);
     }
+
+    struct sink_of_a_bignum {
+        reader_of_the_notation &reader;
+        std::optional<std::size_t> place_of_the_string;
+
+        void put_head(const shortest_head &encoded)
+        {
+            const head found = head_of(encoded);
+            if (found.major == major_type::byte_string)
+                place_of_the_string = reader.reserve_the_initial_byte();
+            else
+                reader.append(found);
+        }
+        template <std::ranges::contiguous_range R> void put(const R &bytes)
+        {
+            reader.append(std::span<const std::ranges::range_value_t<R>>{bytes});
+        }
+        void finish()
+        {
+            if (place_of_the_string)
+                reader.put_the_head_of_the_string_at(*place_of_the_string, major_type::byte_string);
+        }
+    };
 
 #if defined(WITH_GMP)
     bool the_integer_above_64_bits_is_appended(std::string_view digits, bool is_negative, int base)
@@ -1606,7 +1790,9 @@ template <byte_of_a_message B> class reader_of_the_notation
             return false;
         if (is_negative)
             mpz_neg(number.get_mpz_t(), number.get_mpz_t());
-        detail::append(message, number);
+        sink_of_a_bignum sink{*this, std::nullopt};
+        detail::append(sink, number);
+        sink.finish();
         return true;
     }
 #elif defined(__SIZEOF_INT128__)
@@ -1621,7 +1807,9 @@ template <byte_of_a_message B> class reader_of_the_notation
                 return false;
             magnitude = magnitude * base_of_the_digits + value;
         }
-        append_the_number_and_its_sign(message, is_negative ? magnitude - 1 : magnitude, is_negative);
+        sink_of_a_bignum sink{*this, std::nullopt};
+        append_the_number_and_its_sign(sink, is_negative ? magnitude - 1 : magnitude, is_negative);
+        sink.finish();
         return true;
     }
 #else
@@ -1769,6 +1957,12 @@ template <byte_of_a_message B> class reader_of_the_notation
     errc reason{};
     std::size_t count_of_open_containers = 0;
     room_for_the_open_containers containers;
+    output_of_the_notation output = output_of_the_notation::is_a_message;
+    std::size_t greatest_count_of_containers = greatest_count_of_open_containers;
+    std::size_t count_of_open_sequences = 0;
+    heads_of_an_item heads_of_the_item{};
+    containers_of_a_text containers_that_were_read{};
+    std::size_t place_of_the_content = 0;
 };
 
 template <byte_of_a_message B>
@@ -1861,27 +2055,164 @@ string_at_the_start string_at_the_start_of(std::string_view text) noexcept
     return {content.count, true};
 }
 
-std::string_view append_the_item_at_the_start_of(std::vector<std::byte> &message, std::string_view text)
+std::string_view behind_the_bracket_that_opens(std::string_view text, major_type major) noexcept
 {
-    size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
-    if (text.starts_with('"')) {
-        const std::size_t size_before = message.size();
-        message.resize(size_before + room_for_a_usual_string_with_escapes);
-        const auto [rest, room, is_read] = reader_of_the_usual_items<std::byte>::behind_a_string_with_escapes(
-            text, text, std::span{message}.subspan(size_before));
-        message.resize(is_read ? message.size() - room.size() : size_before);
-        if (is_read) [[likely]] {
-            guard.size = message.size();
-            return rest;
+    const std::size_t place_of_the_bracket = major == major_type::tag ? text.find('(') : 0;
+    characters_of_the_notation behind{behind_the_first(place_of_the_bracket + 1, text)};
+    if (behind.takes('_'))
+        behind.take_while(is_a_character_of_a_word);
+    return behind_the_blank_space_of(behind.remaining());
+}
+
+string_with_escapes string_with_escapes_at_the_start_of(std::string_view text, std::vector<char> &room)
+{
+    if (!text.starts_with('"'))
+        return {};
+    if (room.size() < room_for_a_usual_string_with_escapes)
+        room.resize(room_for_a_usual_string_with_escapes);
+    const auto [rest, room_left, is_read] =
+        reader_of_the_usual_items<char>::behind_the_content_of_a_string_with_escapes(text, text, room);
+    if (!is_read) [[unlikely]]
+        return {};
+    return {std::span<const char>{room}.first(room.size() - room_left.size()), rest, true};
+}
+
+bool reads_a_date_time_of_whole_seconds(std::string_view text, item_of_a_text &item) noexcept
+{
+    characters_to_read characters{text};
+    const bool has_a_tag = characters.takes("DT'");
+    if (!has_a_tag && !characters.takes("dt'"))
+        return false;
+    const std::optional<date_time_in_a_text> time = take_the_date_time(characters, date_time_of_rfc3339);
+    if (!time || !time->digits_of_the_fraction.empty() || !characters.takes('\'') || characters.is_at('_'))
+        return false;
+    const head number = head_of_the_integer(time->instant().time_since_epoch().count());
+    if (has_a_tag)
+        item.heads = {{head{major_type::tag, 0, tag_of_an_epoch_based_time}, number}, 2};
+    else
+        item.heads = {{number}, 1};
+    item.size_of_the_rest = characters.remaining().size();
+    return true;
+}
+
+bool reads_an_ip_address(std::string_view text, std::vector<char> &room, item_of_a_text &item)
+{
+    characters_to_read characters{text};
+    const bool has_a_tag = characters.takes("IP'");
+    if (!has_a_tag && !characters.takes("ip'"))
+        return false;
+    const std::string_view text_at_the_address = characters.remaining();
+    const std::optional<ip_network> network = take_the_ip_network(characters);
+    const std::string_view address{text_at_the_address.begin(), characters.remaining().begin()};
+    if (!network || !characters.takes('\'') || characters.is_at('_'))
+        return false;
+    const bool has_a_prefix = address.contains('/');
+    const std::span<const char> octets =
+        view_as<char>(has_a_prefix ? octets_of_the_prefix(*network) : network->address().octets());
+    room.assign(octets.begin(), octets.end());
+    item.content = room;
+    const auto put = [&heads = item.heads](const head &found) {
+        element_at(heads.heads, heads.count) = found;
+        ++heads.count;
+    };
+    if (has_a_tag)
+        put(head_of_the_tag(tag_of_the_address(network->address())));
+    if (has_a_prefix) {
+        put({.major = major_type::array, .information = 0, .argument = items_of_a_prefix});
+        put(head_of_the_integer(network->prefix_length()));
+    }
+    put({.major = major_type::byte_string, .information = 0, .argument = octets.size()});
+    item.size_of_the_rest = characters.remaining().size();
+    return true;
+}
+
+constexpr bool is_at_a_container(std::string_view text) noexcept
+{
+    if (text.starts_with('[') || text.starts_with('{'))
+        return true;
+    characters_to_read characters{text};
+    return !text.empty() && is_a_decimal_digit(text.front()) &&
+           !characters.take_while(is_a_character_of_a_word).empty() && characters.is_at('(');
+}
+
+std::optional<item_of_a_text> item_at_the_start_of(std::string_view text, std::size_t containers_around_it,
+                                                   memory_of_a_read &memory)
+{
+    std::vector<char> &room = memory.room_for_a_string;
+    item_of_a_text item;
+    item.size_of_the_text = text.size();
+    if (memory.containers_of_a_valid_text) {
+        if (const container_of_a_text *const container =
+                container_that_starts_at(text.size(), *memory.containers_of_a_valid_text)) {
+            item.heads = {
+                {head{.major = container->major, .information = 0, .argument = container->argument}}, 1};
+            item.size_of_the_rest = container->size_of_the_rest;
+            item.size_of_the_text_inside = behind_the_bracket_that_opens(text, container->major).size();
+            return item;
         }
     }
+    head scalar{};
+    if (const std::string_view rest = behind_a_usual_scalar(text, scalar); rest.data() != nullptr) {
+        item.heads.heads.front() = scalar;
+        item.heads.count = 1;
+        item.size_of_the_rest = rest.size();
+        return item;
+    }
+    const string_at_the_start string = string_at_the_start_of(text);
+    if (string.is_read) {
+        const std::string_view content_and_rest = behind_the_first(1, text);
+        item.content = std::span<const char>{content_and_rest}.first(string.size_of_the_content);
+        item.heads.heads.front() = {
+            .major = major_type::text_string, .information = 0, .argument = string.size_of_the_content};
+        item.heads.count = 1;
+        item.size_of_the_rest = content_and_rest.size() - string.size_of_the_content - 1;
+        return item;
+    }
+    if (const string_with_escapes escaped = string_with_escapes_at_the_start_of(text, room);
+        escaped.is_read) {
+        item.content = escaped.content;
+        item.heads.heads.front() = {
+            .major = major_type::text_string, .information = 0, .argument = escaped.content.size()};
+        item.heads.count = 1;
+        item.size_of_the_rest = escaped.rest.size();
+        return item;
+    }
+    if (reads_a_date_time_of_whole_seconds(text, item) || reads_an_ip_address(text, room, item))
+        return item;
+    const std::string_view text_to_read =
+        is_at_a_container(text) ? text.substr(0, greatest_size_of_a_container_that_is_read_again) : text;
     open_containers_of_the_text containers;
-    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete, containers,
-                                  growth_for_a_part_of_an_item};
+    reader_of_the_notation<char> reader{room, text_to_read, containers, output_of_the_notation::is_one_item,
+                                        containers_around_it};
     if (!reader.reads_the_item_that_starts_here()) [[unlikely]]
-        return {};
-    guard.size = reader.size_of_the_message();
-    return behind_the_first(reader.offset(), text);
+        return std::nullopt;
+    item.heads = reader.heads();
+    item.content = reader.content_of_the_string();
+    item.size_of_the_rest = text.size() - reader.offset();
+    const major_type major = item.heads.heads.front().major;
+    if (item.heads.count == 1 &&
+        (major == major_type::array || major == major_type::map || major == major_type::tag))
+        item.size_of_the_text_inside = behind_the_bracket_that_opens(text, major).size();
+    return item;
+}
+
+first_place_of_a_text place_of_the_first_item_of(std::string_view text)
+{
+    std::vector<char> room;
+    open_containers_of_the_text containers;
+    reader_of_the_notation<char> reader{room, text, containers, output_of_the_notation::is_nothing};
+    const std::optional<place_of_an_item> place = reader.reads_the_first_item();
+    return {place, reader.take_the_containers()};
+}
+
+result_of_a_text result_of_the_notation(std::string_view text)
+{
+    std::vector<char> room;
+    open_containers_of_the_text containers;
+    reader_of_the_notation<char> reader{room, text, containers, output_of_the_notation::is_nothing};
+    if (!reader.reads_the_sequence()) [[unlikely]]
+        return {.result = {reader.offset(), reader.error()}};
+    return {{text.size(), errc{}}, reader.take_the_containers()};
 }
 
 std::optional<std::size_t> offset_behind_the_separator(std::string_view text, std::string_view rest) noexcept

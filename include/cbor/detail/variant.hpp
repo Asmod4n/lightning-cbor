@@ -208,9 +208,9 @@ inline constexpr bool the_head_selects_the_alternative = [] {
     return true;
 }();
 
-template <byte B, class... Ts, class Report>
-constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std::variant<Ts...> &value,
-                                                               std::span<const B> encoded, Report &report)
+template <source_of_heads S, class... Ts, class Report>
+constexpr S read_the_alternative_that_the_head_selects(S at, std::variant<Ts...> &value,
+                                                       typename S::whole encoded, Report &report)
 {
     static_assert(the_head_selects_the_alternative<Ts...>);
     const std::size_t place_of_the_head = place_in(encoded, at);
@@ -263,12 +263,12 @@ constexpr cursor<B> read_the_alternative_that_the_head_selects(cursor<B> at, std
     return at;
 }
 
-template <byte B, class... Ts>
+template <source_of_heads S, class... Ts>
     requires stands_for_a_data_item<std::variant<Ts...>>
-constexpr cursor<B> read(cursor<B> at, std::variant<Ts...> &value)
+constexpr S read(S at, std::variant<Ts...> &value)
 {
     no_report report;
-    return read_the_alternative_that_the_head_selects(std::move(at), value, std::span<const B>{}, report);
+    return read_the_alternative_that_the_head_selects(std::move(at), value, typename S::whole{}, report);
 }
 
 template <class S, class... Ts>

@@ -34,11 +34,11 @@ constexpr bool the_key_is_new_or_report(bool is_new, std::size_t place_of_the_ke
     return is_new;
 }
 
-template <byte B, class Report>
-constexpr front_and_rest<B> split_at_or_report_the_end(cursor<B> at, std::uint64_t count,
-                                                       std::span<const B> encoded, Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr content_and_rest_of<S>
+split_at_or_report_the_end(S at, std::uint64_t count, typename S::whole encoded, Report &report) noexcept
 {
-    front_and_rest<B> parts = split_at(std::move(at), count);
+    content_and_rest_of<S> parts = split_at(std::move(at), count);
     if (!parts.rest()) [[unlikely]]
         report(errc::unexpected_end, encoded.size());
     return parts;
@@ -52,13 +52,13 @@ split_at_the_items_or_report_the_end(cursor<B> at, std::uint64_t count, std::uin
     return split_at_or_report_the_end(std::move(at), saturating_mul(count, size_of_one), encoded, report);
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<const B> encoded,
-                                        Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_head_or_report(S at, head &found, typename S::whole encoded,
+                                Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     if constexpr (Report::is_wanted) {
         const std::size_t place = place_in(encoded, at);
-        cursor<B> next = read_head(std::move(at), found);
+        S next = read_head(std::move(at), found);
         if (!next) {
             const decode_result of_the_head = find_the_error_of_the_head(encoded.subspan(place));
             report(of_the_head.ec, of_the_head.offset + place);

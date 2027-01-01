@@ -9,6 +9,9 @@
 // comments_and_tags: the parts of the notation that JSON does not have.
 // one_small_object: a text of 24 characters.
 #include <../src/parse_edn.cpp>
+#if __has_include(<../src/ip.cpp>)
+#include <../src/ip.cpp>
+#endif
 
 #include <benchmark/benchmark.h>
 

@@ -198,6 +198,8 @@ template <byte B> class [[nodiscard]] CBOR_VIEW cursor
 
   public:
     using whole = std::span<const B>;
+    using octet = B;
+    static constexpr bool gives_the_head_of_each_item = true;
     constexpr cursor() noexcept = default;
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
@@ -284,6 +286,12 @@ inline constexpr std::uint8_t initial_byte_of_null =
 
 template <class S>
 concept source_of_items = requires { typename S::whole; };
+template <class S>
+concept source_of_heads = source_of_items<S> && S::gives_the_head_of_each_item;
+template <source_of_heads S>
+inline constexpr bool gives_heads_with_no_exception =
+    noexcept(read_head(std::declval<S>(), std::declval<head &>()));
+template <source_of_heads S> using content_and_rest_of = decltype(split_at(std::declval<S>(), 0));
 
 template <byte B> constexpr bool is_at_null(cursor<B> at) noexcept
 {
@@ -291,17 +299,25 @@ template <byte B> constexpr bool is_at_null(cursor<B> at) noexcept
 }
 
 template <byte B>
-CBOR_ALWAYS_INLINE constexpr front_and_rest<B> read_the_content_of_a_string(cursor<B> at,
-                                                                            major_type major) noexcept
+constexpr bool the_count_is_more_than_the_rest_holds(std::uint64_t count, std::uint64_t least_bytes_of_one,
+                                                     cursor<B> at) noexcept
+{
+    return the_count_is_more_than_the_bytes_hold(count, least_bytes_of_one, at.remaining());
+}
+
+template <source_of_heads S>
+CBOR_ALWAYS_INLINE constexpr content_and_rest_of<S>
+read_the_content_of_a_string(S at, major_type major) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
+    S after_the_head = read_head(std::move(at), found);
     if (!after_the_head || found.major != major) [[unlikely]]
         return {};
     return split_at(std::move(after_the_head), found.argument);
 }
 
-template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uint64_t number) noexcept
+template <source_of_heads S>
+constexpr S read_the_tag_number(S at, std::uint64_t number) noexcept(gives_heads_with_no_exception<S>)
 {
     head found{};
     at = read_head(std::move(at), found);
@@ -310,7 +326,8 @@ template <byte B> constexpr cursor<B> read_the_tag_number(cursor<B> at, std::uin
     return at;
 }
 
-template <byte B> constexpr cursor<B> read_the_tag(cursor<B> at, tag_of_the_type tag) noexcept
+template <source_of_heads S>
+constexpr S read_the_tag(S at, tag_of_the_type tag) noexcept(gives_heads_with_no_exception<S>)
 {
     if (tag.requirement == tag_requirement::tag)
         return read_the_tag_number(std::move(at), tag.number);
@@ -345,13 +362,14 @@ CBOR_COLD constexpr decode_result find_the_error_of_the_head(std::span<const B> 
     return {place_of_the_head, errc{}};
 }
 
-template <byte B>
-CBOR_COLD constexpr decode_result name_a_shared_value(std::span<const B> encoded,
-                                                      decode_result error) noexcept
+template <class Whole>
+CBOR_COLD constexpr decode_result
+name_a_shared_value(Whole encoded,
+                    decode_result error) noexcept(gives_heads_with_no_exception<decltype(start_at(encoded))>)
 {
     if (error.ec != errc::incorrect_type)
         return error;
-    const cursor<B> at = start_at(encoded.subspan(error.offset));
+    const auto at = start_at(encoded.subspan(error.offset));
     if (read_the_tag_number(at, tag_of_a_shareable) || read_the_tag_number(at, tag_of_a_sharedref))
         return {error.offset, errc::shared_value_not_supported};
     return error;

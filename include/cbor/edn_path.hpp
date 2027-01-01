@@ -12,16 +12,10 @@
 #include "structs.hpp"
 
 #include <array>
-#include <charconv>
-#include <concepts>
-#include <cstddef>
-#include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
-#include <system_error>
-#include <vector>
+#include <utility>
 
 namespace cbor
 {
@@ -48,23 +42,20 @@ decode_result read_the_found_item(std::string_view text, std::string_view path, 
 {
     const bool is_the_last_of_the_path = found.segments_that_are_left.empty();
     if (is_the_last_of_the_path) {
-        const std::string_view rest = read_the_item_that_starts(text, found.item, value);
+        const std::string_view rest = read_the_item_that_starts(found.item, value);
         if (rest.data() != nullptr && rest.empty()) [[likely]]
             return found.result;
     }
-    std::vector<std::byte> message;
-    const decode_result parsed = append_the_items_of_the_text(message, found.item);
+    auto [parsed, containers] = result_of_the_notation(found.item);
     if (parsed.ec != errc{}) [[unlikely]] {
         const decode_result error = error_of_the_text(text, {found.result.offset + parsed.offset, parsed.ec});
         empty_and_keep_the_allocator(value);
         return error;
     }
-    if (is_the_last_of_the_path)
-        return {found.result.offset, structs::decode(message, value).ec};
-    const decode_result read =
-        read_at_the_path(path, found.segments_that_are_left, found.arguments_that_are_left,
-                         std::span<const std::byte>{message}, value);
-    const bool is_absent = read.ec == errc{} && read.offset == 0;
+    memory_of_a_read memory{.text = found.item, .containers_of_a_valid_text = std::move(containers)};
+    const decode_result read = read_at_the_path(
+        path, found.segments_that_are_left, found.arguments_that_are_left, items_of_a_text{memory}, value);
+    const bool is_absent = !is_the_last_of_the_path && read.ec == errc{} && read.offset == 0;
     return {is_absent ? 0 : found.result.offset, read.ec};
 }
 
@@ -122,16 +113,19 @@ namespace edn
 /// std::optional is then empty with no error, and the offset is 0. A fault in the notation gives the first
 /// error that `parse_edn` finds in `text`, and the other errors are those of `cbor::structs::at_path`.
 ///
-/// The item goes into `value` as `cbor::structs::parse_edn` reads it. A key on the path that is no plain text
-/// is first a CBOR data item in memory of the heap. It throws `std::bad_alloc` where there is no more memory:
-/// the program catches it, or the process ends.
+/// The item goes into `value` as `cbor::structs::parse_edn` reads it, and takes memory of the heap as there.
+/// A key on the path with an escape or a prefix takes it too. It throws `std::bad_alloc` where there is no
+/// more memory: the program catches it, or the process ends.
 template <path_expression path, detail::stands_for_a_data_item T, detail::edn::text_of_the_notation R,
           detail::index_argument... Indices>
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<T>)
 const decode_result at_path(const R &text, T &value, const Indices... indices)
 {
-    return detail::edn::read_the_item_at_the_path(detail::edn::characters_of(text), value, path.view(),
-                                                  path.steps(), detail::path_arguments_of(indices...));
+    return detail::edn::read_a_text_that_is_not_in_the_value(
+        detail::edn::characters_of(text), value, [&](std::string_view characters) {
+            return detail::edn::read_the_item_at_the_path(characters, value, path.view(), path.steps(),
+                                                          detail::path_arguments_of(indices...));
+        });
 }
 
 /// The same read for a `path` that the program knows at run time only: `cbor::edn::at_path(text, value,
@@ -142,7 +136,10 @@ template <detail::stands_for_a_data_item T, detail::edn::text_of_the_notation R>
     requires(!detail::holds_a_view<T>)
 const decode_result at_path(const R &text, T &value, std::string_view path)
 {
-    return detail::edn::parse_the_path_and_read_the_item(detail::edn::characters_of(text), value, path);
+    return detail::edn::read_a_text_that_is_not_in_the_value(
+        detail::edn::characters_of(text), value, [&value, path](std::string_view characters) {
+            return detail::edn::parse_the_path_and_read_the_item(characters, value, path);
+        });
 }
 
 } // namespace edn

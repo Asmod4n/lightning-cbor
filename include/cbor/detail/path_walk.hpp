@@ -29,9 +29,9 @@ constexpr bool is_the_integer(const head &key, std::int64_t index) noexcept
     return key.major == major_type::negative_integer && key.argument == ~static_cast<std::uint64_t>(index);
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_the_head_behind_the_tags(cursor<B> at, head &found, std::span<const B> encoded,
-                                                  Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_the_head_behind_the_tags(S at, head &found, typename S::whole encoded,
+                                          Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     at = read_head_or_report(std::move(at), found, encoded, report);
     while (at && found.major == major_type::tag) [[unlikely]]
@@ -44,16 +44,17 @@ template <byte B> struct key_of_a_pair {
     std::span<const B> text{};
 };
 
-template <byte B, class Report>
-[[gnu::always_inline]] constexpr cursor<B> read_the_key(cursor<B> at, key_of_a_pair<B> &key,
-                                                        std::span<const B> encoded, Report &report) noexcept
+template <source_of_heads S, class Report>
+[[gnu::always_inline]] constexpr S read_the_key(S at, key_of_a_pair<typename S::octet> &key,
+                                                typename S::whole encoded,
+                                                Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
-    const cursor<B> at_the_key = at;
+    const S at_the_key = at;
     at = read_head_or_report(std::move(at), key.found, encoded, report);
     if (!at) [[unlikely]]
         return {};
     if (key.found.major == major_type::text_string) {
-        front_and_rest<B> content =
+        content_and_rest_of<S> content =
             split_at_or_report_the_end(std::move(at), key.found.argument, encoded, report);
         if (!content.rest()) [[unlikely]]
             return {};
@@ -70,12 +71,11 @@ template <byte B> constexpr bool is_selected(const key_of_a_pair<B> &key, name_o
     return key.found.major == major_type::text_string && is_the_name(key.text, name);
 }
 
-template <byte B, class Report>
-constexpr cursor<B> skip_the_elements(cursor<B> at, std::uint64_t count, std::span<const B> encoded,
-                                      Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S skip_the_elements(S at, std::uint64_t count, typename S::whole encoded,
+                              Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
-    if (the_count_is_more_than_the_bytes_hold(count, rfc8949::size_of_initial_byte, at.remaining()))
-        [[unlikely]] {
+    if (the_count_is_more_than_the_rest_holds(count, rfc8949::size_of_initial_byte, at)) [[unlikely]] {
         report(errc::unexpected_end, encoded.size());
         return {};
     }
@@ -87,10 +87,11 @@ struct found_by_a_follow {
     bool is_absent = false;
 };
 
-template <byte B, class Report>
-constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<const segment> segments,
-                                std::span<const path_argument> arguments, std::span<const B> encoded,
-                                Report &report, bool absent_is_an_outcome, found_by_a_follow &found) noexcept
+template <source_of_heads S, class Report>
+constexpr S follow_from(S at, std::string_view text, std::span<const segment> segments,
+                        std::span<const path_argument> arguments, typename S::whole encoded, Report &report,
+                        bool absent_is_an_outcome,
+                        found_by_a_follow &found) noexcept(gives_heads_with_no_exception<S>)
 {
     auto next_argument = arguments.begin();
     for (const segment &step : segments) {
@@ -107,7 +108,7 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
             std::uint64_t pairs_behind = container.argument;
             while (pairs_behind != 0 && !is_found) {
                 --pairs_behind;
-                key_of_a_pair<B> key;
+                key_of_a_pair<typename S::octet> key;
                 at = read_the_key(std::move(at), key, encoded, report);
                 if (!at) [[unlikely]]
                     return {};
@@ -151,10 +152,10 @@ constexpr cursor<B> follow_from(cursor<B> at, std::string_view text, std::span<c
     return at;
 }
 
-template <byte B, class Report>
-constexpr cursor<B> follow(std::string_view text, std::span<const segment> segments,
-                           std::span<const path_argument> arguments, std::span<const B> encoded,
-                           Report &report) noexcept
+template <class Whole, class Report>
+constexpr auto follow(std::string_view text, std::span<const segment> segments,
+                      std::span<const path_argument> arguments, Whole encoded,
+                      Report &report) noexcept(gives_heads_with_no_exception<decltype(start_at(encoded))>)
 {
     found_by_a_follow found;
     return follow_from(start_at(encoded), text, segments, arguments, encoded, report, false, found);
@@ -271,28 +272,29 @@ call_for_each_item_at_the_path(std::string_view text, std::span<const segment> s
     return {walk.place_of_the_first_array, errc{}};
 }
 
-template <byte B, stands_for_a_data_item T>
+template <stands_for_a_data_item T, class Whole>
 CBOR_COLD constexpr decode_result
 find_the_error_at_the_path_and_change(T &value, std::string_view text, std::span<const segment> segments,
-                                      std::span<const path_argument> arguments, std::span<const B> encoded)
+                                      std::span<const path_argument> arguments, Whole encoded)
 {
+    if (encoded.size() == 0)
+        return {0, errc::unexpected_end};
     report_of_the_error report;
-    const cursor<B> at = follow(text, segments, arguments, encoded, report);
+    const auto at = follow(text, segments, arguments, encoded, report);
     if (!at)
         return report.found;
     return find_the_error_inside_and_change(value, encoded, place_in(encoded, at));
 }
 
-template <byte B, stands_for_a_data_item T>
+template <class Whole, stands_for_a_data_item T>
 constexpr decode_result read_at_the_path(std::string_view text, std::span<const segment> segments,
-                                         std::span<const path_argument> arguments, std::span<const B> encoded,
-                                         T &value)
+                                         std::span<const path_argument> arguments, Whole encoded, T &value)
 {
     every_container_gets_an_allocator<T>();
     no_report report;
-    cursor<B> at = follow(text, segments, arguments, encoded, report);
+    auto at = follow(text, segments, arguments, encoded, report);
     const std::size_t place = place_in(encoded, at);
-    const cursor<B> end = at ? read(std::move(at), value) : cursor<B>{};
+    const auto end = at ? read(std::move(at), value) : decltype(at){};
     if (!end) [[unlikely]] {
         empty_and_keep_the_allocator(value);
         const decode_result error =

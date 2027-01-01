@@ -115,10 +115,11 @@ struct fills_an_mpz_class {
     }
 };
 
-template <byte B> cursor<B> read(cursor<B> at, mpz_class &value) noexcept
+template <source_of_heads S>
+S read(S at, mpz_class &value) noexcept(gives_heads_with_no_exception<S>)
 {
     bignum found;
-    cursor<B> next = read(std::move(at), found);
+    S next = read(std::move(at), found);
     if (!next || !std::visit(fills_an_mpz_class{value}, found.value())) [[unlikely]]
         return {};
     return next;

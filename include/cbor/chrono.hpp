@@ -98,9 +98,10 @@ constexpr errc the_elements_give_the_period(const elements_of_a_period &elements
     return errc{};
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_the_element_of_a_period(cursor<B> at, std::optional<std::chrono::nanoseconds> &value,
-                                                 std::span<const B> encoded, Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_the_element_of_a_period(S at, std::optional<std::chrono::nanoseconds> &value,
+                                         typename S::whole encoded,
+                                         Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     const std::size_t place_of_the_map = place_in(encoded, at);
     parts_of_an_extended_time parts{};
@@ -116,9 +117,9 @@ constexpr cursor<B> read_the_element_of_a_period(cursor<B> at, std::optional<std
     return at;
 }
 
-template <byte B, class Report>
-constexpr cursor<B> read_or_report(cursor<B> at, period &value, std::span<const B> encoded,
-                                   Report &report) noexcept
+template <source_of_heads S, class Report>
+constexpr S read_or_report(S at, period &value, typename S::whole encoded,
+                           Report &report) noexcept(gives_heads_with_no_exception<S>)
 {
     constexpr std::uint64_t start_and_end = 2;
     constexpr std::uint64_t with_a_duration = 3;
@@ -143,8 +144,8 @@ constexpr cursor<B> read_or_report(cursor<B> at, period &value, std::span<const 
     }
     elements_of_a_period elements;
     for (std::optional<std::chrono::nanoseconds> *element : {&elements.start, &elements.end}) {
-        if (has_a_duration && at.starts_with(initial_byte_of_null))
-            at = split_at(std::move(at), rfc8949::size_of_initial_byte).rest();
+        if (has_a_duration && is_at_null(at))
+            at = read_head(std::move(at), found);
         else
             at = read_the_element_of_a_period(std::move(at), *element, encoded, report);
         if (!at) [[unlikely]]
