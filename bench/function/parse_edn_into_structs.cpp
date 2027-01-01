@@ -8,6 +8,7 @@
 // integers and doubles: one array of numbers.
 // one_small_object: a text of 24 characters.
 #include <../src/parse_edn.cpp>
+#include <../src/edn_at_path.cpp>
 
 #include <cbor/chrono.hpp>
 

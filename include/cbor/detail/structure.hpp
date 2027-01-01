@@ -305,8 +305,42 @@ constexpr void empty_each_optional_that_did_not_come(T &value, const std::array<
         (empty(member<I>(value), std::get<I>(seen)), ...);
 }
 
+template <structure T> using members_that_were_seen = std::array<bool, count_of_members<T>>;
+
 template <structure T, source_of_items S, class Report>
-constexpr S read_the_map_of_a_structure(S at, T &value, typename S::whole encoded, Report &report);
+[[gnu::always_inline]] constexpr S
+read_the_member_at_the_index(S at, std::size_t which, std::size_t place_of_the_key, T &value,
+                             members_that_were_seen<T> &seen, typename S::whole encoded, Report &report)
+{
+    bool &was_seen = std::span{seen}.subspan(which).front();
+    if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
+        return {};
+    was_seen = true;
+    return call_at_the_index<S>(
+        which, std::make_index_sequence<count_of_members<T>>{},
+        []<std::size_t I>(std::in_place_index_t<I>, S from, T &to, typename S::whole all, Report &errors) {
+            return read_the_member<I>(std::move(from), to, all, errors);
+        },
+        at, std::ref(value), encoded, std::ref(report));
+}
+
+template <structure T, class Report>
+[[gnu::always_inline]] constexpr bool
+complete_the_structure_or_report(T &value, const members_that_were_seen<T> &seen,
+                                 std::size_t place_of_the_map, Report &report) noexcept
+{
+    constexpr auto indices = std::make_index_sequence<count_of_members<T>>{};
+    if (!every_member_that_must_come_was_seen<T>(seen, indices)) [[unlikely]] {
+        report(errc::key_not_found, place_of_the_map);
+        return false;
+    }
+    empty_each_optional_that_did_not_come(value, seen, indices);
+    return true;
+}
+
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
+                                                Report &report);
 
 template <structure T, source_of_items S, class Report>
 constexpr S read_the_array_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
@@ -347,57 +381,51 @@ constexpr S read_structure(S at, T &value, typename S::whole encoded, Report &re
     return read_the_content_of_a_structure(std::move(at), value, encoded, report);
 }
 
-template <structure T, source_of_items S, class Report>
-constexpr S read_the_map_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
+                                                Report &report)
 {
     constexpr std::size_t count = count_of_members<T>;
-    constexpr auto indices = std::make_index_sequence<count>{};
     const std::size_t place_of_the_map = place_in(encoded, at);
-    typename S::count_of_items pairs;
-    at = read_the_head_of_a_map_or_report(std::move(at), pairs, encoded, report);
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    std::array<bool, count> seen{};
-    while (goes_to_another_item(at, pairs)) {
+    if (found.major != major_type::map) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_map);
+        return {};
+    }
+    members_that_were_seen<T> seen{};
+    for (std::uint64_t pairs_read = 0; pairs_read < found.argument; ++pairs_read) {
         const std::size_t place_of_the_key = place_in(encoded, at);
-        const S at_the_key = at;
-        const auto key = read_the_key_of_a_member_or_report(std::move(at), encoded, report);
-        if (!key.rest()) [[unlikely]]
+        const cursor<B> at_the_key = at;
+        head key{};
+        at = read_head_or_report(std::move(at), key, encoded, report);
+        if (!at) [[unlikely]]
             return {};
         std::size_t which = count;
-        if (key.is_a_text()) {
-            which = index_of_the_member<T>(key.front(), indices);
-            at = key.rest();
+        std::uint64_t items_to_skip = 1;
+        if (key.major == major_type::text_string) {
+            front_and_rest<B> content =
+                split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
+            if (!content.rest()) [[unlikely]]
+                return {};
+            which = index_of_the_member<T>(content.front(), std::make_index_sequence<count>{});
+            at = content.rest();
         } else {
             at = at_the_key;
+            items_to_skip = 2;
         }
-        if (which == count) {
-            at = skip_data_items(std::move(at), key.is_a_text() ? 1 : 2, encoded, report);
-            if (!at) [[unlikely]]
-                return {};
-            continue;
-        }
-        bool &was_seen = std::span{seen}.subspan(which).front();
-        if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
-            return {};
-        was_seen = true;
-        at = call_at_the_index<S>(
-            which, indices,
-            []<std::size_t I>(std::in_place_index_t<I>, S from, T &to, typename S::whole all,
-                              Report &errors) {
-                return read_the_member<I>(std::move(from), to, all, errors);
-            },
-            at, std::ref(value), encoded, std::ref(report));
+        if (which == count)
+            at = skip_data_items(std::move(at), items_to_skip, encoded, report);
+        else
+            at = read_the_member_at_the_index(std::move(at), which, place_of_the_key, value, seen, encoded,
+                                              report);
         if (!at) [[unlikely]]
             return {};
     }
-    if (!at) [[unlikely]]
+    if (!complete_the_structure_or_report(value, seen, place_of_the_map, report)) [[unlikely]]
         return {};
-    if (!every_member_that_must_come_was_seen<T>(seen, indices)) [[unlikely]] {
-        report(errc::key_not_found, place_of_the_map);
-        return {};
-    }
-    empty_each_optional_that_did_not_come(value, seen, indices);
     return at;
 }
 

@@ -141,7 +141,6 @@ class CBOR_VIEW string_and_rest
     }
     constexpr std::span<const char> front() const noexcept { return characters; }
     constexpr cursor_of_a_text rest() const noexcept { return next; }
-    static constexpr bool is_a_text() noexcept { return true; }
 };
 
 constexpr std::size_t place_in(std::string_view whole, cursor_of_a_text at) noexcept
@@ -239,14 +238,6 @@ constexpr cursor_of_a_text read_the_head_of_an_array_of_or_report(cursor_of_a_te
     static_assert(!Report::is_wanted);
     return read_the_head_of_an_array_of(at, count_of_elements);
 }
-template <class Report>
-constexpr cursor_of_a_text read_the_head_of_a_map_or_report(cursor_of_a_text at,
-                                                            cursor_of_a_text::count_of_items &pairs,
-                                                            std::string_view, Report &) noexcept
-{
-    static_assert(!Report::is_wanted);
-    return read_the_head_of_a_container(at, major_type::map, 0, pairs);
-}
 
 [[gnu::always_inline]] constexpr bool goes_to_another_item(cursor_of_a_text &at,
                                                            cursor_of_a_text::count_of_items &count) noexcept
@@ -309,11 +300,8 @@ CBOR_NOINLINE inline string_and_rest read_the_content_over_its_message(cursor_of
     }
     return read_the_content_over_its_message(at, major);
 }
-template <class Report>
-[[gnu::always_inline]] inline string_and_rest read_the_key_of_a_member_or_report(cursor_of_a_text at,
-                                                                                 std::string_view, Report &)
+[[gnu::always_inline]] inline string_and_rest read_the_name_of_a_member(cursor_of_a_text at)
 {
-    static_assert(!Report::is_wanted);
     const string_and_rest key = read_the_content_of_a_string(at, major_type::text_string);
     if (!key.rest()) [[unlikely]]
         return {};
@@ -378,10 +366,8 @@ inline cursor_of_a_text skip_an_item_of_json(cursor_of_a_text at)
                 return next;
             count = items_of_the_innermost(false);
         }
-        if (is_a_map.test(depth - 1)) {
-            no_report nowhere;
-            next = read_the_key_of_a_member_or_report(next, {}, nowhere).rest();
-        }
+        if (is_a_map.test(depth - 1))
+            next = read_the_name_of_a_member(next).rest();
     }
 }
 
@@ -435,8 +421,78 @@ cursor_of_a_text read(cursor_of_a_text at, T &value)
     if (container_with_a_state_in_its_allocator<T> || !at.remaining().starts_with('[')) [[unlikely]]
         return read_over_its_message(at, value);
     cursor_of_a_text::count_of_items count;
-    return read_the_elements_of_an_array(read_the_head_of_a_container(at, major_type::array, 0, count), value,
-                                         count);
+    cursor_of_a_text next = read_the_head_of_a_container(at, major_type::array, 0, count);
+    std::size_t count_of_read_elements = 0;
+    if constexpr (is_a_deque_or_a_list<T>) {
+        value.clear();
+        while (goes_to_another_item(next, count)) {
+            next = read_the_element_of(value, next, value.emplace_back());
+            if (!next) [[unlikely]]
+                return {};
+        }
+    } else if constexpr (is_a_std_array<T>) {
+        for (auto &element : value) {
+            next = read_the_element_of(value, behind_the_separator_before(count_of_read_elements, next),
+                                       element);
+            if (!next) [[unlikely]]
+                return {};
+            ++count_of_read_elements;
+        }
+        next = behind_the_end_of_an_array_of(count_of_read_elements, next);
+    } else {
+        while (goes_to_another_item(next, count)) {
+            if (count_of_read_elements == value.size())
+                value.emplace_back();
+            next = read_the_element_of(value, next, element_at(value, count_of_read_elements));
+            if (!next) [[unlikely]]
+                return {};
+            ++count_of_read_elements;
+        }
+        value.resize(count_of_read_elements);
+    }
+    return next;
+}
+
+template <string T> cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    const string_and_rest content = read_the_content_of_a_string(at, major_type_of<T>);
+    if (!content.rest() || !set_the_string(value, content.front())) [[unlikely]]
+        return {};
+    return content.rest();
+}
+
+template <character T> cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    const string_and_rest content = read_the_content_of_a_string(at, major_type::text_string);
+    if (!content.rest() || content.front().size() > most_octets_of_one<T> ||
+        !set_the_character(value, content.front())) [[unlikely]]
+        return {};
+    return content.rest();
+}
+
+template <structure T, class Report>
+cursor_of_a_text read_the_map_of_a_structure(cursor_of_a_text at, T &value, std::string_view encoded,
+                                             Report &report)
+{
+    static_assert(!Report::is_wanted);
+    constexpr std::size_t count = count_of_members<T>;
+    cursor_of_a_text::count_of_items pairs;
+    cursor_of_a_text next = read_the_head_of_a_container(at, major_type::map, 0, pairs);
+    members_that_were_seen<T> seen{};
+    while (goes_to_another_item(next, pairs)) {
+        const string_and_rest name = read_the_name_of_a_member(next);
+        if (!name.rest()) [[unlikely]]
+            return {};
+        const std::size_t which = index_of_the_member<T>(name.front(), std::make_index_sequence<count>{});
+        next = which == count
+                   ? skip_data_items(name.rest(), 1, encoded, report)
+                   : read_the_member_at_the_index(name.rest(), which, 0, value, seen, encoded, report);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    if (!next || !complete_the_structure_or_report(value, seen, 0, report)) [[unlikely]]
+        return {};
+    return next;
 }
 
 namespace edn

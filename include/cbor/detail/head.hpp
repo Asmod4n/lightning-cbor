@@ -290,8 +290,6 @@ concept source_of_items = requires {
     typename S::whole;
     typename S::count_of_items;
 };
-template <class S> inline constexpr bool knows_the_count_of_items = false;
-template <byte B> inline constexpr bool knows_the_count_of_items<cursor<B>> = true;
 
 template <byte B> constexpr bool is_at_null(cursor<B> at) noexcept
 {
@@ -346,9 +344,10 @@ template <byte B>
 CBOR_ALWAYS_INLINE constexpr bool goes_to_another_item(cursor<B> &,
                                                        typename cursor<B>::count_of_items &count) noexcept
 {
-    const bool is_there = count.left != 0;
-    count.left -= is_there ? 1 : 0;
-    return is_there;
+    if (count.left == 0)
+        return false;
+    --count.left;
+    return true;
 }
 template <byte B> constexpr cursor<B> behind_the_separator_before(std::size_t, cursor<B> at) noexcept
 {
