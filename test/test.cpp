@@ -833,6 +833,73 @@ template <class T> T value_of(std::string_view text)
     check(r && r.offset == text.size(), text);
     return value;
 }
+// A filter takes an address out of a line of text and sees where it ends. A text that only looks like an
+// address, or that somebody made to break the reader, is an error.
+void an_address_in_a_line_of_text_is_read()
+{
+    using cbor::ip_address;
+    using cbor::ip_network;
+    const auto reads = [](std::string_view text, std::string_view characters, auto expected) {
+        auto value = decltype(expected){};
+        const auto r = cbor::from_chars(text, value);
+        check(r && r.offset == characters.size() && value == expected, text);
+    };
+    const auto is_refused = [](std::string_view text, auto value) {
+        const auto r = cbor::from_chars(text, value);
+        check(!r && r.offset == 0 && r.ec == errc::invalid_argument && value == decltype(value){}, text);
+    };
+    const ip_address of_ipv4{std::array{std::byte{192}, std::byte{0}, std::byte{2}, std::byte{7}}};
+    std::array<std::byte, 16> octets{std::byte{0xfe}, std::byte{0x80}};
+    octets.back() = std::byte{1};
+    const ip_address of_ipv6{octets};
+    for (const std::string_view text : {"192.0.2.7", "192.0.2.7:80", "192.0.2.7.", "192.0.2.7/24"})
+        reads(text, "192.0.2.7", of_ipv4);
+    for (const std::string_view text : {"fe80::1%eth0", "fe80::1: up", "fe80::1]:443", "fe80::1."})
+        reads(text, "fe80::1", of_ipv6);
+    for (const std::string_view text : {"FE80:0::1", "fe80:0:0:0:0:0:0:1", "fe80::0.0.0.1"})
+        reads(text, text, of_ipv6);
+    reads("::", "::", ip_address{std::array<std::byte, 16>{}});
+    const std::string of_a_hostile_length(100'000, '1');
+    const std::string of_hostile_groups = [] {
+        std::string groups;
+        for (int i = 0; i < 20'000; ++i)
+            groups += "1:";
+        return groups + "1";
+    }();
+    constexpr std::string_view with_a_null{"192.0.2.7\0a", 11};
+    reads(with_a_null, "192.0.2.7", of_ipv4);
+    for (const std::string_view text : std::initializer_list<std::string_view>{"",
+                                                                               "192.0.2",
+                                                                               "192.0.2.256",
+                                                                               "192.0.2.07",
+                                                                               "1.2.3.4.5",
+                                                                               "192.0.2.7a",
+                                                                               "192.0.2.7_",
+                                                                               " 192.0.2.7",
+                                                                               "[2001:db8::1]:443",
+                                                                               "1:2:3",
+                                                                               "05:00:00",
+                                                                               "1:2:3:4:5:6:7:8:9",
+                                                                               "1::2::3",
+                                                                               "::12345",
+                                                                               "::error",
+                                                                               "::1.2.3.4.5",
+                                                                               "1:2:3:4:5:6:7::8:9",
+                                                                               ".",
+                                                                               "1..2.3.4",
+                                                                               ":",
+                                                                               ":1",
+                                                                               of_a_hostile_length,
+                                                                               of_hostile_groups}) {
+        is_refused(text, ip_address{});
+        is_refused(text, ip_network{});
+    }
+    // An address alone is the network of this one address.
+    reads("192.0.2.7/index", "192.0.2.7", ip_network{of_ipv4});
+    for (const std::string_view text : {"192.0.2.7/24", "192.0.2.0/33", "192.0.2.0/024", "192.0.2.0/24a",
+                                        "192.0.2.0/24.5", "::/129", "::/1000", "2001:db8::/28"})
+        is_refused(text, ip_network{});
+}
 void an_address_of_a_peer_is_read()
 {
     using cbor::ip_address;
@@ -1572,6 +1639,7 @@ int main()
     an_address_is_read_and_written();
     each_tag_of_a_time_is_read();
     a_period_is_read();
+    an_address_in_a_line_of_text_is_read();
     an_address_of_a_peer_is_read();
     a_text_that_is_no_notation_is_an_error();
     json_becomes_a_struct();

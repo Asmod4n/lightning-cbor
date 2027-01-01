@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 project(lightning-cbor VERSION 0.1.0 LANGUAGES CXX)
 
-add_library(cbor STATIC src/edn.cpp src/edn_at_path.cpp src/edn_stream_parser.cpp src/parse_edn.cpp)
+add_library(cbor STATIC src/edn.cpp src/edn_at_path.cpp src/edn_stream_parser.cpp src/ip.cpp
+            src/parse_edn.cpp)
 add_library(lightning-cbor::cbor ALIAS cbor)
 set_target_properties(cbor PROPERTIES OUTPUT_NAME lightning-cbor CXX_SCAN_FOR_MODULES OFF)
 target_include_directories(cbor PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

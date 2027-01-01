@@ -488,44 +488,26 @@ template <class... Octets> constexpr cbor::ip_address address(Octets... octets)
 {
     return cbor::ip_address{std::array{static_cast<std::byte>(octets)...}};
 }
-static_assert(read_from<cbor::ip_address>("192.0.2.7:80", 9) == address(192, 0, 2, 7));
-static_assert(read_from<cbor::ip_address>("192.0.2.7.", 9) == address(192, 0, 2, 7));
-static_assert(read_from<cbor::ip_address>("192.0.2.0/24", 9) == address(192, 0, 2, 0));
-static_assert(read_from<cbor::ip_address>("fe80::1%eth0", 7) ==
-              address(0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1));
-static_assert(read_from<cbor::ip_address>("fe80::1: up", 7) == read_from<cbor::ip_address>("FE80:0::1", 9));
-static_assert(read_from<cbor::ip_address>("2001:db8::1]:443", 11) ==
-              read_from<cbor::ip_address>("2001:db8:0:0:0:0:0:1", 20));
-static_assert(read_from<cbor::ip_address>("::ffff:192.0.2.1.", 16).is_v6());
-static_assert(each_is_refused<cbor::ip_address>({"", "192.0.2", "192.0.2.256", "192.0.2.07", "1.2.3.4.5",
-                                                 "192.0.2.7a", "192.0.2.7_", " 192.0.2.7",
-                                                 "[2001:db8::1]:443", "1:2:3", "05:00:00",
-                                                 "1:2:3:4:5:6:7:8:9", "1::2::3", "::12345", "::error",
-                                                 "::1.2.3.4.5", "1:2:3:4:5:6:7::8:9"}));
-static_assert(address(9, 0, 0, 0) < address(10, 0, 0, 0) &&
-              address(255, 255, 255, 255) < read_from<cbor::ip_address>("::", 2));
+constexpr cbor::ip_address the_zero_of_ipv6 = address(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+constexpr cbor::ip_address an_ipv4_address_in_ipv6 =
+    address(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 0, 2, 1);
+static_assert(address(9, 0, 0, 0) < address(10, 0, 0, 0) && address(255, 255, 255, 255) < the_zero_of_ipv6);
 
-constexpr auto a_network = read_from<cbor::ip_network>("192.0.2.0/24 ", 12);
-static_assert(a_network == cbor::ip_network{address(192, 0, 2, 0), 24});
+constexpr cbor::ip_network a_network{address(192, 0, 2, 0), 24};
 static_assert(a_network.contains(address(192, 0, 2, 0)) && a_network.contains(address(192, 0, 2, 255)) &&
               !a_network.contains(address(192, 0, 1, 255)) && !a_network.contains(address(192, 0, 3, 0)) &&
-              !a_network.contains(read_from<cbor::ip_address>("::ffff:192.0.2.1", 16)));
-constexpr auto a_network_with_a_prefix_inside_of_an_octet =
-    read_from<cbor::ip_network>("2001:db8:1230::/44", 18);
-static_assert(
-    a_network_with_a_prefix_inside_of_an_octet.contains(read_from<cbor::ip_address>("2001:db8:123f::1",
-                                                                                    16)) &&
-    !a_network_with_a_prefix_inside_of_an_octet.contains(read_from<cbor::ip_address>("2001:db8:1240::1",
-                                                                                     16)));
-static_assert(read_from<cbor::ip_network>("0.0.0.0/0", 9).contains(address(1, 2, 3, 4)));
-// An address alone is the network of this one address. A network that nothing filled lets nothing through but
-// 0.0.0.0, so an error that a program forgets does not open a filter.
-static_assert(read_from<cbor::ip_network>("192.0.2.7/index", 9) == cbor::ip_network{address(192, 0, 2, 7)});
+              !a_network.contains(an_ipv4_address_in_ipv6));
+constexpr cbor::ip_network a_network_with_a_prefix_inside_of_an_octet{
+    address(0x20, 0x01, 0x0d, 0xb8, 0x12, 0x30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 44};
+static_assert(a_network_with_a_prefix_inside_of_an_octet.contains(address(0x20, 0x01, 0x0d, 0xb8, 0x12, 0x3f,
+                                                                          0, 0, 0, 0, 0, 0, 0, 0, 0, 1)) &&
+              !a_network_with_a_prefix_inside_of_an_octet.contains(address(0x20, 0x01, 0x0d, 0xb8, 0x12, 0x40,
+                                                                           0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
+static_assert(cbor::ip_network{address(0, 0, 0, 0), 0}.contains(address(1, 2, 3, 4)));
+// A network that nothing filled lets nothing through but 0.0.0.0, so an error that a program forgets does not
+// open a filter.
 static_assert(!cbor::ip_network{address(192, 0, 2, 7)}.contains(address(192, 0, 2, 6)));
 static_assert(!cbor::ip_network{}.contains(address(192, 0, 2, 7)));
-static_assert(each_is_refused<cbor::ip_network>({"192.0.2.7/24", "192.0.2.0/33", "192.0.2.0/024",
-                                                 "192.0.2.0/24a", "192.0.2.0/24.5", "::/129", "::/1000",
-                                                 "2001:db8::/28"}));
 template <std::uint8_t Length>
 concept is_a_network =
     requires { typename std::bool_constant<cbor::ip_network{address(192, 0, 2, 0), Length}.contains({})>; };
@@ -600,11 +582,10 @@ static_assert(read_from<cbor::period>("1970-01-01T00:00Z/PT5000000000S", 31).end
               std::chrono::seconds{5'000'000'000});
 
 // Each of them stands in a message like any other type.
-static_assert(a_time_comes_back(address(192, 0, 2, 7)) &&
-              a_time_comes_back(read_from<cbor::ip_address>("::1", 3)));
+static_assert(a_time_comes_back(address(192, 0, 2, 7)) && a_time_comes_back(an_ipv4_address_in_ipv6));
 static_assert(a_time_comes_back(a_network) && a_time_comes_back(cbor::ip_network{}) &&
               a_time_comes_back(a_period));
-static_assert(a_time_comes_back(read_from<cbor::ip_network>("::/0", 4)));
+static_assert(a_time_comes_back(cbor::ip_network{the_zero_of_ipv6, 0}));
 
 // The tags 28 and 29 of shared values have an error of their own. The head of tag 27 with one or two added to
 // its last byte is their head.

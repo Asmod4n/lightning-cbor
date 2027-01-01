@@ -170,85 +170,34 @@ constexpr std::optional<ip_network> ip_network_of(const ip_address &address, std
     return network;
 }
 
-constexpr bool takes_the_ipv4_address(characters_to_read &text, std::span<std::byte> octets) noexcept
+constexpr bool is_a_character_of_an_ip_address(char c) noexcept
 {
-    bool is_the_first = true;
-    for (std::byte &octet : octets) {
-        if (!is_the_first && !text.takes('.')) [[unlikely]]
-            return false;
-        is_the_first = false;
-        const auto number = text.take_the_number_without_leading_zeros<std::uint8_t>();
-        if (!number) [[unlikely]]
-            return false;
-        octet = std::byte{*number};
-    }
-    return !goes_on_with_a_dot_and_a_digit(text);
+    return is_a_hexadecimal_digit(c) || c == ':' || c == '.';
 }
+std::optional<ip_address> ip_address_of(std::string_view characters) noexcept;
 
-constexpr bool takes_the_ipv6_address(characters_to_read &text,
-                                      std::span<std::byte, bytes_of_an_ipv6_address> octets) noexcept
-{
-    constexpr std::size_t greatest_count_of_digits = 4;
-    const auto is_at_a_group = [](const characters_to_read &here) {
-        return !here.is_at_the_end() && is_a_hexadecimal_digit(here.remaining().front());
-    };
-    std::span<std::byte> room = octets;
-    std::optional<std::size_t> place_of_the_zeros;
-    if (text.takes("::"))
-        place_of_the_zeros = 0;
-    while (is_at_a_group(text)) {
-        characters_to_read behind_the_group = text;
-        const std::string_view digits = behind_the_group.take_while(is_a_hexadecimal_digit);
-        if (goes_on_with_a_dot_and_a_digit(behind_the_group)) {
-            if (room.size() < bytes_of_an_ipv4_address ||
-                !takes_the_ipv4_address(text, room.first(bytes_of_an_ipv4_address))) [[unlikely]]
-                return false;
-            room = room.subspan(bytes_of_an_ipv4_address);
-            break;
-        }
-        std::uint16_t group = 0;
-        if (room.empty() || digits.size() > greatest_count_of_digits ||
-            number_of_the_digits(digits, group, base_sixteen) != std::errc{}) [[unlikely]]
-            return false;
-        room.front() = static_cast<std::byte>(group >> bits_of_an_octet);
-        room.subspan(1).front() = static_cast<std::byte>(group);
-        room = room.subspan(sizeof group);
-        text = behind_the_group;
-        if (text.takes("::")) {
-            if (place_of_the_zeros) [[unlikely]]
-                return false;
-            place_of_the_zeros = octets.size() - room.size();
-            continue;
-        }
-        characters_to_read behind_the_colon = text;
-        if (!behind_the_colon.takes(':') || !is_at_a_group(behind_the_colon))
-            break;
-        text = behind_the_colon;
-    }
-    if (!place_of_the_zeros)
-        return room.empty();
-    const std::span<std::byte> behind = std::span<std::byte>{octets}.subspan(*place_of_the_zeros);
-    std::ranges::rotate(behind, std::ranges::prev(behind.end(), std::ranges::ssize(room)));
-    return !room.empty();
-}
-
-constexpr std::optional<ip_address> take_the_ip_address(characters_to_read &text) noexcept
+constexpr std::string_view characters_of_the_ip_address_at_the_start_of(characters_to_read text) noexcept
 {
     characters_to_read behind_the_digits = text;
     behind_the_digits.take_while(is_a_hexadecimal_digit);
-    if (behind_the_digits.is_at(':')) {
-        std::array<std::byte, bytes_of_an_ipv6_address> octets{};
-        if (!takes_the_ipv6_address(text, octets) || is_at_a_word(text)) [[unlikely]]
-            return std::nullopt;
-        return ip_address{octets};
-    }
-    std::array<std::byte, bytes_of_an_ipv4_address> octets{};
-    if (!takes_the_ipv4_address(text, octets) || is_at_a_word(text)) [[unlikely]]
-        return std::nullopt;
-    return ip_address{octets};
+    std::string_view characters =
+        behind_the_digits.is_at(':')
+            ? text.take_while(is_a_character_of_an_ip_address)
+            : text.take_while([](char c) { return is_a_decimal_digit(c) || c == '.'; });
+    while (characters.ends_with('.'))
+        characters.remove_suffix(1);
+    if (characters.ends_with(':') && !characters.ends_with("::"))
+        characters.remove_suffix(1);
+    return characters;
 }
 
-constexpr std::optional<ip_network> take_the_ip_network(characters_to_read &text) noexcept
+inline std::optional<ip_address> take_the_ip_address(characters_to_read &text) noexcept
+{
+    const std::string_view characters = text.take(characters_of_the_ip_address_at_the_start_of(text).size());
+    return is_at_a_word(text) ? std::nullopt : ip_address_of(characters);
+}
+
+inline std::optional<ip_network> take_the_ip_network(characters_to_read &text) noexcept
 {
     const std::optional<ip_address> address = take_the_ip_address(text);
     if (!address) [[unlikely]]
@@ -439,7 +388,7 @@ template <class S> constexpr void append(S &sink, const ip_network &value)
 /// caller gives the text behind the bracket. In `2001:db8::1:443` nothing says that 443 is a port, so it is
 /// the last group of the address (RFC 5952, section 6). After an error, `ec` is `errc::invalid_argument` and
 /// `value` is `ip_address{}`.
-constexpr const decode_result from_chars(std::string_view text, ip_address &value) noexcept
+inline const decode_result from_chars(std::string_view text, ip_address &value) noexcept
 {
     detail::characters_to_read rest{text};
     const std::optional<ip_address> found = detail::take_the_ip_address(rest);
@@ -454,7 +403,7 @@ constexpr const decode_result from_chars(std::string_view text, ip_address &valu
 /// address hold here too, and a prefix that is longer than the address or an address with a bit behind the
 /// prefix, such as `192.0.2.7/24`, is an error. After an error, `ec` is `errc::invalid_argument` and `value`
 /// is `ip_network{}`.
-constexpr const decode_result from_chars(std::string_view text, ip_network &value) noexcept
+inline const decode_result from_chars(std::string_view text, ip_network &value) noexcept
 {
     detail::characters_to_read rest{text};
     const std::optional<ip_network> found = detail::take_the_ip_network(rest);
