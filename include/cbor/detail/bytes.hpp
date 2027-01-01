@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <ranges>
 #include <span>
 
@@ -52,6 +54,13 @@ template <range_of_bytes R>
 constexpr std::span<const std::ranges::range_value_t<R>> bytes_of(const R &encoded) noexcept
 {
     return std::span<const std::ranges::range_value_t<R>>{encoded};
+}
+
+inline bool the_two_overlap(std::span<const char> a, std::span<const char> b) noexcept
+{
+    const std::less<const char *> stands_before;
+    return !a.empty() && stands_before(std::to_address(a.begin()), std::to_address(b.end())) &&
+           stands_before(std::to_address(b.begin()), std::to_address(a.end()));
 }
 
 } // namespace cbor::detail

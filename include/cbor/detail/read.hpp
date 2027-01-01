@@ -1,5 +1,6 @@
 // The read of integers, simple values, tuples, sets, maps and tagged items (RFC 8949, sections 3.1, 3.3
-// and 3.4). https://www.rfc-editor.org/rfc/rfc8949#section-3.1
+// and 3.4). A read fills a value from a source of items: the bytes of a message, or a text in the diagnostic
+// notation (cursor_of_a_text.hpp). https://www.rfc-editor.org/rfc/rfc8949#section-3.1
 #ifndef CBOR_DETAIL_READ_HPP
 #define CBOR_DETAIL_READ_HPP
 
@@ -22,11 +23,11 @@
 namespace cbor::detail
 {
 
-template <byte B, unsigned_integer T>
-CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, unsigned_integer T>
+CBOR_ALWAYS_INLINE constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found) || !std::in_range<T>(found.argument)) [[unlikely]]
         return {};
     value = static_cast<T>(found.argument);
@@ -44,61 +45,66 @@ constexpr bool the_head_gives_the_signed_integer(const head &found, T &value) no
     return true;
 }
 
-template <byte B, signed_integer T>
-CBOR_ALWAYS_INLINE constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, signed_integer T>
+CBOR_ALWAYS_INLINE constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !the_head_gives_the_signed_integer(found, value)) [[unlikely]]
         return {};
     return next;
 }
 
-template <byte B, enumeration T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, enumeration T>
+constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     if constexpr (enumeration_that_names_a_tag<T>)
         at = read_the_tag(std::move(at), tag_of_the_enumeration<T>());
     std::underlying_type_t<T> number{};
-    cursor<B> next = read(std::move(at), number);
+    S next = read(std::move(at), number);
     if (!next) [[unlikely]]
         return {};
     value = T{number};
     return next;
 }
 
-template <byte B, boolean T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, boolean T>
+constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     value = found.information == rfc8949::information_of_true;
     return next;
 }
 
-template <byte B, null T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, null T>
+constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     value = nullptr;
     return next;
 }
 
-template <byte B, undefined T> constexpr cursor<B> read(cursor<B> at, T &) noexcept
+template <source_of_items S, undefined T>
+constexpr S read(S at, T &) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     return next;
 }
 
-template <byte B, simple T> constexpr cursor<B> read(cursor<B> at, T &value) noexcept
+template <source_of_items S, simple T>
+constexpr S read(S at, T &value) noexcept(noexcept(read_head(at, std::declval<head &>())))
 {
     head found{};
-    cursor<B> next = read_head(std::move(at), found);
+    S next = read_head(std::move(at), found);
     if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     fills_a_simple_value::with(value, saturating_cast<std::uint8_t>(found.argument));
@@ -144,9 +150,9 @@ template <byte B, span_that_is_written T> constexpr cursor<B> read(cursor<B>, T 
     return {};
 }
 
-template <byte B, optional_item T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, optional_item T> constexpr S read(S at, T &value)
 {
-    if (at.starts_with(initial_byte_of_null)) {
+    if (is_at_null(at)) {
         value.reset();
         std::nullptr_t null{};
         return read(std::move(at), null);
@@ -154,42 +160,28 @@ template <byte B, optional_item T> constexpr cursor<B> read(cursor<B> at, T &val
     return read(std::move(at), value_to_fill(value));
 }
 
-template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, tuple_of_items T> constexpr S read(S at, T &value)
 {
-    head found{};
-    cursor<B> next = read_head(std::move(at), found);
-    if (!next || !takes<T>(found)) [[unlikely]]
-        return {};
-    [&]<std::size_t... I>(std::index_sequence<I...>) {
-        std::ignore = ((next = read(std::move(next), std::get<I>(value)), bool{next}) && ...);
-    }(std::make_index_sequence<std::tuple_size_v<T>>{});
-    return next;
-}
-
-template <byte B> constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, head &found)
-{
-    cursor<B> next = read_head(std::move(at), found);
-    if (next && found.major == major_type::tag) {
-        if (found.argument != tag_of_a_set) [[unlikely]]
-            return {};
-        next = read_head(std::move(next), found);
-    }
-    if (!next || found.major != major_type::array) [[unlikely]]
-        return {};
-    return next;
-}
-
-template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
-{
-    head found{};
-    cursor<B> next = read_the_head_of_the_array_of_a_set(std::move(at), found);
+    S next = read_the_head_of_an_array_of(std::move(at), std::tuple_size_v<T>);
     if (!next) [[unlikely]]
         return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<typename T::key_type>(),
-                                              next.remaining())) [[unlikely]]
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        std::ignore =
+            ((next = read(behind_the_separator_before(I, std::move(next)), std::get<I>(value)), bool{next}) &&
+             ...);
+    }(std::make_index_sequence<std::tuple_size_v<T>>{});
+    return behind_the_end_of_an_array_of(std::tuple_size_v<T>, std::move(next));
+}
+
+template <source_of_items S, set T> constexpr S read(S at, T &value)
+{
+    typename S::count_of_items count;
+    S next = read_the_head_of_the_array_of_a_set(std::move(at),
+                                                 least_size_on_the_wire<typename T::key_type>(), count);
+    if (!next) [[unlikely]]
         return {};
     value.clear();
-    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+    while (goes_to_another_item(next, count)) {
         auto key = value_with_the_allocator_of<typename T::key_type>(value);
         next = read(std::move(next), key);
         if (!next) [[unlikely]]
@@ -200,21 +192,19 @@ template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
     return next;
 }
 
-template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, map T> constexpr S read(S at, T &value)
 {
-    head found{};
-    cursor<B> next = read_head(std::move(at), found);
-    if (!next || !takes<T>(found)) [[unlikely]]
-        return {};
-    if (the_count_is_more_than_the_bytes_hold(found.argument,
-                                              least_size_on_the_wire<typename T::key_type>() +
-                                                  least_size_on_the_wire<typename T::mapped_type>(),
-                                              next.remaining())) [[unlikely]]
+    typename S::count_of_items count;
+    S next = read_the_head_of_a_container(std::move(at), major_type::map,
+                                          least_size_on_the_wire<typename T::key_type>() +
+                                              least_size_on_the_wire<typename T::mapped_type>(),
+                                          count);
+    if (!next) [[unlikely]]
         return {};
     value.clear();
-    for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
+    while (goes_to_another_item(next, count)) {
         auto key = value_with_the_allocator_of<typename T::key_type>(value);
-        next = read(std::move(next), key);
+        next = behind_the_separator_of_a_key(read(std::move(next), key));
         if (!next) [[unlikely]]
             return {};
         const auto [place, inserted] = value.try_emplace(std::move(key));
@@ -234,13 +224,13 @@ constexpr cursor<B> read(cursor<B> at, basic_tagged_item<T, Tag> &value)
     return read(read_the_tag(std::move(at), Tag), value.content);
 }
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report);
+template <structure T, source_of_items S, class Report>
+constexpr S read_structure(S at, T &value, typename S::whole encoded, Report &report);
 
-template <byte B, structure T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, structure T> constexpr S read(S at, T &value)
 {
     no_report report;
-    return read_structure(std::move(at), value, std::span<const B>{}, report);
+    return read_structure(std::move(at), value, typename S::whole{}, report);
 }
 
 template <byte B, class... Ts, class Report>

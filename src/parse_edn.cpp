@@ -150,6 +150,8 @@ inline constexpr std::size_t size_of_a_block = 16;
 inline constexpr std::size_t size_of_a_long_block = 64;
 inline constexpr std::uint64_t high_bit_of_each_octet = 0x8080808080808080;
 inline constexpr std::size_t room_behind_a_usual_item = 32;
+inline constexpr std::size_t growth_for_a_part_of_an_item = 32;
+inline constexpr std::size_t room_for_a_usual_string_with_escapes = 512;
 inline constexpr std::size_t growth_for_one_item = 256;
 inline constexpr std::size_t growth_for_a_whole_text = 4096;
 
@@ -191,13 +193,6 @@ template <class Predicate>
     return (bits_before(first) + (first == 0 ? bits_before(second) : 0)) / rfc8949::bits_of_a_byte;
 }
 
-constexpr std::string_view behind_the_first(std::size_t count, std::string_view text) noexcept
-{
-    std::string_view rest = text;
-    rest.remove_prefix(count);
-    return rest;
-}
-
 struct plain_characters {
     std::size_t count;
     std::uint64_t high_bits;
@@ -233,32 +228,6 @@ struct plain_characters {
             rest.remove_prefix(size_of_a_long_block);
         }
     }
-}
-
-constexpr bool is_a_character_of_the_blank_space(std::uint8_t octet) noexcept
-{
-    return any_holds(octet == to_uint8(' '), octet == to_uint8('\n'), octet == to_uint8('\r'),
-                     octet == to_uint8('\t'));
-}
-
-[[gnu::always_inline]] constexpr std::string_view
-behind_the_run_of_blank_characters_of(std::string_view text) noexcept
-{
-    std::string_view rest = text;
-    while (!rest.empty() && is_a_character_of_the_blank_space(to_uint8(rest.front())))
-        rest.remove_prefix(1);
-    return rest;
-}
-
-[[gnu::always_inline]] constexpr std::string_view
-behind_the_blank_characters_of(std::string_view text) noexcept
-{
-    if (text.empty() || to_uint8(text.front()) > to_uint8(' '))
-        return text;
-    const std::string_view rest = behind_the_first(1, text);
-    if (text.front() == ' ' && (rest.empty() || to_uint8(rest.front()) > to_uint8(' ')))
-        return rest;
-    return behind_the_run_of_blank_characters_of(text);
 }
 
 inline constexpr std::size_t octets_before_a_tail = rfc3629::most_octets_of_a_character - 1;
@@ -385,7 +354,9 @@ template <byte_of_a_message B> class message_with_room
     {
         const std::size_t least = used + added;
         const bool is_reserved = least <= whole.capacity();
-        const std::size_t first_growth = is_reserved ? growth_for_a_whole_text : least_growth;
+        const bool is_for_a_part = least_growth == growth_for_a_part_of_an_item;
+        const std::size_t first_growth =
+            is_reserved && !is_for_a_part ? growth_for_a_whole_text : least_growth;
         const std::size_t most = least + std::min(greatest_growth, std::max(least, first_growth));
         whole.resize(is_reserved ? std::min(most, whole.capacity()) : most);
     }
@@ -433,6 +404,109 @@ inline constexpr auto meanings_of_the_short_escapes = [] {
         element_at(meanings, to_uint8(letter)) = character;
     return meanings;
 }();
+
+enum class end_of_a_text : bool { needs_a_character, ends_an_item };
+
+[[gnu::always_inline]] inline bool can_stand_behind_a_number_or_a_word(std::string_view text,
+                                                                       end_of_a_text end) noexcept
+{
+    if (text.empty()) [[unlikely]]
+        return end == end_of_a_text::ends_an_item;
+    const char c = text.front();
+    return c == ',' || c == '}' || c == ']' || is_a_character_of_the_blank_space(to_uint8(c));
+}
+
+[[gnu::always_inline]] inline std::string_view behind_the_word(std::string_view word,
+                                                               std::uint8_t information,
+                                                               std::string_view text, end_of_a_text end,
+                                                               head &found) noexcept
+{
+    if (!text.starts_with(word)) [[unlikely]]
+        return {};
+    const std::string_view behind = behind_the_first(word.size(), text);
+    if (!can_stand_behind_a_number_or_a_word(behind, end)) [[unlikely]]
+        return {};
+    found = {major_type::simple_or_float, information, information};
+    return behind;
+}
+
+[[gnu::always_inline]] inline std::string_view behind_a_word(std::string_view text, end_of_a_text end,
+                                                             head &found) noexcept
+{
+    switch (text.front()) {
+    case 't':
+        return behind_the_word("true", rfc8949::information_of_true, text, end, found);
+    case 'f':
+        return behind_the_word("false", rfc8949::information_of_false, text, end, found);
+    case 'n':
+        return behind_the_word("null", rfc8949::information_of_null, text, end, found);
+    default:
+        return {};
+    }
+}
+
+CBOR_NOINLINE std::optional<double> number_in(std::string_view digits) noexcept
+{
+    double number = 0;
+    return number_of_the_digits(digits, number) == std::errc{} ? std::optional{number} : std::nullopt;
+}
+
+template <class TakesAnInteger, class TakesADouble>
+[[gnu::always_inline]] inline std::string_view behind_a_number(std::string_view text, end_of_a_text end,
+                                                               TakesAnInteger takes_an_integer,
+                                                               TakesADouble takes_a_double) noexcept
+{
+    const bool is_negative = text.front() == '-';
+    const std::string_view digits = behind_the_first(is_negative ? 1 : 0, text);
+    const run_of_digits whole_part = digits_at_the_start_of(digits, 0);
+    if (whole_part.count == 0 || (whole_part.count > 1 && digits.front() == '0')) [[unlikely]]
+        return {};
+    std::string_view behind = behind_the_first(whole_part.count, digits);
+    if (can_stand_behind_a_number_or_a_word(behind, end)) {
+        if (whole_part.count > digits_that_always_fit) [[unlikely]]
+            return {};
+        const bool is_below_zero = is_negative && whole_part.number != 0;
+        takes_an_integer(is_below_zero ? major_type::negative_integer : major_type::unsigned_integer,
+                         whole_part.number - (is_below_zero ? 1 : 0));
+        return behind;
+    }
+    std::uint64_t significand = whole_part.number;
+    std::size_t count_of_digits = whole_part.count;
+    std::int64_t exponent = 0;
+    if (behind.starts_with('.')) {
+        behind.remove_prefix(1);
+        const run_of_digits fraction = digits_at_the_start_of(behind, significand);
+        if (fraction.count == 0) [[unlikely]]
+            return {};
+        behind.remove_prefix(fraction.count);
+        significand = fraction.number;
+        count_of_digits += fraction.count;
+        exponent = -static_cast<std::int64_t>(fraction.count);
+    }
+    if (!behind.empty() && (behind.front() == 'e' || behind.front() == 'E')) {
+        behind.remove_prefix(1);
+        const bool is_below_one = behind.starts_with('-');
+        if (is_below_one || behind.starts_with('+'))
+            behind.remove_prefix(1);
+        const run_of_digits written = digits_at_the_start_of(behind, 0);
+        if (written.count == 0 || written.count > digits_of_a_usual_exponent) [[unlikely]]
+            return {};
+        behind.remove_prefix(written.count);
+        const auto power = static_cast<std::int64_t>(written.number);
+        exponent += is_below_one ? -power : power;
+    }
+    if (!can_stand_behind_a_number_or_a_word(behind, end)) [[unlikely]]
+        return {};
+    std::optional<double> number;
+    if (count_of_digits <= digits_that_always_fit) [[likely]]
+        number = nearest_double_of(significand, exponent);
+    if (!number) [[unlikely]]
+        number = number_in(std::string_view{digits.begin(), behind.begin()});
+    if (!number) [[unlikely]]
+        return {};
+    takes_a_double(is_negative ? -*number : *number);
+    return behind;
+}
 
 template <byte_of_a_message B> struct place_of_the_reader {
     std::string_view rest;
@@ -727,6 +801,7 @@ template <byte_of_a_message B> class reader_of_the_usual_items
         return {behind_the_quote, room_of_the_content.subspan(content.count), true};
     }
 
+  public:
     CBOR_NOINLINE [[gnu::flatten]] static place_behind_an_item
     behind_a_string_with_escapes(std::string_view whole_text, std::string_view text, std::span<B> to) noexcept
     {
@@ -800,98 +875,28 @@ template <byte_of_a_message B> class reader_of_the_usual_items
         }
     }
 
-    [[gnu::always_inline]] static bool can_stand_behind_a_number_or_a_word(std::string_view text) noexcept
-    {
-        if (text.empty()) [[unlikely]]
-            return false;
-        const char c = text.front();
-        return c == ',' || c == '}' || c == ']' || is_a_character_of_the_blank_space(to_uint8(c));
-    }
-
+  private:
     [[gnu::always_inline]] bool takes_a_word() noexcept
     {
-        switch (rest.front()) {
-        case 't':
-            return takes_the_word("true", rfc8949::information_of_true);
-        case 'f':
-            return takes_the_word("false", rfc8949::information_of_false);
-        case 'n':
-            return takes_the_word("null", rfc8949::information_of_null);
-        default:
-            return false;
-        }
-    }
-    [[gnu::always_inline]] bool takes_the_word(std::string_view word, unsigned information) noexcept
-    {
-        if (!rest.starts_with(word)) [[unlikely]]
-            return false;
-        const std::string_view behind = behind_the_first(word.size(), rest);
-        if (!can_stand_behind_a_number_or_a_word(behind)) [[unlikely]]
+        head found{};
+        const std::string_view behind = behind_a_word(rest, end_of_a_text::needs_a_character, found);
+        if (behind.data() == nullptr) [[unlikely]]
             return false;
         rest = behind;
-        room.front() = cast_to<B>(initial_byte_as_a_byte(major_type::simple_or_float, information));
+        room.front() = cast_to<B>(initial_byte_as_a_byte(found.major, found.argument));
         room = room.subspan(rfc8949::size_of_initial_byte);
         return true;
     }
 
-    CBOR_NOINLINE static std::optional<double> number_in(std::string_view digits) noexcept
-    {
-        double number = 0;
-        return number_of_the_digits(digits, number) == std::errc{} ? std::optional{number} : std::nullopt;
-    }
-
     [[gnu::always_inline]] bool takes_a_number() noexcept
     {
-        const bool is_negative = rest.front() == '-';
-        const std::string_view digits = behind_the_first(is_negative ? 1 : 0, rest);
-        const run_of_digits whole_part = digits_at_the_start_of(digits, 0);
-        if (whole_part.count == 0 || (whole_part.count > 1 && digits.front() == '0')) [[unlikely]]
+        const std::string_view behind = behind_a_number(
+            rest, end_of_a_text::needs_a_character,
+            [this](major_type major, std::uint64_t argument)
+                __attribute__((always_inline)) { room = puts_the_head(major, argument, room); },
+            [this](double number) __attribute__((always_inline)) { room = puts_the_number(number, room); });
+        if (behind.data() == nullptr) [[unlikely]]
             return false;
-        std::string_view behind = behind_the_first(whole_part.count, digits);
-        if (can_stand_behind_a_number_or_a_word(behind)) {
-            if (whole_part.count > digits_that_always_fit) [[unlikely]]
-                return false;
-            const bool is_below_zero = is_negative && whole_part.number != 0;
-            room = puts_the_head(is_below_zero ? major_type::negative_integer : major_type::unsigned_integer,
-                                 whole_part.number - (is_below_zero ? 1 : 0), room);
-            rest = behind;
-            return true;
-        }
-        std::uint64_t significand = whole_part.number;
-        std::size_t count_of_digits = whole_part.count;
-        std::int64_t exponent = 0;
-        if (behind.starts_with('.')) {
-            behind.remove_prefix(1);
-            const run_of_digits fraction = digits_at_the_start_of(behind, significand);
-            if (fraction.count == 0) [[unlikely]]
-                return false;
-            behind.remove_prefix(fraction.count);
-            significand = fraction.number;
-            count_of_digits += fraction.count;
-            exponent = -static_cast<std::int64_t>(fraction.count);
-        }
-        if (!behind.empty() && (behind.front() == 'e' || behind.front() == 'E')) {
-            behind.remove_prefix(1);
-            const bool is_below_one = behind.starts_with('-');
-            if (is_below_one || behind.starts_with('+'))
-                behind.remove_prefix(1);
-            const run_of_digits written = digits_at_the_start_of(behind, 0);
-            if (written.count == 0 || written.count > digits_of_a_usual_exponent) [[unlikely]]
-                return false;
-            behind.remove_prefix(written.count);
-            const auto power = static_cast<std::int64_t>(written.number);
-            exponent += is_below_one ? -power : power;
-        }
-        if (!can_stand_behind_a_number_or_a_word(behind)) [[unlikely]]
-            return false;
-        std::optional<double> number;
-        if (count_of_digits <= digits_that_always_fit) [[likely]]
-            number = nearest_double_of(significand, exponent);
-        if (!number) [[unlikely]]
-            number = number_in(std::string_view{digits.begin(), behind.begin()});
-        if (!number) [[unlikely]]
-            return false;
-        room = puts_the_number(is_negative ? -*number : *number, room);
         rest = behind;
         return true;
     }
@@ -957,13 +962,18 @@ template <byte_of_a_message B> class reader_of_the_notation
                                                                                         : errc::not_valid_edn;
     }
 
+    bool reads_the_item_that_starts_here()
+    {
+        ends_behind_an_item = true;
+        return !text.is_at_the_end() && reads_the_items();
+    }
+
     std::optional<place_of_an_item> reads_the_first_item()
     {
-        if (!takes_the_blank_space() || text.is_at_the_end()) [[unlikely]]
+        if (!takes_the_blank_space()) [[unlikely]]
             return std::nullopt;
         const std::size_t start = offset();
-        ends_behind_an_item = true;
-        if (!reads_the_items()) [[unlikely]]
+        if (!reads_the_item_that_starts_here()) [[unlikely]]
             return std::nullopt;
         const std::optional<std::size_t> size_of_the_separator =
             size_of_the_separator_at_the_start_of(text.remaining());
@@ -1799,6 +1809,85 @@ std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<B>
     if (place) [[likely]]
         guard.size = reader.size_of_the_message();
     return place;
+}
+
+std::string_view behind_the_comments_of(std::string_view text) noexcept
+{
+    characters_of_the_notation characters{text};
+    return characters.takes_the_blank_space(blank_of_the_notation) ? characters.remaining()
+                                                                   : std::string_view{};
+}
+
+std::string_view behind_a_usual_scalar(std::string_view text, head &found) noexcept
+{
+    if (text.empty()) [[unlikely]]
+        return {};
+    if (text.front() > '9')
+        return behind_a_word(text, end_of_a_text::ends_an_item, found);
+    return behind_a_number(
+        text, end_of_a_text::ends_an_item,
+        [&found](major_type major, std::uint64_t argument) __attribute__((always_inline)) {
+            found.major = major;
+            found.argument = argument;
+        },
+        [&found](double number) __attribute__((always_inline)) {
+            found = {major_type::simple_or_float, rfc8949::information_of_double_precision,
+                     std::bit_cast<std::uint64_t>(number)};
+        });
+}
+
+string_at_the_start string_at_the_start_of(std::string_view text) noexcept
+{
+    if (!text.starts_with('"')) [[unlikely]]
+        return {};
+    const std::string_view content_and_rest = behind_the_first(1, text);
+    plain_characters content{0, 0};
+    if (content_and_rest.size() > size_of_a_block) [[likely]]
+        content.count =
+            count_of_plain_characters_in(std::span<const char>{content_and_rest}.first<size_of_a_block>());
+    if (!behind_the_first(content.count, content_and_rest).starts_with('"')) {
+        const plain_characters more =
+            plain_characters_at_the_start_of(behind_the_first(content.count, content_and_rest), '"');
+        content = {content.count + more.count, more.high_bits};
+    }
+    const std::string_view behind = behind_the_first(content.count, content_and_rest);
+    if (!behind.starts_with('"')) [[unlikely]]
+        return {};
+    const std::string_view rest = behind_the_first(1, behind);
+    if (rest.starts_with('_') ||
+        (content.can_hold_characters_of_several_octets() &&
+         !ends_in_utf8(std::span<const char>{text}.first(content.count + 2), content.count + 1))) [[unlikely]]
+        return {};
+    return {content.count, true};
+}
+
+std::string_view append_the_item_at_the_start_of(std::vector<std::byte> &message, std::string_view text)
+{
+    size_that_comes_back_after_a_throw<std::vector<std::byte>> guard{message};
+    if (text.starts_with('"')) {
+        const std::size_t size_before = message.size();
+        message.resize(size_before + room_for_a_usual_string_with_escapes);
+        const auto [rest, room, is_read] = reader_of_the_usual_items<std::byte>::behind_a_string_with_escapes(
+            text, text, std::span{message}.subspan(size_before));
+        message.resize(is_read ? message.size() - room.size() : size_before);
+        if (is_read) [[likely]] {
+            guard.size = message.size();
+            return rest;
+        }
+    }
+    open_containers_of_the_text containers;
+    reader_of_the_notation reader{message, text, separator_of_the_items::is_complete, containers,
+                                  growth_for_a_part_of_an_item};
+    if (!reader.reads_the_item_that_starts_here()) [[unlikely]]
+        return {};
+    guard.size = reader.size_of_the_message();
+    return behind_the_first(reader.offset(), text);
+}
+
+std::optional<std::size_t> offset_behind_the_separator(std::string_view text, std::string_view rest) noexcept
+{
+    const std::optional<std::size_t> size = size_of_the_separator_at_the_start_of(rest);
+    return size ? std::optional{text.size() - rest.size() + *size} : std::nullopt;
 }
 
 template std::optional<place_of_an_item> append_the_first_item_of_the_text(std::vector<std::byte> &,

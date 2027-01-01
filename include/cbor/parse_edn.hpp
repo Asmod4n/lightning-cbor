@@ -47,16 +47,14 @@ extern template decode_result replace_by_the_first_item_of(std::vector<char> &, 
 
 inline constexpr std::size_t size_of_a_usual_item = 1024;
 
-template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::string_view text, T &value)
+template <stands_for_a_data_item T>
+CBOR_COLD decode_result read_the_first_item_over_its_message(std::string_view text, T &value)
 {
-    if constexpr (!has_a_usual_item<T>) {
-        std::vector<std::byte> message;
-        message.reserve(size_of_a_usual_item);
-        if (const std::optional<place_of_an_item> place = append_the_first_item_of_the_text(message, text))
-            [[likely]] {
-            const errc error = structs::decode(message, value).ec;
-            return {error == errc{} ? place->start_of_the_next : place->start, error};
-        }
+    std::vector<std::byte> message;
+    message.reserve(size_of_a_usual_item);
+    if (const std::optional<place_of_an_item> place = append_the_first_item_of_the_text(message, text)) {
+        const errc error = structs::decode(message, value).ec;
+        return {error == errc{} ? place->start_of_the_next : place->start, error};
     }
     const auto [found, start_of_the_next] = first_item_of(text);
     if (found.result.ec != errc{}) [[unlikely]] {
@@ -67,6 +65,18 @@ template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::st
     if (read.ec != errc{}) [[unlikely]]
         return read;
     return {start_of_the_next, errc{}};
+}
+
+std::optional<std::size_t> offset_behind_the_separator(std::string_view text, std::string_view rest) noexcept;
+
+template <stands_for_a_data_item T> decode_result read_the_first_item_of(std::string_view text, T &value)
+{
+    const std::string_view rest = read_the_item_that_starts(text, behind_the_blank_space_of(text), value);
+    if (rest.data() != nullptr) [[likely]] {
+        if (const std::optional<std::size_t> offset = offset_behind_the_separator(text, rest)) [[likely]]
+            return {*offset, errc{}};
+    }
+    return read_the_first_item_over_its_message(text, value);
 }
 
 } // namespace detail::edn
@@ -84,8 +94,13 @@ namespace structs
 /// one comma. It is the size of `text` where no other item follows, and a fault that stands there is an error
 /// of the next call. After an error, `value` holds `T{}`, and the error is one of `cbor::parse_edn` with its
 /// place in `text`, or one of `cbor::structs::decode` with the place of the item. A `text` with no item is
-/// `errc::unexpected_end`. It takes memory of the heap for the item as CBOR, and throws `std::bad_alloc`
-/// where there is no more; `value` then holds a part of the item, and the program catches the exception, or
+/// `errc::unexpected_end`.
+///
+/// Numbers, strings, arrays, maps and structs go from `text` into `value` with no message between them. A
+/// string with an escape, a list in a `std::pmr` container, and a part
+/// that JSON does not have, such as a time or an address, is first a CBOR data item in memory of the heap.
+/// Where `text` has a fault, or can lie in `value`, that is the whole item. It throws `std::bad_alloc` where
+/// there is no more memory; `value` then holds a part of the item, and the program catches the exception, or
 /// the process ends.
 template <detail::edn::text_of_the_notation R, detail::stands_for_a_data_item T>
     requires(!detail::holds_a_view<T>)

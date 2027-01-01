@@ -130,6 +130,44 @@ constexpr void fill_the_elements_in_the_order(std::span<const B> content, std::s
     }
 }
 
+template <source_of_items S, class T>
+    requires array_of_items<T> || typed_array_that_is_read<T>
+constexpr S read_the_elements_of_an_array(S next, T &value, typename S::count_of_items count)
+{
+    const auto reads = [&next, &value](auto &element) {
+        give_the_allocator_to_the_element(value, element);
+        next = read(std::move(next), element);
+        return bool{next};
+    };
+    if constexpr (is_a_deque_or_a_list<T>) {
+        value.clear();
+        while (goes_to_another_item(next, count))
+            if (!reads(value.emplace_back())) [[unlikely]]
+                return {};
+    } else if constexpr (is_a_std_array<T> || knows_the_count_of_items<S>) {
+        if constexpr (is_a_vector<T>)
+            value.resize(static_cast<std::size_t>(count.left));
+        std::size_t index = 0;
+        for (auto &element : value) {
+            next = behind_the_separator_before(index++, std::move(next));
+            if (!reads(element)) [[unlikely]]
+                return {};
+        }
+        next = behind_the_end_of_an_array_of(index, std::move(next));
+    } else {
+        std::size_t count_of_read_elements = 0;
+        while (goes_to_another_item(next, count)) {
+            if (count_of_read_elements == value.size())
+                value.emplace_back();
+            if (!reads(element_at(value, count_of_read_elements))) [[unlikely]]
+                return {};
+            ++count_of_read_elements;
+        }
+        value.resize(count_of_read_elements);
+    }
+    return next;
+}
+
 template <byte B, class T>
     requires array_of_items<T> || typed_array_that_is_read<T>
 constexpr cursor<B> read(cursor<B> at, T &value)
@@ -147,26 +185,7 @@ constexpr cursor<B> read(cursor<B> at, T &value)
                                                          next.remaining())) [[unlikely]] {
             return {};
         }
-        if constexpr (is_a_deque_or_a_list<T>) {
-            value.clear();
-            for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
-                auto &element = value.emplace_back();
-                give_the_allocator_to_the_element(value, element);
-                next = read(std::move(next), element);
-                if (!next) [[unlikely]]
-                    return {};
-            }
-        } else {
-            if constexpr (is_a_vector<T>)
-                value.resize(static_cast<std::size_t>(found.argument));
-            for (auto &element : value) {
-                give_the_allocator_to_the_element(value, element);
-                next = read(std::move(next), element);
-                if (!next) [[unlikely]]
-                    return {};
-            }
-        }
-        return next;
+        return read_the_elements_of_an_array(std::move(next), value, {found.argument});
     }
     if constexpr (array_of_items<T>) {
         return {};

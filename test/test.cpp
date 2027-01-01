@@ -1299,8 +1299,47 @@ void each_item_of_a_text_is_parsed()
     }
 }
 
+// A text goes into a value with no message between them, and the message says what the value has to be.
+void a_text_gives_the_value_of_its_message()
+{
+    using null_or_integer = std::optional<std::variant<std::nullptr_t, int>>;
+    std::vector<null_or_integer> nulls;
+    check(cbor::structs::parse_edn("[simple(22), null, 3]", nulls).ec == errc{} &&
+              nulls == std::vector<null_or_integer>{std::nullopt, std::nullopt, 3},
+          "two forms of null");
+    std::tuple<> nothing;
+    check(cbor::structs::parse_edn("[,]", nothing).ec == errc::not_valid_edn, "a comma with no item");
+    offer skipped;
+    check(cbor::structs::parse_edn(R"({"none": [{"a": [1.5, "\n"]}, h'00'], "of": {}})", skipped).ec ==
+              cbor::structs::parse_edn("{}", skipped).ec,
+          "members that the struct does not have");
+}
+
+// The limit of a resource holds for the elements of a list, so a list takes its memory once.
+void a_list_takes_the_memory_of_a_resource_once()
+{
+    constexpr std::size_t count = 500;
+    std::array<std::byte, count * sizeof(std::int64_t) + alignof(std::int64_t)> room{};
+    std::pmr::monotonic_buffer_resource limit{room.data(), room.size(), std::pmr::null_memory_resource()};
+    std::pmr::vector<std::int64_t> values{&limit};
+    std::string text{"["};
+    for (std::size_t i = 0; i < count; ++i)
+        text += "7,";
+    text += ']';
+    check(cbor::structs::parse_edn(text, values).ec == errc{} && values.size() == count,
+          "a list with a limit");
+}
+
 // A program reads a text into the object that holds the text. The text ends when the value takes its place,
 // so everything about the text is known before.
+struct with_a_member_that_stays_out {
+    int id = 0;
+    std::string note;
+};
+} // namespace
+CBOR_DEFINE_TYPE_MEMBERS(with_a_member_that_stays_out, cbor::untagged, id);
+namespace
+{
 void a_text_that_lies_in_the_value_is_read()
 {
     constexpr std::string_view with_a_fault = R"(["a long text that stands on the heap", 07])";
@@ -1315,6 +1354,14 @@ void a_text_that_lies_in_the_value_is_read()
     check(a_success && values.size() == 2, "a success");
     std::string value{with_a_fault};
     check(cbor::edn::at_path(value, value, "$").offset == expected.offset && value.empty(), "a path");
+
+    // The library cannot see a member that the description leaves out, and a list ends its objects.
+    std::vector<with_a_member_that_stays_out> listed(2);
+    listed.back().note = R"([{"id": 1}] / a comment that puts the text on the heap / , 2)";
+    const std::size_t place_of_the_next = listed.back().note.size() - 1;
+    const auto in_a_note = cbor::structs::parse_edn(listed.back().note, listed);
+    check(in_a_note && in_a_note.offset == place_of_the_next && listed.size() == 1 && listed.front().id == 1,
+          "a member that stays out");
 
     cbor::owning<cbor::data_item<char>, std::vector<char>> item;
     check(bool{cbor::edn::parse("'[1, 2]'", item).ec == errc{}}, "a text in a message");
@@ -1537,6 +1584,8 @@ int main()
     a_text_of_each_type_is_read();
     a_text_becomes_a_value_of_each_type();
     each_item_of_a_text_is_parsed();
+    a_text_gives_the_value_of_its_message();
+    a_list_takes_the_memory_of_a_resource_once();
     a_text_that_lies_in_the_value_is_read();
     a_path_names_the_fault_of_a_text();
     a_text_in_blocks_is_the_same_message();

@@ -5,7 +5,7 @@
 #define CBOR_EDN_PATH_HPP
 
 #include "detail/allocator.hpp"
-#include "detail/characters_to_read.hpp"
+#include "detail/cursor_of_a_text.hpp"
 #include "detail/path_expression.hpp"
 #include "detail/path_walk.hpp"
 #include "edn.hpp"
@@ -42,57 +42,16 @@ item_at_a_path item_of_the_text_at(std::string_view text, std::string_view path,
 
 std::optional<std::string_view> plain_text_between_quotes(std::string_view item) noexcept;
 
-constexpr bool starts_with_a_number_of_json(std::string_view item) noexcept
-{
-    characters_to_read text{item};
-    text.takes('-');
-    const bool starts_with_zero = text.is_at('0');
-    const std::size_t count = text.take_while(is_a_decimal_digit).size();
-    return count == 1 || (count > 1 && !starts_with_zero);
-}
-
-template <class Number> bool reads_the_whole_number(std::string_view item, Number &value) noexcept
-{
-    const char *const end = std::to_address(item.end());
-    Number number{};
-    const auto [behind, error] = std::from_chars(std::to_address(item.begin()), end, number);
-    if (error != std::errc{} || behind != end)
-        return false;
-    value = number;
-    return true;
-}
-
-template <class T>
-concept has_a_usual_item = unsigned_integer<T> || signed_integer<T> || std::same_as<T, double> ||
-                           boolean<T> || std::same_as<T, std::string>;
-
-template <class T> bool reads_a_usual_item(std::string_view item, T &value)
-{
-    if constexpr (unsigned_integer<T> || signed_integer<T>) {
-        return starts_with_a_number_of_json(item) && reads_the_whole_number(item, value);
-    } else if constexpr (std::same_as<T, double>) {
-        return item.find_first_of(".eE") != std::string_view::npos && starts_with_a_number_of_json(item) &&
-               reads_the_whole_number(item, value);
-    } else if constexpr (boolean<T>) {
-        value = item == "true";
-        return value || item == "false";
-    } else if constexpr (std::same_as<T, std::string>) {
-        const std::optional<std::string_view> content = plain_text_between_quotes(item);
-        if (content)
-            value.assign(*content);
-        return content.has_value();
-    } else {
-        return false;
-    }
-}
-
 template <stands_for_a_data_item T>
 decode_result read_the_found_item(std::string_view text, std::string_view path, const item_at_a_path &found,
                                   T &value)
 {
     const bool is_the_last_of_the_path = found.segments_that_are_left.empty();
-    if (is_the_last_of_the_path && reads_a_usual_item(found.item, value))
-        return found.result;
+    if (is_the_last_of_the_path) {
+        const std::string_view rest = read_the_item_that_starts(text, found.item, value);
+        if (rest.data() != nullptr && rest.empty()) [[likely]]
+            return found.result;
+    }
     std::vector<std::byte> message;
     const decode_result parsed = append_the_items_of_the_text(message, found.item);
     if (parsed.ec != errc{}) [[unlikely]] {
@@ -163,10 +122,9 @@ namespace edn
 /// std::optional is then empty with no error, and the offset is 0. A fault in the notation gives the first
 /// error that `parse_edn` finds in `text`, and the other errors are those of `cbor::structs::at_path`.
 ///
-/// An integer, a `double` with a point or an exponent, a bool and a `std::string` with no escape and no
-/// control character go into `value` with no memory between them. Every other item, and a key that is no
-/// plain text, is first a CBOR data item in memory of the heap. It throws `std::bad_alloc` where there is no
-/// more memory: the program catches it, or the process ends.
+/// The item goes into `value` as `cbor::structs::parse_edn` reads it. A key on the path that is no plain text
+/// is first a CBOR data item in memory of the heap. It throws `std::bad_alloc` where there is no more memory:
+/// the program catches it, or the process ends.
 template <path_expression path, detail::stands_for_a_data_item T, detail::edn::text_of_the_notation R,
           detail::index_argument... Indices>
     requires detail::names_one_item_with<path, Indices...> && (!detail::holds_a_view<T>)

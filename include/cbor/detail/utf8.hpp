@@ -100,14 +100,10 @@ template <byte B> constexpr character_and_its_octets first_character_of(std::spa
     return {scalar_value, count};
 }
 
-template <byte B, character T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, character T> constexpr S read(S at, T &value)
 {
-    head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
-    if (!after_the_head || !takes<T>(found) || found.argument > most_octets_of_one<T>) [[unlikely]]
-        return {};
-    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
-    if (!content.rest()) [[unlikely]]
+    const auto content = read_the_content_of_a_string(std::move(at), major_type::text_string);
+    if (!content.rest() || content.front().size() > most_octets_of_one<T>) [[unlikely]]
         return {};
     const character_and_its_octets first = first_character_of(content.front());
     if (first.count_of_octets == 0 || first.count_of_octets != content.front().size()) [[unlikely]]
@@ -123,13 +119,9 @@ template <class R> constexpr bool is_valid_utf8(const R &content) noexcept
 }
 #endif
 
-template <byte B, string T> constexpr cursor<B> read(cursor<B> at, T &value)
+template <source_of_items S, string T> constexpr S read(S at, T &value)
 {
-    head found{};
-    cursor<B> after_the_head = read_head(std::move(at), found);
-    if (!after_the_head || !takes<T>(found)) [[unlikely]]
-        return {};
-    front_and_rest<B> content = split_at(std::move(after_the_head), found.argument);
+    const auto content = read_the_content_of_a_string(std::move(at), major_type_of<T>);
     if (!content.rest()) [[unlikely]]
         return {};
 #if defined(CBOR_CHECKS_UTF8)

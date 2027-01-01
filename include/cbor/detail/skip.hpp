@@ -70,6 +70,68 @@ constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<con
 }
 
 template <byte B, class Report>
+constexpr cursor<B> read_the_head_of_an_array_of_or_report(cursor<B> at, std::uint64_t count_of_elements,
+                                                           std::span<const B> encoded,
+                                                           Report &report) noexcept
+{
+    const std::size_t place_of_the_array = place_in(encoded, at);
+    head found{};
+    const cursor<B> next = read_head_or_report(std::move(at), found, encoded, report);
+    if (!next) [[unlikely]]
+        return {};
+    if (found.major != major_type::array || found.argument != count_of_elements) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_array);
+        return {};
+    }
+    return next;
+}
+
+template <byte B, class Report>
+constexpr cursor<B> read_the_head_of_a_map_or_report(cursor<B> at, typename cursor<B>::count_of_items &pairs,
+                                                     std::span<const B> encoded, Report &report) noexcept
+{
+    const std::size_t place_of_the_map = place_in(encoded, at);
+    head found{};
+    const cursor<B> next = read_head_or_report(std::move(at), found, encoded, report);
+    if (!next) [[unlikely]]
+        return {};
+    if (found.major != major_type::map) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_map);
+        return {};
+    }
+    pairs.left = found.argument;
+    return next;
+}
+
+template <byte B> class CBOR_VIEW key_of_a_member
+{
+    front_and_rest<B> name{};
+    bool has_a_name = false;
+
+  public:
+    constexpr key_of_a_member() noexcept = default;
+    constexpr key_of_a_member(front_and_rest<B> key, bool is_text) noexcept : name{key}, has_a_name{is_text}
+    {
+    }
+    constexpr std::span<const B> front() const noexcept { return name.front(); }
+    constexpr cursor<B> rest() const noexcept { return name.rest(); }
+    constexpr bool is_a_text() const noexcept { return has_a_name; }
+};
+
+template <byte B, class Report>
+CBOR_ALWAYS_INLINE constexpr key_of_a_member<B>
+read_the_key_of_a_member_or_report(cursor<B> at, std::span<const B> encoded, Report &report) noexcept
+{
+    head found{};
+    cursor<B> next = read_head_or_report(std::move(at), found, encoded, report);
+    if (!next) [[unlikely]]
+        return {};
+    if (found.major != major_type::text_string)
+        return {front_and_rest<B>{{}, next}, false};
+    return {split_at_or_report_the_end(std::move(next), found.argument, encoded, report), true};
+}
+
+template <byte B, class Report>
 CBOR_COLD CBOR_NOINLINE constexpr cursor<B>
 report_a_reserved_two_byte_encoding_of_a_simple_value(std::size_t place_of_the_head, Report &report) noexcept
 {

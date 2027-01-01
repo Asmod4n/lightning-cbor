@@ -71,11 +71,11 @@ constexpr std::size_t index_of_the_member(std::span<const B> key, std::index_seq
 template <class M> struct item_of_the_member : std::type_identity<M> {};
 template <class M> struct item_of_the_member<std::optional<M>> : std::type_identity<M> {};
 
-template <byte B, class M, class Report>
-constexpr cursor<B> read_or_report(cursor<B> at, M &place, std::span<const B> encoded, Report &report)
+template <source_of_items S, class M, class Report>
+constexpr S read_or_report(S at, M &place, typename S::whole encoded, Report &report)
 {
     const std::size_t offset = place_in(encoded, at);
-    cursor<B> next;
+    S next;
     if constexpr (is_an_optional<M> && !optional_item<M>)
         next = read(std::move(at), value_to_fill(place));
     else
@@ -97,9 +97,8 @@ constexpr cursor<B> read_or_report(cursor<B> at, M &place, std::span<const B> en
 
 template <class T> consteval tag_of_the_type tag_of_the_alternative() noexcept;
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
-                                                    Report &report);
+template <structure T, source_of_items S, class Report>
+constexpr S read_the_content_of_a_structure(S at, T &value, typename S::whole encoded, Report &report);
 
 template <class S, structure T> constexpr void append_the_content_of_a_structure(S &sink, const T &value);
 
@@ -142,9 +141,8 @@ constexpr cursor<B> read_the_tag_or_report(cursor<B> at, tag_of_the_type tag, st
     return next;
 }
 
-template <byte B, class M, class Report>
-constexpr cursor<B> read_the_content_without_its_tag(cursor<B> at, M &place, std::span<const B> encoded,
-                                                     Report &report)
+template <source_of_items S, class M, class Report>
+constexpr S read_the_content_without_its_tag(S at, M &place, typename S::whole encoded, Report &report)
 {
     if constexpr (structure<M>) {
         return read_the_content_of_a_structure(std::move(at), place, encoded, report);
@@ -159,9 +157,8 @@ constexpr cursor<B> read_the_content_without_its_tag(cursor<B> at, M &place, std
     }
 }
 
-template <tag_of_the_type Entry, byte B, class M, class Report>
-constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &place,
-                                                            std::span<const B> encoded, Report &report)
+template <tag_of_the_type Entry, source_of_items S, class M, class Report>
+constexpr S read_the_item_with_the_tag_of_its_entry(S at, M &place, typename S::whole encoded, Report &report)
 {
     if constexpr (Entry.requirement == tag_requirement::not_a_tag) {
         return read_the_content_without_its_tag(std::move(at), place, encoded, report);
@@ -173,15 +170,15 @@ constexpr cursor<B> read_the_item_with_the_tag_of_its_entry(cursor<B> at, M &pla
     }
 }
 
-template <std::size_t I, structure T, byte B, class Report>
-constexpr cursor<B> read_the_member(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+template <std::size_t I, structure T, source_of_items S, class Report>
+constexpr S read_the_member(S at, T &value, typename S::whole encoded, Report &report)
 {
     constexpr std::optional<tag_of_the_type> entry = checked_tag_of_the_entry<T, I>();
     auto &place = member<I>(value);
     if constexpr (!entry.has_value()) {
         return read_or_report(std::move(at), place, encoded, report);
     } else if constexpr (is_an_optional<std::remove_cvref_t<decltype(place)>>) {
-        if (at.starts_with(initial_byte_of_null))
+        if (is_at_null(at))
             return read_or_report(std::move(at), place, encoded, report);
         return read_the_item_with_the_tag_of_its_entry<*entry>(std::move(at), value_to_fill(place), encoded,
                                                                report);
@@ -308,32 +305,26 @@ constexpr void empty_each_optional_that_did_not_come(T &value, const std::array<
         (empty(member<I>(value), std::get<I>(seen)), ...);
 }
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
-                                                Report &report);
+template <structure T, source_of_items S, class Report>
+constexpr S read_the_map_of_a_structure(S at, T &value, typename S::whole encoded, Report &report);
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
-                                                  Report &report)
+template <structure T, source_of_items S, class Report>
+constexpr S read_the_array_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
 {
-    const std::size_t place_of_the_array = place_in(encoded, at);
-    head found{};
-    at = read_head_or_report(std::move(at), found, encoded, report);
+    at = read_the_head_of_an_array_of_or_report(std::move(at), count_of_members<T>, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    if (!takes<T>(found)) [[unlikely]] {
-        report(errc::incorrect_type, place_of_the_array);
-        return {};
-    }
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        std::ignore = ((at = read_the_member<I>(std::move(at), value, encoded, report), bool{at}) && ...);
+        std::ignore =
+            ((at = read_the_member<I>(behind_the_separator_before(I, std::move(at)), value, encoded, report),
+              bool{at}) &&
+             ...);
     }(std::make_index_sequence<count_of_members<T>>{});
-    return at;
+    return behind_the_end_of_an_array_of(count_of_members<T>, std::move(at));
 }
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
-                                                    Report &report)
+template <structure T, source_of_items S, class Report>
+constexpr S read_the_content_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
 {
     static_assert(!holds_itself<T>::value,
                   "cbor: a struct that holds itself is not read: its depth has no bound");
@@ -343,8 +334,8 @@ constexpr cursor<B> read_the_content_of_a_structure(cursor<B> at, T &value, std:
         return read_the_map_of_a_structure(std::move(at), value, encoded, report);
 }
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> encoded, Report &report)
+template <structure T, source_of_items S, class Report>
+constexpr S read_structure(S at, T &value, typename S::whole encoded, Report &report)
 {
     static_assert(std::default_initializable<T>,
                   "cbor: decode fills a T{}, so the class has a default constructor");
@@ -356,44 +347,32 @@ constexpr cursor<B> read_structure(cursor<B> at, T &value, std::span<const B> en
     return read_the_content_of_a_structure(std::move(at), value, encoded, report);
 }
 
-template <structure T, byte B, class Report>
-constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
-                                                Report &report)
+template <structure T, source_of_items S, class Report>
+constexpr S read_the_map_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
 {
     constexpr std::size_t count = count_of_members<T>;
     constexpr auto indices = std::make_index_sequence<count>{};
     const std::size_t place_of_the_map = place_in(encoded, at);
-    head found{};
-    at = read_head_or_report(std::move(at), found, encoded, report);
+    typename S::count_of_items pairs;
+    at = read_the_head_of_a_map_or_report(std::move(at), pairs, encoded, report);
     if (!at) [[unlikely]]
         return {};
-    if (found.major != major_type::map) [[unlikely]] {
-        report(errc::incorrect_type, place_of_the_map);
-        return {};
-    }
     std::array<bool, count> seen{};
-    for (std::uint64_t pairs_read = 0; pairs_read < found.argument; ++pairs_read) {
+    while (goes_to_another_item(at, pairs)) {
         const std::size_t place_of_the_key = place_in(encoded, at);
-        const cursor<B> at_the_key = at;
-        head key{};
-        at = read_head_or_report(std::move(at), key, encoded, report);
-        if (!at) [[unlikely]]
+        const S at_the_key = at;
+        const auto key = read_the_key_of_a_member_or_report(std::move(at), encoded, report);
+        if (!key.rest()) [[unlikely]]
             return {};
         std::size_t which = count;
-        std::uint64_t items_to_skip = 1;
-        if (key.major == major_type::text_string) {
-            front_and_rest<B> content =
-                split_at_or_report_the_end(std::move(at), key.argument, encoded, report);
-            if (!content.rest()) [[unlikely]]
-                return {};
-            which = index_of_the_member<T>(content.front(), indices);
-            at = content.rest();
+        if (key.is_a_text()) {
+            which = index_of_the_member<T>(key.front(), indices);
+            at = key.rest();
         } else {
             at = at_the_key;
-            items_to_skip = 2;
         }
         if (which == count) {
-            at = skip_data_items(std::move(at), items_to_skip, encoded, report);
+            at = skip_data_items(std::move(at), key.is_a_text() ? 1 : 2, encoded, report);
             if (!at) [[unlikely]]
                 return {};
             continue;
@@ -402,9 +381,9 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         if (!the_key_is_new_or_report(!was_seen, place_of_the_key, report)) [[unlikely]]
             return {};
         was_seen = true;
-        at = call_at_the_index<cursor<B>>(
+        at = call_at_the_index<S>(
             which, indices,
-            []<std::size_t I>(std::in_place_index_t<I>, cursor<B> from, T &to, std::span<const B> all,
+            []<std::size_t I>(std::in_place_index_t<I>, S from, T &to, typename S::whole all,
                               Report &errors) {
                 return read_the_member<I>(std::move(from), to, all, errors);
             },
@@ -412,6 +391,8 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
         if (!at) [[unlikely]]
             return {};
     }
+    if (!at) [[unlikely]]
+        return {};
     if (!every_member_that_must_come_was_seen<T>(seen, indices)) [[unlikely]] {
         report(errc::key_not_found, place_of_the_map);
         return {};
