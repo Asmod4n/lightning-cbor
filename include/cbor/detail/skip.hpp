@@ -70,23 +70,6 @@ constexpr cursor<B> read_head_or_report(cursor<B> at, head &found, std::span<con
 }
 
 template <byte B, class Report>
-constexpr cursor<B> read_the_head_of_an_array_of_or_report(cursor<B> at, std::uint64_t count_of_elements,
-                                                           std::span<const B> encoded,
-                                                           Report &report) noexcept
-{
-    const std::size_t place_of_the_array = place_in(encoded, at);
-    head found{};
-    const cursor<B> next = read_head_or_report(std::move(at), found, encoded, report);
-    if (!next) [[unlikely]]
-        return {};
-    if (found.major != major_type::array || found.argument != count_of_elements) [[unlikely]] {
-        report(errc::incorrect_type, place_of_the_array);
-        return {};
-    }
-    return next;
-}
-
-template <byte B, class Report>
 CBOR_COLD CBOR_NOINLINE constexpr cursor<B>
 report_a_reserved_two_byte_encoding_of_a_simple_value(std::size_t place_of_the_head, Report &report) noexcept
 {

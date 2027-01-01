@@ -160,58 +160,89 @@ template <source_of_items S, optional_item T> constexpr S read(S at, T &value)
     return read(std::move(at), value_to_fill(value));
 }
 
-template <source_of_items S, tuple_of_items T> constexpr S read(S at, T &value)
+template <byte B, tuple_of_items T> constexpr cursor<B> read(cursor<B> at, T &value)
 {
-    S next = read_the_head_of_an_array_of(std::move(at), std::tuple_size_v<T>);
-    if (!next) [[unlikely]]
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
         return {};
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        std::ignore =
-            ((next = read(behind_the_separator_before(I, std::move(next)), std::get<I>(value)), bool{next}) &&
-             ...);
+        std::ignore = ((next = read(std::move(next), std::get<I>(value)), bool{next}) && ...);
     }(std::make_index_sequence<std::tuple_size_v<T>>{});
-    return behind_the_end_of_an_array_of(std::tuple_size_v<T>, std::move(next));
+    return next;
 }
 
-template <source_of_items S, set T> constexpr S read(S at, T &value)
+template <byte B> constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, head &found)
 {
-    typename S::count_of_items count;
-    S next = read_the_head_of_the_array_of_a_set(std::move(at),
-                                                 least_size_on_the_wire<typename T::key_type>(), count);
+    cursor<B> next = read_head(std::move(at), found);
+    if (next && found.major == major_type::tag) {
+        if (found.argument != tag_of_a_set) [[unlikely]]
+            return {};
+        next = read_head(std::move(next), found);
+    }
+    if (!next || found.major != major_type::array) [[unlikely]]
+        return {};
+    return next;
+}
+
+template <source_of_items S, set T>
+[[gnu::always_inline]] constexpr S read_an_element_into_the_set(S at, T &value)
+{
+    auto key = value_with_the_allocator_of<typename T::key_type>(value);
+    S next = read(std::move(at), key);
     if (!next) [[unlikely]]
         return {};
+    if (!value.insert(std::move(key)).second) [[unlikely]]
+        return {};
+    return next;
+}
+
+template <byte B, set T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_the_head_of_the_array_of_a_set(std::move(at), found);
+    if (!next) [[unlikely]]
+        return {};
+    if (the_count_is_more_than_the_bytes_hold(found.argument, least_size_on_the_wire<typename T::key_type>(),
+                                              next.remaining())) [[unlikely]]
+        return {};
     value.clear();
-    while (goes_to_another_item(next, count)) {
-        auto key = value_with_the_allocator_of<typename T::key_type>(value);
-        next = read(std::move(next), key);
+    for (std::uint64_t read_elements = 0; read_elements < found.argument; ++read_elements) {
+        next = read_an_element_into_the_set(std::move(next), value);
         if (!next) [[unlikely]]
-            return {};
-        if (!value.insert(std::move(key)).second) [[unlikely]]
             return {};
     }
     return next;
 }
 
-template <source_of_items S, map T> constexpr S read(S at, T &value)
+template <source_of_items S, map T>
+[[gnu::always_inline]] constexpr S read_the_value_of_the_key(S at, T &value, typename T::key_type &&key)
 {
-    typename S::count_of_items count;
-    S next = read_the_head_of_a_container(std::move(at), major_type::map,
-                                          least_size_on_the_wire<typename T::key_type>() +
-                                              least_size_on_the_wire<typename T::mapped_type>(),
-                                          count);
-    if (!next) [[unlikely]]
+    const auto [place, inserted] = value.try_emplace(std::move(key));
+    if (!inserted) [[unlikely]]
+        return {};
+    give_the_allocator_to_the_element(value, place->second);
+    return read(std::move(at), place->second);
+}
+
+template <byte B, map T> constexpr cursor<B> read(cursor<B> at, T &value)
+{
+    head found{};
+    cursor<B> next = read_head(std::move(at), found);
+    if (!next || !takes<T>(found)) [[unlikely]]
+        return {};
+    if (the_count_is_more_than_the_bytes_hold(found.argument,
+                                              least_size_on_the_wire<typename T::key_type>() +
+                                                  least_size_on_the_wire<typename T::mapped_type>(),
+                                              next.remaining())) [[unlikely]]
         return {};
     value.clear();
-    while (goes_to_another_item(next, count)) {
+    for (std::uint64_t read_pairs = 0; read_pairs < found.argument; ++read_pairs) {
         auto key = value_with_the_allocator_of<typename T::key_type>(value);
-        next = behind_the_separator_of_a_key(read(std::move(next), key));
+        next = read(std::move(next), key);
         if (!next) [[unlikely]]
             return {};
-        const auto [place, inserted] = value.try_emplace(std::move(key));
-        if (!inserted) [[unlikely]]
-            return {};
-        give_the_allocator_to_the_element(value, place->second);
-        next = read(std::move(next), place->second);
+        next = read_the_value_of_the_key(std::move(next), value, std::move(key));
         if (!next) [[unlikely]]
             return {};
     }

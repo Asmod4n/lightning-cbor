@@ -198,9 +198,6 @@ template <byte B> class [[nodiscard]] CBOR_VIEW cursor
 
   public:
     using whole = std::span<const B>;
-    struct count_of_items {
-        std::uint64_t left = 0;
-    };
     constexpr cursor() noexcept = default;
     constexpr explicit operator bool() const noexcept { return bytes.data() != nullptr; }
     constexpr std::size_t remaining() const noexcept { return bytes.size(); }
@@ -286,80 +283,11 @@ inline constexpr std::uint8_t initial_byte_of_null =
     initial_byte_of(major_type::simple_or_float, rfc8949::information_of_null);
 
 template <class S>
-concept source_of_items = requires {
-    typename S::whole;
-    typename S::count_of_items;
-};
+concept source_of_items = requires { typename S::whole; };
 
 template <byte B> constexpr bool is_at_null(cursor<B> at) noexcept
 {
     return at.starts_with(initial_byte_of_null);
-}
-
-template <byte B>
-constexpr cursor<B> read_the_head_of_a_container(cursor<B> at, major_type major,
-                                                 std::size_t least_size_of_an_item,
-                                                 typename cursor<B>::count_of_items &count) noexcept
-{
-    head found{};
-    const cursor<B> next = read_head(std::move(at), found);
-    if (!next || found.major != major ||
-        the_count_is_more_than_the_bytes_hold(found.argument, least_size_of_an_item, next.remaining()))
-        [[unlikely]]
-        return {};
-    count.left = found.argument;
-    return next;
-}
-
-template <byte B>
-constexpr cursor<B> read_the_head_of_the_array_of_a_set(cursor<B> at, std::size_t least_size_of_an_item,
-                                                        typename cursor<B>::count_of_items &count) noexcept
-{
-    head found{};
-    cursor<B> next = read_head(std::move(at), found);
-    if (next && found.major == major_type::tag) {
-        if (found.argument != tag_of_a_set) [[unlikely]]
-            return {};
-        next = read_head(std::move(next), found);
-    }
-    if (!next || found.major != major_type::array ||
-        the_count_is_more_than_the_bytes_hold(found.argument, least_size_of_an_item, next.remaining()))
-        [[unlikely]]
-        return {};
-    count.left = found.argument;
-    return next;
-}
-
-template <byte B>
-constexpr cursor<B> read_the_head_of_an_array_of(cursor<B> at, std::uint64_t count_of_elements) noexcept
-{
-    head found{};
-    const cursor<B> next = read_head(std::move(at), found);
-    if (!next || found.major != major_type::array || found.argument != count_of_elements) [[unlikely]]
-        return {};
-    return next;
-}
-
-template <byte B>
-CBOR_ALWAYS_INLINE constexpr bool goes_to_another_item(cursor<B> &,
-                                                       typename cursor<B>::count_of_items &count) noexcept
-{
-    if (count.left == 0)
-        return false;
-    --count.left;
-    return true;
-}
-template <byte B> constexpr cursor<B> behind_the_separator_before(std::size_t, cursor<B> at) noexcept
-{
-    return at;
-}
-template <byte B> constexpr cursor<B> behind_the_end_of_an_array_of(std::size_t, cursor<B> at) noexcept
-{
-    return at;
-}
-template <byte B> constexpr cursor<B> behind_the_separator_of_a_key(cursor<B> at) noexcept
-{
-    return at;
 }
 
 template <byte B>

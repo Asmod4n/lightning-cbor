@@ -342,19 +342,23 @@ template <structure T, byte B, class Report>
 constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
                                                 Report &report);
 
-template <structure T, source_of_items S, class Report>
-constexpr S read_the_array_of_a_structure(S at, T &value, typename S::whole encoded, Report &report)
+template <structure T, byte B, class Report>
+constexpr cursor<B> read_the_array_of_a_structure(cursor<B> at, T &value, std::span<const B> encoded,
+                                                  Report &report)
 {
-    at = read_the_head_of_an_array_of_or_report(std::move(at), count_of_members<T>, encoded, report);
+    const std::size_t place_of_the_array = place_in(encoded, at);
+    head found{};
+    at = read_head_or_report(std::move(at), found, encoded, report);
     if (!at) [[unlikely]]
         return {};
+    if (!takes<T>(found)) [[unlikely]] {
+        report(errc::incorrect_type, place_of_the_array);
+        return {};
+    }
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-        std::ignore =
-            ((at = read_the_member<I>(behind_the_separator_before(I, std::move(at)), value, encoded, report),
-              bool{at}) &&
-             ...);
+        std::ignore = ((at = read_the_member<I>(std::move(at), value, encoded, report), bool{at}) && ...);
     }(std::make_index_sequence<count_of_members<T>>{});
-    return behind_the_end_of_an_array_of(count_of_members<T>, std::move(at));
+    return at;
 }
 
 template <structure T, source_of_items S, class Report>
@@ -416,11 +420,14 @@ constexpr cursor<B> read_the_map_of_a_structure(cursor<B> at, T &value, std::spa
             at = at_the_key;
             items_to_skip = 2;
         }
-        if (which == count)
+        if (which == count) {
             at = skip_data_items(std::move(at), items_to_skip, encoded, report);
-        else
-            at = read_the_member_at_the_index(std::move(at), which, place_of_the_key, value, seen, encoded,
-                                              report);
+            if (!at) [[unlikely]]
+                return {};
+            continue;
+        }
+        at = read_the_member_at_the_index(std::move(at), which, place_of_the_key, value, seen, encoded,
+                                          report);
         if (!at) [[unlikely]]
             return {};
     }

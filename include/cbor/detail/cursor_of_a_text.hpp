@@ -213,32 +213,6 @@ constexpr bool is_at_null(cursor_of_a_text at) noexcept
     return behind_the_blank;
 }
 
-constexpr cursor_of_a_text read_the_head_of_a_container(cursor_of_a_text at, major_type major, std::size_t,
-                                                        cursor_of_a_text::count_of_items &count) noexcept
-{
-    const bool is_a_map = major == major_type::map;
-    count = {.closing_bracket = is_a_map ? '}' : ']'};
-    return open_the_container(at, is_a_map ? '{' : '[');
-}
-constexpr cursor_of_a_text
-read_the_head_of_the_array_of_a_set(cursor_of_a_text at, std::size_t least_size_of_an_item,
-                                    cursor_of_a_text::count_of_items &count) noexcept
-{
-    return read_the_head_of_a_container(at, major_type::array, least_size_of_an_item, count);
-}
-constexpr cursor_of_a_text read_the_head_of_an_array_of(cursor_of_a_text at, std::uint64_t) noexcept
-{
-    return open_the_container(at, '[');
-}
-template <class Report>
-constexpr cursor_of_a_text read_the_head_of_an_array_of_or_report(cursor_of_a_text at,
-                                                                  std::uint64_t count_of_elements,
-                                                                  std::string_view, Report &) noexcept
-{
-    static_assert(!Report::is_wanted);
-    return read_the_head_of_an_array_of(at, count_of_elements);
-}
-
 [[gnu::always_inline]] constexpr bool goes_to_another_item(cursor_of_a_text &at,
                                                            cursor_of_a_text::count_of_items &count) noexcept
 {
@@ -421,7 +395,7 @@ cursor_of_a_text read(cursor_of_a_text at, T &value)
     if (container_with_a_state_in_its_allocator<T> || !at.remaining().starts_with('[')) [[unlikely]]
         return read_over_its_message(at, value);
     cursor_of_a_text::count_of_items count;
-    cursor_of_a_text next = read_the_head_of_a_container(at, major_type::array, 0, count);
+    cursor_of_a_text next = open_the_container(at, '[');
     std::size_t count_of_read_elements = 0;
     if constexpr (is_a_deque_or_a_list<T>) {
         value.clear();
@@ -470,14 +444,74 @@ template <character T> cursor_of_a_text read(cursor_of_a_text at, T &value)
     return content.rest();
 }
 
+template <set T> cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    cursor_of_a_text::count_of_items elements;
+    cursor_of_a_text next = open_the_container(at, '[');
+    value.clear();
+    while (goes_to_another_item(next, elements)) {
+        next = read_an_element_into_the_set(next, value);
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <map T> cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    cursor_of_a_text::count_of_items pairs{.closing_bracket = '}'};
+    cursor_of_a_text next = open_the_container(at, '{');
+    value.clear();
+    while (goes_to_another_item(next, pairs)) {
+        auto key = value_with_the_allocator_of<typename T::key_type>(value);
+        next = behind_the_separator_of_a_key(read(next, key));
+        if (!next) [[unlikely]]
+            return {};
+        next = read_the_value_of_the_key(next, value, std::move(key));
+        if (!next) [[unlikely]]
+            return {};
+    }
+    return next;
+}
+
+template <std::size_t Count, class Read>
+cursor_of_a_text read_each_element_of_an_array(cursor_of_a_text at, Read read_the_element)
+{
+    cursor_of_a_text next = open_the_container(at, '[');
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        std::ignore = ((next = read_the_element(std::in_place_index<I>, behind_the_separator_before(I, next)),
+                        bool{next}) &&
+                       ...);
+    }(std::make_index_sequence<Count>{});
+    return behind_the_end_of_an_array_of(Count, next);
+}
+
+template <tuple_of_items T> cursor_of_a_text read(cursor_of_a_text at, T &value)
+{
+    return read_each_element_of_an_array<std::tuple_size_v<T>>(
+        at, [&value]<std::size_t I>(std::in_place_index_t<I>, cursor_of_a_text from) {
+            return read(from, std::get<I>(value));
+        });
+}
+
+template <structure T, class Report>
+cursor_of_a_text read_the_array_of_a_structure(cursor_of_a_text at, T &value, std::string_view encoded,
+                                               Report &report)
+{
+    return read_each_element_of_an_array<count_of_members<T>>(
+        at, [&]<std::size_t I>(std::in_place_index_t<I>, cursor_of_a_text from) {
+            return read_the_member<I>(from, value, encoded, report);
+        });
+}
+
 template <structure T, class Report>
 cursor_of_a_text read_the_map_of_a_structure(cursor_of_a_text at, T &value, std::string_view encoded,
                                              Report &report)
 {
     static_assert(!Report::is_wanted);
     constexpr std::size_t count = count_of_members<T>;
-    cursor_of_a_text::count_of_items pairs;
-    cursor_of_a_text next = read_the_head_of_a_container(at, major_type::map, 0, pairs);
+    cursor_of_a_text::count_of_items pairs{.closing_bracket = '}'};
+    cursor_of_a_text next = open_the_container(at, '{');
     members_that_were_seen<T> seen{};
     while (goes_to_another_item(next, pairs)) {
         const string_and_rest name = read_the_name_of_a_member(next);
