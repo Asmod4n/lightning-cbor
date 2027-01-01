@@ -8,6 +8,7 @@
 #include "detail/checks.hpp"
 #include "detail/concepts.hpp"
 #include "detail/head_write.hpp"
+#include "detail/inet_pton.hpp"
 #include "detail/skip.hpp"
 #include "error.hpp"
 
@@ -30,9 +31,6 @@ namespace detail
 
 inline constexpr std::uint64_t tag_of_ipv4 = 52;
 inline constexpr std::uint64_t tag_of_ipv6 = 54;
-inline constexpr std::size_t bytes_of_an_ipv4_address = 4;
-inline constexpr std::size_t bytes_of_an_ipv6_address = 16;
-inline constexpr std::size_t bits_of_an_octet = std::numeric_limits<std::uint8_t>::digits;
 inline constexpr std::uint64_t items_of_a_prefix = 2;
 
 inline constexpr const char *prefix_is_no_network =
@@ -174,7 +172,19 @@ constexpr bool is_a_character_of_an_ip_address(char c) noexcept
 {
     return is_a_hexadecimal_digit(c) || c == ':' || c == '.';
 }
-std::optional<ip_address> ip_address_of(std::string_view characters) noexcept;
+
+constexpr std::optional<ip_address> ip_address_of(std::string_view characters) noexcept
+{
+    constexpr std::size_t greatest_count_of_characters =
+        std::string_view{"ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255"}.size();
+    const auto address_of = [](const auto &octets) {
+        return octets ? std::optional{ip_address{*octets}} : std::nullopt;
+    };
+    if (characters.size() > greatest_count_of_characters ||
+        !std::ranges::all_of(characters, is_a_character_of_an_ip_address)) [[unlikely]]
+        return std::nullopt;
+    return characters.contains(':') ? address_of(inet_pton6(characters)) : address_of(inet_pton4(characters));
+}
 
 constexpr std::string_view characters_of_the_ip_address_at_the_start_of(characters_to_read text) noexcept
 {
@@ -191,13 +201,13 @@ constexpr std::string_view characters_of_the_ip_address_at_the_start_of(characte
     return characters;
 }
 
-inline std::optional<ip_address> take_the_ip_address(characters_to_read &text) noexcept
+constexpr std::optional<ip_address> take_the_ip_address(characters_to_read &text) noexcept
 {
     const std::string_view characters = text.take(characters_of_the_ip_address_at_the_start_of(text).size());
     return is_at_a_word(text) ? std::nullopt : ip_address_of(characters);
 }
 
-inline std::optional<ip_network> take_the_ip_network(characters_to_read &text) noexcept
+constexpr std::optional<ip_network> take_the_ip_network(characters_to_read &text) noexcept
 {
     const std::optional<ip_address> address = take_the_ip_address(text);
     if (!address) [[unlikely]]
@@ -387,7 +397,7 @@ template <class S> constexpr void append(S &sink, const ip_network &value)
 /// caller gives the text behind the bracket. In `2001:db8::1:443` nothing says that 443 is a port, so it is
 /// the last group of the address (RFC 5952, section 6). After an error, `ec` is `errc::invalid_argument` and
 /// `value` is `ip_address{}`.
-inline const decode_result from_chars(std::string_view text, ip_address &value) noexcept
+constexpr const decode_result from_chars(std::string_view text, ip_address &value) noexcept
 {
     detail::characters_to_read rest{text};
     const std::optional<ip_address> found = detail::take_the_ip_address(rest);
@@ -402,7 +412,7 @@ inline const decode_result from_chars(std::string_view text, ip_address &value) 
 /// address hold here too, and a prefix that is longer than the address or an address with a bit behind the
 /// prefix, such as `192.0.2.7/24`, is an error. After an error, `ec` is `errc::invalid_argument` and `value`
 /// is `ip_network{}`.
-inline const decode_result from_chars(std::string_view text, ip_network &value) noexcept
+constexpr const decode_result from_chars(std::string_view text, ip_network &value) noexcept
 {
     detail::characters_to_read rest{text};
     const std::optional<ip_network> found = detail::take_the_ip_network(rest);

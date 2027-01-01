@@ -20,7 +20,7 @@ case $1 in clang*) flags+=(-fno-exceptions) ;; esac
 [ "$1 $2" != "g++-16 26" ] || flags+=(-freflection)
 start=$EPOCHSECONDS
 mkdir /tmp/objects
-printf "%s\n" test/test.cpp test/declarations.cpp src/edn.cpp src/edn_at_path.cpp src/edn_stream_parser.cpp src/ip.cpp src/parse_edn.cpp | xargs -P "$(nproc)" -I{} bash -c '\''
+printf "%s\n" test/test.cpp test/declarations.cpp src/edn.cpp src/edn_at_path.cpp src/edn_stream_parser.cpp src/parse_edn.cpp | xargs -P "$(nproc)" -I{} bash -c '\''
 	source=$1
 	shift
 	exec "$@" -c "$source" -o "/tmp/objects/$(basename "$source").o"'\'' one {} \
